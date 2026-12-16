@@ -145,7 +145,12 @@ One run: 2 slow and 2 fast swipes forward, a slow swipe back, a tap, a double ta
 - **The slow swipe's arrows came 1.46 s apart**, past any time window (the first version's 150 ms, the simulators' 800 ms), and it still counted once: the GlobalHook pairing is what holds it together.
 - Five swipes, five moves. "Hi Rokid" was blocked twice in the 22:49 run.
 
-- Not yet on the glasses: test 2 (the pitch page's controls in a live copy: recall on swipe back, end on two swipes forward, three times in a row).
+
+### The merged phone-run build installs (1.0.15, Dec 16, 23:06 UTC)
+
+After merging `abhi-jandyala` (the phone runs the glasses) into `adhvik-vala`, the standby copy (`npm run live -- --server …`, no `--talk`; 118,247 bytes unpacked) installed and opened to "Ready · start on your phone". Railway logged `[device] glasses rokid-mxqqogrd (rokid-1.1.0) connected`, so `AGENT_VERSION` in `lib/config.ts` is fine on the glasses.
+
+- Not yet on the glasses: the phone's Start / Hide / Show / End, a second pitch, settings on the lens, and the temple controls during a live pitch (handoff 5.4). These start real sessions: ask Abhi first.
 
 ## Files
 
