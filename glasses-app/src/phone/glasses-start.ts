@@ -77,7 +77,7 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
 
   /** Rehearse on this device: this talk first, then the old Start (this device's microphone). */
   function rehearseButton() {
-    if (!window.isSecureContext) return h('p', { class: 'ph-muted ph-center-text' }, 'Rehearse works on the laptop (localhost), where the browser allows the mic.')
+    if (!window.isSecureContext) return null // the phone's browser blocks the mic here; rehearse on the laptop
     const b = h('button', { class: 'ph-wide' }, icon('Mic'), 'Rehearse on this device')
     b.addEventListener('click', async () => {
       if (talk.talk_id !== g.talkId && !g.pick?.(talk)) return void (msg.textContent = 'Couldn’t switch to this pitch here.')
@@ -128,20 +128,7 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
             h('p', { class: 'ph-start-mode warn' }, icon('Glasses', 16), 'Glasses not connected'),
             orb(false),
           ),
-          h(
-            'section',
-            { class: 'ph-card' },
-            h('h2', null, 'Connect the glasses'),
-            h(
-              'ol',
-              { class: 'ph-steps' },
-              [
-                ['This phone is on the laptop’s Wi-Fi', 'Done: this page comes from the laptop.', true],
-                ['Say “Hi Rokid, open Subtext”', 'Wearing the glasses, with them online.', false],
-                ['Wait for “Ready” on the lens', 'This screen notices in a couple of seconds.', false],
-              ].map(([label, detail, done], i) => h('li', { class: `ph-step${done ? ' done' : i === 1 ? ' next' : ''}` }, h('span', { class: 'ph-step-n', 'aria-hidden': 'true' }, done ? '✓' : String(i + 1)), h('div', { class: 'ph-step-text' }, h('span', null, label as string), h('span', { class: 'ph-muted' }, detail as string)))),
-            ),
-          ),
+          h('p', { class: 'ph-start-meta' }, 'Say “Hi Rokid, open Subtext”. This updates by itself.'),
           rehearseButton(),
         )
       case 'server_offline':

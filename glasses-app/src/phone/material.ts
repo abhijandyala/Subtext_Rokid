@@ -56,9 +56,13 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
         'div',
         { class: 'ph-btns stack' },
         h('button', { class: 'primary', onclick: () => pick.open() }, icon('Upload'), sources.length ? 'Upload another file' : 'Upload your pitch deck'),
-        h('button', { onclick: () => c.go(`${talkPath(c)}/paste`) }, icon('ClipboardPaste'), 'Paste your script or notes'),
-        h('button', { onclick: () => c.go(`${talkPath(c)}/paste/note`) }, icon('PenLine'), 'Add a note in my own words'),
         pick.input,
+      ),
+      h(
+        'div',
+        { class: 'ph-btns' },
+        h('button', { class: 'ph-small', onclick: () => c.go(`${talkPath(c)}/paste`) }, icon('ClipboardPaste', 14), 'Paste text'),
+        h('button', { class: 'ph-small', onclick: () => c.go(`${talkPath(c)}/paste/note`) }, icon('PenLine', 14), 'Add a note'),
       ),
       status,
       h(

@@ -201,7 +201,6 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         ? h('div', { class: 'ph-row' }, h('h1', null, 'Your pitches'), h('button', { onclick: () => go('#/new') }, icon('Plus'), 'New pitch'))
         : [h('h1', null, 'Never lose your place mid-pitch.'), h('p', { class: 'ph-lede' }, 'Upload your pitch deck. When you pause, your glasses show a few words from your own slides: your next point, a number, an answer for the judges.')],
       glassesView !== undefined && glassesChipEl(glassesView),
-      opts.rehearse && rokidIntro(talks),
       opts.session?.running() && h('a', { class: 'ph-card ph-row ph-link', href: '#/live' }, h('strong', null, 'A pitch is running.'), h('span', null, 'Live ›')),
       talks.length
         ? h('ul', { class: 'ph-list' }, talks.map((t, i) => h('li', null, talkCard(t, preps[i]))))
@@ -221,7 +220,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
             ),
             h('button', { class: 'primary ph-wide', onclick: () => go('#/new') }, 'Upload your pitch deck'),
           ),
-      opts.dev ? h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Live'), ' · ', h('a', { href: '#/probe' }, 'Phone check'), ' · ', h('a', { href: '#/setup' }, 'Setup')) : talks.length > 0 && h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Past pitches')),
+      opts.dev ? h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Live'), ' · ', h('a', { href: '#/probe' }, 'Phone check'), ' · ', h('a', { href: '#/setup' }, 'Setup')) : talks.length > 0 && h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Past pitches'), opts.rehearse && sampleLink(talks)),
     )
   }
 
@@ -230,65 +229,24 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const chip = glassesChip(v)
     const run = v?.run && (v.run.state === 'starting' || v.run.state === 'live' || v.run.state === 'ending') ? v.run : null
     const body = [h('span', { class: `ph-live-dot${chip.ok ? '' : ' off'}` }), chip.text]
-    return run ? h('a', { class: 'ph-gchip ok', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, ...body, ' ›') : h('p', { class: `ph-gchip${chip.ok ? ' ok' : ''}` }, ...body)
+    if (run) return h('a', { class: 'ph-gchip ok', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, ...body, ' ›')
+    const el = h('p', { class: `ph-gchip${chip.ok ? ' ok' : ''}` }, ...body)
+    // Not connected: how to connect, on its own line.
+    return v && v.link === 'connected' && !v.connected ? [el, h('p', { class: 'ph-gchip-hint' }, 'Say “Hi Rokid, open Subtext” on the glasses.')] : el
   }
 
-  /** First run with Rokid glasses: three steps and the sample pitch, until dismissed. */
-  function rokidIntro(talks: Talk[]) {
-    const KEY = 'phone.rokid-intro.dismissed'
-    try {
-      if (localStorage.getItem(KEY) === '1') return null
-    } catch {
-      /* no storage: show it */
-    }
-    const status = h('p', { class: 'ph-muted', role: 'status' })
+  /** The sample pitch, one tap: opens it, or makes it first. */
+  function sampleLink(talks: Talk[]) {
+    if (!SAMPLES.includes('sample-pitch')) return null
     const sample = talks.find(t => t.title === SAMPLE_PITCH_TITLE)
-    const sampleBtn = SAMPLES.includes('sample-pitch')
-      ? h('button', { class: 'ph-wide' }, sample ? 'Open the sample pitch' : 'Try the sample pitch')
-      : null
-    sampleBtn?.addEventListener('click', async () => {
-      if (sample) return go(`#/talk/${encodeURIComponent(sample.talk_id)}/start`)
-      sampleBtn.disabled = true
-      await createSamplePitch({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false }, status)
-      sampleBtn.disabled = false
-    })
-    const card = h(
-      'section',
-      { class: 'ph-card' },
-      h(
-        'div',
-        { class: 'ph-row' },
-        h('h2', null, 'Pitch with Rokid glasses'),
-        h(
-          'button',
-          {
-            class: 'ph-icon-btn',
-            'aria-label': 'Dismiss',
-            onclick: () => {
-              try {
-                localStorage.setItem(KEY, '1')
-              } catch {
-                /* fine: it hides until the next load */
-              }
-              card.remove()
-            },
-          },
-          icon('X', 16),
-        ),
-      ),
-      h(
-        'ol',
-        { class: 'ph-steps' },
-        [
-          ['This phone is on the laptop’s Wi-Fi', 'Done: this page comes from the laptop.'],
-          ['Say “Hi Rokid, open Subtext”', 'The lens shows “Ready · start on your phone”.'],
-          ['Press Start on a pitch', 'Then pitch. End it here, and the review opens here.'],
-        ].map(([label, detail], i) => h('li', { class: `ph-step${i === 0 ? ' done' : i === 1 ? ' next' : ''}` }, h('span', { class: 'ph-step-n', 'aria-hidden': 'true' }, i === 0 ? '✓' : String(i + 1)), h('div', { class: 'ph-step-text' }, h('span', null, label), h('span', { class: 'ph-muted' }, detail)))),
-      ),
-      sampleBtn,
-      status,
-    )
-    return card
+    const status = h('span', { role: 'status' })
+    const a = h('a', { href: sample ? `#/talk/${encodeURIComponent(sample.talk_id)}/start` : '#/' }, sample ? 'Sample pitch' : 'Try the sample pitch')
+    if (!sample)
+      a.addEventListener('click', async e => {
+        e.preventDefault()
+        await createSamplePitch({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false }, status)
+      })
+    return [' · ', a, status]
   }
 
   /** What the lens would show first for this talk: its first point, or what's missing. */
@@ -308,6 +266,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const path = `#/talk/${encodeURIComponent(t.talk_id)}`
     const steps = setupSteps(t, p, t.talk_id === opts.glassesTalkId)
     const next = steps.find(s => s.state !== 'done' && s.state !== 'optional')
+    // Rokid: one row per pitch. Its title, what's next, and a tap to it; the steps live inside the pitch.
+    if (opts.rehearse)
+      return h(
+        'a',
+        { class: 'ph-card ph-talk-row ph-link', href: next?.href ?? `${path}/start` },
+        h('div', { class: 'ph-grid', style: 'gap:2px' }, h('strong', null, t.title), h('span', { class: next ? 'ph-muted' : 'ph-ready' }, next ? next.label : 'Ready to start')),
+        h('span', { class: 'ph-chev', 'aria-hidden': 'true' }, '›'),
+      )
     return h(
       'section',
       { class: 'ph-card ph-talk' },
@@ -432,6 +398,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       prep.simulated && h('div', { class: 'ph-sim' }, 'SIMULATED · the assistant’s side is a stand-in until Adhvik’s service is connected'),
       flash && tab !== 'material' && h('p', { class: 'ph-ok', role: 'status' }, flash),
       body,
+      more,
     )
     const here = location.hash
     const beforeDone: Array<() => Promise<string | null>> = []
@@ -571,7 +538,12 @@ function injectStyles() {
     .ph-tabs { display: flex; gap: 2px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px; scrollbar-width: none; }
     .ph-main .ph-tabs a { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; padding: 8px 6px; color: var(--muted); text-decoration: none; white-space: nowrap; font-size: 13.5px; font-weight: 500; border-radius: 999px; transition: background .2s, color .2s; }
     .ph-main .ph-tabs a.on { color: #0d0f0e; background: var(--text); }
-    .ph-more-links { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
+    .ph-more-links { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .ph-talk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; text-decoration: none; color: inherit; }
+    .ph-talk-row strong { font-size: 18px; font-weight: 560; letter-spacing: -0.02em; }
+    .ph-talk-row .ph-ready { color: var(--accent, #7ee787); font-size: 14px; }
+    .ph-chev { color: var(--muted); font-size: 22px; line-height: 1; }
+    .ph-gchip-hint { margin: -8px 0 0; color: var(--muted); font-size: 13px; }
     .ph-more-links strong { color: var(--text); font-weight: 550; }
     .ph-nowrap { white-space: nowrap; }
     .ph-badge { margin-left: 4px; display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: var(--lime); color: #0d0f0e; font: 600 11px/1 var(--mono); padding: 0 4px; }
