@@ -147,6 +147,7 @@ Self-test page, phone route over Bluetooth, glasses Wi-Fi on:
 - **One tap** sends `GlobalHook`, then `Enter`. The old gesture quiz counted those as two answers. Taps reach the page.
 - **Double tap closed the page** (back to Rokid's home or card view), even though the self-test called `preventDefault()` on key-up at the time.
 - **Swipe forward and back:** nothing arrived in `onKeyUp`.
+- **Rokid's own docs explain both** (native-app SDK CXR-S, Buttons chapter): a double tap "cannot be intercepted; this is the back/exit action", and only two-finger swipes are documented. So don't spend long trying to block the double tap or catch one-finger swipes. Recall and End are moving to the phone ([phone-app-plan.md](phone-app-plan.md)), and a single tap (`Enter`) is the one gesture to rely on.
 - **Raw probe (version 1.0.3, logs key-down and key-up):** repeated taps show `dHook uHook` (`GlobalHook` down and up), and the count goes up.
 
 **Why it matters for the pitch page:**
