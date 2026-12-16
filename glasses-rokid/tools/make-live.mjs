@@ -100,6 +100,15 @@ mkdirSync(out, { recursive: true, mode: 0o700 })
 for (const f of ['app.js', 'app.json', 'AGENTS.md', 'package.json', '.aixignore', 'lib', 'pages', '.aix']) {
   if (existsSync(join(ROKID, f))) cpSync(join(ROKID, f), join(out, f), { recursive: true, filter: src => !src.endsWith('.test.ts') && !src.endsWith('.DS_Store') })
 }
+// The commit the copy comes from, + when the working tree has changes: the key log shows it.
+let build = ''
+try {
+  const sha = execFileSync('git', ['-C', REPO, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
+  const dirty = execFileSync('git', ['-C', REPO, 'status', '--porcelain', '--', 'glasses-rokid'], { encoding: 'utf8' }).trim() !== ''
+  build = `${sha}${dirty ? '+' : ''}`
+} catch {
+  build = 'unknown'
+}
 const config = `// Written by glasses-rokid/tools/make-live.mjs. Holds the token: never commit or share this folder.
 export const LIVE = {
   server: ${JSON.stringify(server)},
@@ -107,6 +116,7 @@ export const LIVE = {
   talkId: ${JSON.stringify(talkId)},
   replayUrl: ${JSON.stringify(replayUrl)},
   keyLog: ${keyLog},
+  build: ${JSON.stringify(build)},
 }
 `
 writeFileSync(join(out, 'lib', 'config.ts'), config, { mode: 0o600 })

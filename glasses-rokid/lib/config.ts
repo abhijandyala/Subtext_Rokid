@@ -13,4 +13,6 @@ export const LIVE = {
   replayUrl: '',
   /** Demo build that sends every temple key to the server log (make-live --keylog). No pitch starts. */
   keyLog: false,
+  /** The commit the copy was built from (make-live), shown in the key log so we know what's on the glasses. */
+  build: '',
 }
