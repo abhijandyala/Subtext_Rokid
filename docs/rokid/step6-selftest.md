@@ -108,7 +108,26 @@ The cue page in demo mode (sample frames, no pitch, no cost), built with `npm ru
 - **Every gesture started with its own `GlobalHook`, and none came between the two arrows of a swipe** (all 13 swipes). So the pairing now uses the `GlobalHook` (`lib/swipe.ts`, above); all five runs are in `lib/swipe.test.ts` and count one swipe per gesture.
 - The socket connected up to ~7 s after the page opened in the first run; the key log queues notes until then, so nothing was lost.
 
-- Not yet on the glasses: the GlobalHook pairing (version 1.0.7), and test 2 (the pitch page's controls in a live copy, three times in a row).
+
+### Packages that wouldn't install (Dec 16, 22:05–22:40 UTC)
+
+After an update, saying "open Subtext" got Rokid's "Subtext is not installed, please check your mobile network", though the phone's network was fine. Hi Rokid only says "Update command sent to glasses"; the glasses then download the package themselves, and a package they reject leaves no Subtext at all. Restarting the phone and the glasses didn't help. Bisected with one sync per package:
+
+| Studio version | Package | Unpacked | Installed? |
+|---|---|---|---|
+| 1.0.9 | plain demo (no token) | 94,128 B | ✅ |
+| 1.0.13 | key log at `434043f` (= 1.0.6) | 97,213 B | ✅ |
+| 1.0.14 | key log at `2f393f0` (swipe fix) | 97,429 B | ✅ |
+| 1.0.8, 1.0.10 | key log at `923424a` (build stamp) | 97,579 B | ❌ |
+| 1.0.11 | `b1bfdf0` (stamp, no nested template literal) | 97,734 B | ❌ |
+| 1.0.12 | `b749da2` (stamp, self-test left out) | 78,274 B | ❌ |
+
+- **Not size:** 78 KB failed and 97.4 KB installed.
+- **The build stamp is what the glasses refused:** a `build` value in `lib/config.ts`, a module-level `HINT` const in the cue page used in `data` and in `draw()`, and the build in the key log's "open" line. Which of those it was isn't isolated; all four stamp commits were reverted, so the code on `adhvik-vala` is again `2f393f0`, the 1.0.14 that installs.
+- **`aix check`, `aix preview` and the unit tests all passed the refused packages.** Only the glasses tell. So: change one thing at a time between syncs, and if "not installed" appears, go back to the last package that installed.
+- 1.0.7 (`2f393f0` packed the first time) most likely never reached the glasses: the 22:00 runs still split slow swipes the way 1.0.6 does.
+
+- Not yet on the glasses: slow swipes on the GlobalHook pairing (1.0.14 is installed), and test 2 (the pitch page's controls in a live copy, three times in a row).
 
 ## Files
 
