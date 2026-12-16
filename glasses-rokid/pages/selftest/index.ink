@@ -1,6 +1,7 @@
 <script def>
 {
-  "navigationBarTitleText": "Subtext self-test"
+  "navigationBarTitleText": "Subtext self-test",
+  "target": "_blank"
 }
 </script>
 
