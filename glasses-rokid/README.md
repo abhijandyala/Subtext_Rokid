@@ -23,7 +23,7 @@ As on the G2 app (`lib/taps.ts`, `lib/swipe.ts`, `lib/nav.ts`; [step2-lens-spec.
 
 - **Tap** (`Enter`): hides the line in focus, the cue first, then the teammate note, one line per tap. When the focus is on the note (the note is drawn brighter), the note goes first. While anything is hidden, a dim "1 hidden" / "2 hidden" follows the status. Before Start and after End, a tap does nothing.
 - **Swipe back** (the glasses send `ArrowLeft` then `ArrowUp`; the simulators only `ArrowUp`), during a pitch: brings back the most recently hidden line; another swipe back brings back the one before. With nothing hidden, the status line flashes bright for half a second so the student knows the swipe registered.
-- **Swipe forward** (`ArrowRight` then `ArrowDown`; the simulators only `ArrowDown`), during a pitch: arms the end (see Live mode). The two arrows of one swipe arrive ~20–30 ms apart and count as one swipe (`lib/swipe.ts`, `SWIPE_PAIR_MS`).
+- **Swipe forward** (`ArrowRight` then `ArrowDown`; the simulators only `ArrowDown`), during a pitch: arms the end (see Live mode). The two arrows of one swipe arrive 20–570 ms apart and count as one swipe: each gesture starts with its own `GlobalHook`, which `lib/swipe.ts` uses to tell swipes apart (in aix preview, with no `GlobalHook`, arrows the same way within 800 ms are one swipe).
 - **Swipes in demo mode:** next / previous demo frame, stopping at the first and last. A new frame shows every line again.
 - **Double tap** (two `GlobalHook`s, then `Backspace`): **Rokid's back, always.** On the real glasses it closes Subtext even with `preventDefault()` on key-down and key-up, so the page doesn't handle it. Closing ends the pitch (`session_end`).
 - `GlobalHook` (sent before every gesture) is swallowed, and the same key twice within 100 ms is ignored as a repeat.
@@ -36,6 +36,7 @@ As on the G2 app (`lib/taps.ts`, `lib/swipe.ts`, `lib/nav.ts`; [step2-lens-spec.
 - **Ending:** swipe forward twice within 3 s. After the first swipe the lens says "Swipe forward again to end"; without a second swipe it runs out after 3 s (a swipe back recalls a line and doesn't cancel it). Closing Subtext, or a double tap, ends it too. Tap and swipe back work as above, and a new cue on the lens shows every line again.
 - **The live build:** `lib/config.ts` stays empty in the repo. `npm run live -- --server wss://<domain> --talk <talk_id> [--prep outline.json]` writes a live copy to `~/subtext-rokid-live` (outside the repo, mode 700) with the token read from `~/.subtext-token`, never printed. Preview it with `npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ~/subtext-rokid-live --dev`, import it into Studio with **Import from local folder**, or pack it for the glasses. **Never commit or share that folder.**
 - **Simulator test:** add `--replay <file.wav>` to stream a recording in place of the mic.
+- **Key-log build (checking the temple controls on the glasses):** `npm run live -- --server wss://<domain> --keylog` writes `~/subtext-rokid-keylog`: the demo frames, no pitch, no cost, and every key plus what the page did with it goes to the server log (`lib/keylog.ts`). Read it with the Railway log, `logs{service=speech-service message:"probe t="}`.
 - **Rokid runtime limits:** no `private`/`readonly`, no optional parameters, no `declare const` (`lib/ink-syntax.test.ts`).
 
 ## Self-test (Step 6)

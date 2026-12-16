@@ -22,20 +22,23 @@ test('a swipe back is recall: it leaves the arm to run out instead of cancelling
   assert.equal(onEndSwipe(a.armedUntil, 'back', END_CONFIRM_MS + 1, 'live').armedUntil, null)
 })
 
-test('one real swipe forward (ArrowRight + ArrowDown) only arms; it never ends the pitch alone', () => {
-  let last: LastArrow | null = null
-  let armed: number | null = null
-  let ended = false
-  for (const [code, at] of [['ArrowRight', 1000], ['ArrowDown', 1020]] as Array<[string, number]>) {
-    const k = onSwipeKey(last, code, at)
-    last = k.last
-    if (k.swipe === null) continue
-    const r = onEndSwipe(armed, k.swipe, at, 'live')
-    armed = r.armedUntil
-    ended = ended || r.end
+test('one real swipe forward (GlobalHook, ArrowRight, ArrowDown) only arms, fast or slow; it never ends the pitch alone', () => {
+  // 20 ms apart (most swipes) and 570 ms apart (the slow swipes of the Dec 16 21:50:45 run).
+  for (const gap of [20, 570]) {
+    let last: LastArrow | null = null
+    let armed: number | null = null
+    let ended = false
+    for (const [code, at] of [['GlobalHook', 800], ['ArrowRight', 1000], ['ArrowDown', 1000 + gap]] as Array<[string, number]>) {
+      const k = onSwipeKey(last, code, at)
+      last = k.last
+      if (k.swipe === null) continue
+      const r = onEndSwipe(armed, k.swipe, at, 'live')
+      armed = r.armedUntil
+      ended = ended || r.end
+    }
+    assert.equal(ended, false, `gap ${gap}`)
+    assert.equal(armed, 1000 + END_CONFIRM_MS, `gap ${gap}`)
   }
-  assert.equal(ended, false)
-  assert.equal(armed, 1000 + END_CONFIRM_MS)
 })
 
 test('before Start and after End the swipes are Rokid\'s', () => {

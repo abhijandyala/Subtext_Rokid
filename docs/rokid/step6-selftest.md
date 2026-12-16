@@ -88,10 +88,27 @@ Read from the speech-service log on Railway (project subtext, `probe t=` lines),
 **What changed on the pitch page** (`adhvik-vala`):
 
 - **Recall moved from the double tap to swipe back** (`lib/taps.ts` `recall()`). The double tap is left to Rokid everywhere: it closes Subtext, which ends the pitch (`session_end` from `onUnload`).
-- **One physical swipe is one swipe** (`lib/swipe.ts`): an arrow in the same direction within 150 ms of the last one (`SWIPE_PAIR_MS`) is the rest of that swipe. Works the same for the device's pairs and the simulators' single arrows.
+- **One physical swipe is one swipe** (`lib/swipe.ts`): each `GlobalHook` starts a new gesture, and after it more arrows in the same direction, however late, are the rest of that swipe. Without a `GlobalHook` (aix preview), an arrow the same way within 800 ms (`SWIPE_PAIR_MS`) is the rest of the swipe. The first version paired by time alone (150 ms); the key-log run below showed that's not enough.
 - **End stays "swipe forward twice within 3 s"** (`lib/end-swipe.ts`). A swipe back no longer cancels the arm; it recalls a line and the arm runs out by itself.
 - Demo mode: swipes still step through the frames; the hint now reads "Tap to hide · swipe for the next frame".
-- Not yet on the glasses: test 2 (the pitch page's controls in a live copy, three times in a row).
+
+### Key-log demo build on the glasses (version 1.0.6, Dec 16, 21:50–21:51 UTC)
+
+The cue page in demo mode (sample frames, no pitch, no cost), built with `npm run live -- --keylog`. It sends every key and what the page did with it to the server log (`lib/keylog.ts`). Five runs, each closed with a double tap:
+
+| Run (UTC) | Gestures | Result |
+|---|---|---|
+| 21:50:07 | 2 × swipe forward, tap, double tap | ✅ one frame per swipe; tap hid the cue; double tap closed Subtext |
+| 21:50:19 | tap, double tap | ✅ |
+| 21:50:30 | swipe forward, swipe back, "Hi Rokid", double tap | ✅ one frame per swipe; wake blocked |
+| 21:50:45 | 2 × swipe forward, swipe back | ❌ **each swipe moved two frames** |
+| 21:51:05 | 2 × swipe forward, swipe back, tap, double tap | ✅ |
+
+- **Slow swipes split in two.** In the 21:50:45 run the two arrows of each swipe came **430–570 ms apart** (20–30 ms in every other run), past the first version's 150 ms window. In a live pitch one such swipe forward would have armed and confirmed the end at once.
+- **Every gesture started with its own `GlobalHook`, and none came between the two arrows of a swipe** (all 13 swipes). So the pairing now uses the `GlobalHook` (`lib/swipe.ts`, above); all five runs are in `lib/swipe.test.ts` and count one swipe per gesture.
+- The socket connected up to ~7 s after the page opened in the first run; the key log queues notes until then, so nothing was lost.
+
+- Not yet on the glasses: the GlobalHook pairing (version 1.0.7), and test 2 (the pitch page's controls in a live copy, three times in a row).
 
 ## Files
 

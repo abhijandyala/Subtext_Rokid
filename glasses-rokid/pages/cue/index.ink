@@ -219,10 +219,11 @@ export default {
   press(code: string) {
     const now = Date.now()
     const { view, phase } = this.current()
-    // Arrows: one physical swipe sends two (lib/swipe.ts), and it counts once.
+    // Arrows: one physical swipe sends two (lib/swipe.ts), and it counts once. Every key goes
+    // through onSwipeKey: a GlobalHook marks the start of the next gesture.
     const arrow = onSwipeKey(this.lastArrow as LastArrow | null, code, now)
+    this.lastArrow = arrow.last
     if (arrow.arrow) {
-      this.lastArrow = arrow.last
       if (!this.live) {
         const from = this.frame
         const nav = onNavSwipe(this.frame, DEMO_FRAMES.length, arrow.swipe, DEMO)
