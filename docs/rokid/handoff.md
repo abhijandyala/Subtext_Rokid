@@ -192,8 +192,7 @@ Abhi decides these. Ask him:
 ```bash
 git clone https://github.com/abhijandyala/Subtext_Rokid.git
 cd Subtext_Rokid
-git checkout abhijandyala            # the working branch (your old branch `adhvik` is behind it)
-git checkout -b adhvik-device        # your branch for device fixes
+git checkout adhvik-vala             # your branch (Abhi works on abhi-jandyala; both merge into main)
 cd glasses-rokid
 npm test                             # 112 should pass
 npm run check                        # aix check, expect 0 diagnostics
@@ -246,7 +245,7 @@ There's **no way to trigger the touch strip remotely.** Rokid only offers the US
 ### 5.5 How to report back
 - Put results in **`docs/rokid/step6-selftest.md`** (add a "Results on the glasses, Dec 16–17" section) and the open questions in [build-path.md](build-path.md), "Exact open questions". Q3 (judges), Q4 (latency), Q5 (keys), Q8 (battery) and Q9 (install route) can now be answered.
 - **Tell Abhi by Dec 17, 6 PM ET** what goes in the check-in's "what we tested on the glasses".
-- Commit to your branch, open a PR into `abhijandyala`, and keep the glasses-rokid tests and `npm run check` passing.
+- Commit to `adhvik-vala`, open a PR into `main`, and keep the glasses-rokid tests and `npm run check` passing.
 
 ---
 
@@ -308,7 +307,7 @@ Agree on these together, early:
 - **Money:** a real pitch spends Deepgram and OpenAI credit (a few cents). Ask Abhi first. The self-test costs nothing, because it never starts a session.
 - **Verification codes and passwords:** everyone signs in themselves. Never share codes.
 - **Posting:** ask before posting in Rokid's Discord or emailing Rokid on the team's behalf.
-- **Commits:** small commits, `npm test` and `npm run check` passing, pushed to your branch; PR into `abhijandyala`.
+- **Commits:** small commits, `npm test` and `npm run check` passing, pushed to your own branch (`abhi-jandyala` or `adhvik-vala`); PR into `main`.
 
 ---
 
