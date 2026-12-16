@@ -526,4 +526,5 @@ There's nothing to point the phone app at yet: `railway status` shows subtext/pr
 | Date | Deployment | Built from | Why | Checks |
 |---|---|---|---|---|
 | Dec 9, 2026 | ee32f40e | d54280b | Number reader fixes from Step 5 (times of day, scaled counts, $4.2B) | `/health` ok with `auth: token`. `/v0` and WebSocket without the token: 401. Startup log shows the token and limits on. |
+| Dec 16, 2026 | 08ee1e2b | f3327ba | Phone runs the glasses: device relay, per-pitch settings, filler words | `/health` ok with `auth: token`; `/v0` without the token: 401; startup log shows limits on. `npm run sim:rokid -- --server …` 56/56 pass (at most 8 s of synthetic audio). |
 

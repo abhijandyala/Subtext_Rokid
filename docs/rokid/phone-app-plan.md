@@ -4,6 +4,8 @@
 
 **What "phone app" means here:** the web page the laptop already serves. You open it on your phone over the same Wi-Fi: `npm run demo:up`, then `cd notes-service && npm run phone-setup` prints a QR code. It is **not** a native app and **not** hosted. The goal is to make that page the one place where a student sets up a pitch, customizes everything Subtext does, runs the pitch on the glasses, and reads the review.
 
+**Status (Dec 16, evening):** built and on Railway. Commit f3327ba, deployment 08ee1e2b; `npm run sim:rokid` 60/60 locally and 56/56 against Railway. Not yet tried on the real glasses: see [handoff.md](handoff.md) section 5.4.
+
 **How this was made:** four research passes on December 16 (public speaking evidence, other speaking tools, our own code, judging fit). Then four independent reviewers checked the draft: code claims, design, completeness, and whether the sources say what we quote. Their corrections are in. **Nothing here is built yet.**
 
 **Deadlines** (Sihan's email, Dec 16): check-in **Dec 17, 10 PM ET**; final submission **Dec 20, 11:59 PM ET**. **No live presentation is required.** Rokid's public event page still says Dec 17 for the final, but that page is out of date.
