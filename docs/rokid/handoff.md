@@ -147,6 +147,7 @@ Self-test page, phone route over Bluetooth, glasses Wi-Fi on:
 - **One tap** sends `GlobalHook`, then `Enter`. The old gesture quiz counted those as two answers. Taps reach the page.
 - **Double tap closed the page** (back to Rokid's home or card view), even though the self-test called `preventDefault()` on key-up at the time.
 - **Swipe forward and back:** nothing arrived in `onKeyUp`.
+- **Rokid's own docs explain both** (native-app SDK CXR-S, Buttons chapter): a double tap "cannot be intercepted; this is the back/exit action", and only two-finger swipes are documented. So don't spend long trying to block the double tap or catch one-finger swipes. Recall and End are moving to the phone ([phone-app-plan.md](phone-app-plan.md)), and a single tap (`Enter`) is the one gesture to rely on.
 - **Raw probe (version 1.0.3, logs key-down and key-up):** repeated taps show `dHook uHook` (`GlobalHook` down and up), and the count goes up.
 
 **Why it matters for the pitch page:**
@@ -175,6 +176,8 @@ Self-test page, phone route over Bluetooth, glasses Wi-Fi on:
 
 ## 5. Adhvik: on-device function testing
 
+**The split (agreed Dec 16):** everything that can be built without the glasses is built and pushed. As of Dec 16 the phone runs the glasses: Start, End, Hide/Show, settings, the live mirror and the review all go through the phone (section 6). **Adhvik's job is to prove it on the real glasses and fix what the device breaks**: the tests in 5.4, readability of the new text sizes, and a real pitch. Code changes on the glasses side go in `glasses-rokid/` on `adhvik-vala`; anything the phone or servers need, tell Abhi.
+
 ### 5.1 What you need before you start
 
 Abhi decides these. Ask him:
@@ -194,18 +197,23 @@ git clone https://github.com/abhijandyala/Subtext_Rokid.git
 cd Subtext_Rokid
 git checkout adhvik-vala             # your branch (Abhi works on abhi-jandyala; both merge into main)
 cd glasses-rokid
-npm test                             # 112 should pass
+npm test                             # 150 should pass
 npm run check                        # aix check, expect 0 diagnostics
 npm run preview                      # local simulator with simulated temple keys
 ```
 
 Build the device copies. These go outside the repo and contain the token, so **never commit or share these folders**:
 ```bash
-npm run live -- --server wss://speech-service-production-7a254c33.up.railway.app --selftest      # → ~/subtext-rokid-selftest
-npm run live -- --server wss://speech-service-production-7a254c33.up.railway.app --talk <talk_id> # → ~/subtext-rokid-live (a real pitch)
-npx --yes @yodaos-pkg/aix-cli@0.13.0 check ~/subtext-rokid-selftest
-npx --yes @yodaos-pkg/aix-cli@0.13.0 pack ~/subtext-rokid-selftest     # makes a .aix to upload
+npm run live -- --server wss://speech-service-production-7a254c33.up.railway.app              # → ~/subtext-rokid-live, STANDBY: the phone starts every pitch
+npm run live -- --server wss://speech-service-production-7a254c33.up.railway.app --selftest   # → ~/subtext-rokid-selftest
+npx --yes @yodaos-pkg/aix-cli@0.13.0 check ~/subtext-rokid-live
+npx --yes @yodaos-pkg/aix-cli@0.13.0 pack ~/subtext-rokid-live -o subtext-live.aix              # the .aix to upload (don't commit it)
 ```
+`--talk <talk_id>` still builds the old copy that starts a pitch as soon as it opens (for aix preview and the simulator).
+
+**The laptop side:** `notes-service/.env` needs `NOTES_PREP_URL=wss://speech-service-production-7a254c33.up.railway.app/prep` and `NOTES_PREP_TOKEN=<the token>` (Abhi's laptop already has them). Then `npm run demo:up` and open the phone page from the QR code (`cd notes-service && npm run phone-setup`).
+
+**Check the whole loop without glasses:** `npm run sim:rokid` (repo root) runs fake glasses with the real code against local servers, 60 checks. Add `-- --server wss://speech-service-production-7a254c33.up.railway.app` with `SUBTEXT_TOKEN` set to try Railway (sends at most 8 s of audio).
 
 ### 5.3 The test loop (no ADB, so this is how every change reaches the glasses)
 
@@ -228,19 +236,19 @@ There's **no way to trigger the touch strip remotely.** Rokid only offers the US
 
 ### 5.4 What to test, in priority order
 
+Install the standby copy (5.2, then 5.3 steps 3–5). On the phone page, open a pitch; the Start tab should say the glasses are connected.
+
 | # | Test | How | Pass | If it fails |
 |---|---|---|---|---|
-| 1 | **Temple keys** (blocks the pitch page) | Self-test 1.0.4: one tap, one double tap, one swipe forward, one swipe back, about 3 s apart. Read the server log. | We know the exact key-down/key-up codes for each gesture, and the page stays open after the double tap. | **Double tap still closes it:** don't use the double tap during a pitch; make recall a different gesture or drop it. **Swipes send nothing:** remove swipe-to-end (`lib/end-swipe.ts`) and end the pitch from the phone (section 6) or with a long tap, if one shows up. **Swipes send other codes:** map them in `lib/end-swipe.ts` and `lib/nav.ts`. Update `lib/taps.ts` and its tests either way. |
-| 2 | **The pitch page's controls**, after the fix | Live copy (`--talk`) with the sample pitch. Tap hides a cue; recall works; ending works; nothing closes the page by accident. | All controls behave, 3 times in a row. | Fix `taps.ts` / `end-swipe.ts`, then retest. |
-| 3 | **A real pitch, end to end** (needs Abhi's OK: a few cents of Deepgram and OpenAI) | Abhi prepares the sample talk (Campus Crate) on the phone. You give a 2–3 minute pitch with pauses, a skipped slide, a wrong number, and a judge's question. | Cues appear about 1–1.5 s after you pause, matching what you skipped or got wrong. "Ended · review on phone" at the end. | Note which cue was missing or wrong and the time. Check `railway logs` for the session. |
-| 4 | **Latency** | During test 3, film the lens and your mouth, or note the times. | Pause → cue under 1.5 s on the phone route. | Compare with the glasses on Wi-Fi. If Wi-Fi is much faster, the demo uses Wi-Fi or a hotspot. |
-| 5 | **Judge's question from across the room** | Someone asks a question from about 3 m away during test 3. | It shows in the transcript, and an ANSWER cue appears. | Try `getUserMedia({ audio: { microphoneMode: 'far-field' } })` instead of the wx recorder (aiui-notes Q1). If nothing works, the judge's question is said close to the wearer in the video, and that's labelled. |
-| 6 | **Phone route, Wi-Fi off** (self-test run 2) | Turn off the glasses' Wi-Fi in Hi Rokid, keep the phone on mobile data, and run the self-test. | NET says proxy, SOCK holds 180 / 180 s. | If it drops, the demo uses Wi-Fi on the glasses. Tell Abhi. |
-| 7 | **Readability** | Look at the 13 px label, the 24 px cue and the 40 % status line against a window and a bright room. | All readable at a glance. | Raise the faint lines' opacity and size in `pages/cue/index.ink`. |
-| 8 | **Battery over a pitch** | Battery in Hi Rokid before and after test 3. | A few percent. | Note it for the known limits. |
-| 9 | **The odd mic frames** | The self-test's MIC line: "+5 others". | Only at start-up. | If they happen mid-pitch, check that `lib/live.ts` doesn't miscount `sample_offset` (it uses the real frame length). |
-
-**Before the demo video:** set `DEBUG` to `false` at the top of `pages/cue/index.ink`. It shows a small key/frame debug line.
+| 1 | **Standby and Start** | "Hi Rokid, open Subtext". Phone: Start tab → **Start on the glasses**. | Lens: "Ready · start on your phone"; the phone shows the glasses' battery and version. After Start the lens says Listening within ~2 s and the phone's live screen shows "live". | Phone says "Glasses didn't start": check the page is full screen and the mic started (`railway logs … | grep device`). |
+| 2 | **Hide / Show / End from the phone** | During the pitch press Hide, Show, then End. | The lens follows each within ~0.5 s. After End: "Ended · review on phone", then "Ready" again, and the phone shows the review. | Note which step failed and the time. |
+| 3 | **Second pitch without reopening** | Press Start again right after the review. | It starts. | — |
+| 4 | **A real pitch, end to end** (needs Abhi's OK: a few cents) | Sample pitch (Campus Crate), 2–3 min with pauses, a skipped slide, a wrong number and a judge's question. | Cues about 1.5 s after a pause (Standard preset). Review with pace and fillers. | Note the missing or wrong cue and the time. |
+| 5 | **Settings reach the lens** | Settings tab: Large text, status line "Only problems", auto-hide 5 s, NEXT off. Start. | Each shows on the lens (bigger text, blank lens while fluent, cue leaves after 5 s, no NEXT cues). | Record which setting didn't apply. |
+| 6 | **Readability** | Normal vs Large vs XL against a window and a bright room. | Pick the default size that reads at a glance. | Tell Abhi; the default is one line in `glasses-app/src/contract/settings.ts`. |
+| 7 | **The temple tap** | One tap during a cue. | Hides it (or nothing, if Settings → Controls → tap is "Does nothing"). Double tap still closes Subtext (Rokid's back), which **ends the pitch**: tell the wearer not to double-tap. | — |
+| 8 | **Judge's question from across the room** | Someone asks from about 3 m away during test 4. | An ANSWER cue appears. | Try `microphoneMode: 'far-field'` (aiui-notes Q1), or say it close to the wearer in the video and label it. |
+| 9 | **Latency, Wi-Fi off, battery** | Film the lens during test 4; run once with the glasses' Wi-Fi off; battery before and after. | Pause → cue under 1.5 s; works on the phone route; a few % per pitch. | Use Wi-Fi or a hotspot for the demo if the phone route is slow. |
 
 ### 5.5 How to report back
 - Put results in **`docs/rokid/step6-selftest.md`** (add a "Results on the glasses, Dec 16–17" section) and the open questions in [build-path.md](build-path.md), "Exact open questions". Q3 (judges), Q4 (latency), Q5 (keys), Q8 (battery) and Q9 (install route) can now be answered.
@@ -251,28 +259,20 @@ There's **no way to trigger the touch strip remotely.** Rokid only offers the US
 
 ## 6. Abhi: the application (the phone app that triggers everything)
 
-The phone app is `glasses-app/src/phone/` (served by Vite; `npm run demo:up` starts everything). Today it drives the **Even G2** glasses, where the phone and the lens are the same web app. For Rokid, the glasses run their own agent, so four gaps need closing.
+The phone app is `glasses-app/src/phone/`, served by the laptop (`npm run demo:up`). **Built Dec 16** (commit f3327ba; speech-service redeployed to Railway as 08ee1e2b). The design is in [phone-app-plan.md](phone-app-plan.md) section 6.
 
-### 6.1 The gaps
+### 6.1 What the phone does now
+- **Start on the glasses:** the glasses open in standby and say hello to speech-service; notes-service (on the laptop) sends `device_start` with the pitch's settings; the glasses start. One agent build serves every pitch. (Gap A and B closed.)
+- **Live screen:** a mirror of the lens, the timer, Hide / Show, and End (hold to confirm). If the glasses drop, End still works: speech-service ends the session itself.
+- **The review on the phone:** speech-service sends a copy of everything to notes-service, which stores the review. (Gap C closed.)
+- **Settings tab:** a lens preview, three presets (Calm / Standard / Coach me), Lens / Cues / Timing / Controls groups, change dots, reset, and a pitch-day lock. Saved per pitch, plus "my default".
+- **Review metrics:** words per minute per section and fillers per minute (sounds vs words). Deepgram now transcribes "um" and "uh".
+- **Checks:** `npm run sim:rokid` (60/60 locally, 56/56 against Railway on Dec 16).
 
-| Gap | Today | Why it matters |
-|---|---|---|
-| **A. Choosing the pitch** | The `talk_id` is baked into the agent at build time (`npm run live -- --talk <id>`). Another pitch means rebuild, upload and resync. | A student can't pick their pitch on the phone and just open Subtext. |
-| **B. Starting and ending** | Opening the page starts the pitch. Ending is swipe-forward-twice, which **may not work on the device**, or closing the page. | If swipes don't reach the page, the phone has to end the pitch. |
-| **C. The review on the phone** | The server sends `session_review` to the **glasses page**, which only marks it received (`lib/live.ts`, around line 253). The phone gets a review only when the G2 app forwards it to notes-service (`POST` in `notes-service/src/api.ts`, around line 285). The glasses can't reach notes-service on the laptop. | After a Rokid pitch the phone shows no review, and the review is the payoff of the demo. |
-| **D. notes-service runs on the laptop** | Only speech-service is on Railway. notes-service on Railway was planned (step3-backend-plan, card 09) and needs Abhi's OK plus a `NOTES_OWNER_TOKEN`. | Fine for a demo with the laptop in the room; not for students using it alone. |
-
-### 6.2 Suggested designs (proposals, not yet agreed)
-
-- **A + B: a "current pitch" on speech-service.**
-  - The phone's Start button tells speech-service "this token's next glasses session is `talk_id` X". That's a small new `/v0` route behind the existing token, or a new prep message type. Note that `POST /v0/messages` accepts **prep messages only** today.
-  - The glasses page, on open, asks for the current talk instead of using a baked-in one. Then one agent build serves every pitch.
-  - The phone's **End** button sends an end for that session. Speech-service ends it and notifies the glasses socket, and the glasses show "Ended · review on phone".
-  - Keep `talkId` in `lib/config.ts` as the fallback for when the phone isn't used.
-- **C: keep the review on speech-service.** Speech-service keeps the last review per talk (it already holds a session for 10 minutes after End), and the phone fetches it with `GET /v0/talks/:id/review` (or similar) and stores it through notes-service as it does for G2.
-- **B (simplest fallback, no server change):** if Adhvik finds a gesture that reliably reaches the page, such as a single tap with nothing to hide, use "tap twice on the Ended screen" or "tap, then confirm". Otherwise go with the phone's End.
-- **D:** decide whether the demo runs with the laptop (no change) or deploy notes-service (card 09, about $1–2 a month, needs your OK and a new shared variable).
-- Any change to messages goes in `docs/contract.md` first (its section 9 says how), because both glasses apps follow it.
+### 6.2 Still open
+- **D. notes-service runs on the laptop.** Fine for the demo (laptop in the room). Moving it to Railway needs your OK and a `NOTES_OWNER_TOKEN`.
+- **Teammate notes** don't reach the Rokid lens yet (the Rokid page doesn't connect to notes-service's `/relay`).
+- **Rejoining after Subtext is closed mid-pitch** isn't supported: closing it ends the pitch.
 
 ### 6.3 Also yours
 - **The check-in** (Dec 17, 10 PM ET): update [checkin-draft.md](checkin-draft.md) with section 4's results and Adhvik's.
@@ -283,11 +283,9 @@ The phone app is `glasses-app/src/phone/` (served by Vite; `npm run demo:up` sta
 
 ## 7. Where the two halves meet
 
-Agree on these together, early:
-1. **Which gestures do what** (from Adhvik's test 1). Abhi's End button and Adhvik's key mapping must agree: if the phone ends the pitch, the glasses shouldn't also need a swipe.
-2. **The talk handshake** (gap A): which route or message, and what the glasses page sends on open. Adhvik changes `lib/live.ts` and `lib/config.ts`; Abhi changes speech-service and the phone.
-3. **The review path** (gap C).
-4. **One end-to-end rehearsal on Dec 18 or 19:** the phone sets up the sample pitch, the glasses run it, the phone shows the review. Then record the video.
+1. **Device results** (5.4) decide two defaults: the text size, and the wait before a cue (1.5 s in Standard).
+2. **Anything the device breaks** in the standby flow: Adhvik fixes it in `glasses-rokid/`; if the phone or servers need a change, Abhi does it.
+3. **One end-to-end rehearsal on Dec 18 or 19:** the phone sets up the sample pitch, the glasses run it, the phone shows the review. Then record the video.
 
 ---
 

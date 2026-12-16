@@ -31,6 +31,11 @@ export interface Config {
   sweepMs?: number
   /** At most one status-card edit per card per this many ms. Default 1000. */
   cardEveryMs?: number
+  /** Glasses Start/End wait for the glasses this long (tests shorten them). Default 10 s / 20 s. */
+  glassesStartMs?: number
+  glassesEndMs?: number
+  /** How long a "glasses idle" status waits for the pitch to resume before ending it (tests). Default 3 s. */
+  glassesIdleGraceMs?: number
   /**
    * Section 3: Adhvik's prep endpoint (WebSocket). Prep is relayed there and
    * results come back. Unset = no relay. From the environment it defaults to

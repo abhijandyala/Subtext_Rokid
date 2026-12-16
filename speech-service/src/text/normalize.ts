@@ -366,6 +366,28 @@ export function jaccard(a: string[], b: string[]): number {
 // Utterance shape
 // ---------------------------------------------------------------------------
 
+/** Sounds Deepgram writes when filler_words is on. "uh-huh" and "mm-hmm" are replies, so they stay. */
+const FILLER_SOUNDS = new Set(['um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'hmm', 'mm', 'mhm', 'ah'])
+
+/**
+ * The words without "um" and "uh", for matching. "…customer in, um." must still end on "in"
+ * (a finish cue) and "is anyone paying, uh?" must still be a question, so a filler's end
+ * punctuation moves to the word before it.
+ */
+export function stripFillers(text: string): string {
+  const out: string[] = []
+  for (const tok of text.split(/\s+/)) {
+    if (!tok) continue
+    if (!FILLER_SOUNDS.has(tok.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, ''))) {
+      out.push(tok)
+      continue
+    }
+    const end = /[.?!…]+$/.exec(tok)?.[0]
+    if (end && out.length && !/[.?!…]$/.test(out[out.length - 1])) out[out.length - 1] = out[out.length - 1].replace(/[,;:]+$/, '') + end
+  }
+  return out.join(' ')
+}
+
 export function isQuestion(text: string): boolean {
   return /\?\s*$/.test(text.trim())
 }

@@ -1,0 +1,51 @@
+// The lens as the settings shape it, for the phone's previews (the Settings tab's sample and the glasses
+// mirror). Pure: what each line says, and the classes for size, position and brightness. The glasses
+// apply the same rules themselves (glasses-rokid); this only has to look like them.
+import type { SubtextSettings } from '../contract/settings'
+import type { LensView } from '../lens/view'
+import type { LensLines } from './look'
+
+// Same rules as the glasses' shapeView (glasses-rokid/lib/lens-settings.ts), so the preview and the
+// live mirror show what the real lens shows. Keep the two in step.
+import { STATUS } from '../session/derive'
+
+/** Statuses that mean something is wrong: they show whatever the settings say. */
+const PROBLEMS: string[] = [STATUS.micLost, STATUS.reconnecting, STATUS.offline, STATUS.cuesDown]
+/** Statuses that only say all is well: "Only problems" blanks them. Timing and handoff advice stays. */
+const ALL_WELL: string[] = [STATUS.listening, STATUS.cuesDegraded]
+export const isProblemStatus = (status: string | null | undefined): boolean => !!status && PROBLEMS.indexOf(status) >= 0
+
+/** "NEXT · SLIDE 4" → "NEXT" when the slide number is off. Other references (PARA 6) stay. */
+export const stripSlide = (label: string) => label.replace(/\s*·\s*SLIDE\s+\d+\b/gi, '').trim()
+export const labelFor = (label: string | null, s: SubtextSettings) => (label !== null && !s.lens.slide_label ? stripSlide(label) || null : label)
+
+/** A LensView (or a sample) → the lines the lens shows with these settings. An empty status is a
+ *  blank line. `pitching`: a pitch is running (standby and "Ended" always show their status). */
+export function linesFor(view: Pick<LensView, 'label' | 'cue' | 'mate' | 'status'>, s: SubtextSettings, pitching = true): LensLines {
+  let label = labelFor(view.label, s)
+  let mate = view.mate
+  let status = view.status
+  if (s.lens.lines !== 'all') {
+    mate = null
+    if (s.lens.lines === 'cue') label = null
+  }
+  if (!s.cues.types.notes) mate = null
+  if (pitching && status !== null) {
+    const problem = PROBLEMS.indexOf(status) >= 0
+    // Cue-only lenses keep the problems but drop the time advice.
+    if (s.lens.lines !== 'all' && !problem) status = null
+    else if (s.lens.status_line === 'problems' && ALL_WELL.indexOf(status) >= 0) status = null
+  }
+  return { label, cue: view.cue, mate: mate ? `${mate.sender} · ${mate.text}` : null, status: status ?? '' }
+}
+
+/** Classes on the .lens box: text size, where the lines sit, faint-line brightness. */
+export const lensClasses = (s: SubtextSettings) => `lz lz-${s.lens.text_size} lz-${s.lens.position}${s.lens.brightness === 'bright' ? ' lz-bright' : ''}`
+
+/** What the Settings tab plays when a setting changes. */
+export const SAMPLE_VIEW: Pick<LensView, 'label' | 'cue' | 'mate' | 'status'> = {
+  label: 'NEXT · SLIDE 4',
+  cue: 'Traction · 1,200 orders a week',
+  mate: { sender: 'Maya', text: 'mention the pilot' },
+  status: 'Listening',
+}

@@ -209,6 +209,92 @@ fake gateway's stand-in is on `ws://localhost:8786/prep`.
 8. **`session_review`** comes on the session socket. The app forwards it to notes-service
    (`PUT /sessions/:id/review`).
 
+## 8c. Device relay and per-pitch settings (Rokid, added Dec 16)
+The phone runs the Rokid glasses through the speech service (plan: `docs/rokid/phone-app-plan.md`
+section 6). Types: `glasses-app/src/contract/events.ts` (`DeviceHello` … `DeviceStatus`) and
+`contract/settings.ts`. Implemented in `speech-service/src/server.ts` (tests: `speech-service/tests/device.test.ts`).
+Under section 9 this is **additive**: six new types and one optional field, so `v` stays 0, and the G2 app
+and older Rokid builds see no change. It still needs both of us before it is final.
+
+```
+glasses ──device_hello──────────────────────────────▶ speech-service (one glasses slot)
+notes-service ──controller_hello / device_start / device_end / lens_action──▶ speech-service ──▶ glasses
+speech-service ──device_status + a copy of every live-session message──▶ every controller
+```
+
+**Sockets.** Both sides use the normal `/session` WebSocket with the normal token.
+- **Glasses:** a socket that sends `device_hello {device_id, agent_version, settings_support?, battery?,
+  screen?}`. The server keeps **one** glasses socket, the last one to say hello. Re-send it after every
+  reconnect and about every 30 s. An idle glasses socket is never ended by the idle limit (that only
+  applies to sessions); it only has to answer the heartbeat ping.
+- **Controller:** a socket that sends `controller_hello {name?}`, or any `device_start`, `device_end` or
+  `lens_action`. It gets `device_status` at once and on every change.
+
+**`device_status`** (server → controllers): `{connected, device?, session_id?, talk_id?, phase, error?,
+about_session_id?}`.
+- `connected`: a glasses socket is open. `device`: what its last hello said.
+- `phase`: `idle` (standby), `live` (a session started on the glasses socket) or `ended`. `session_id` and
+  `talk_id` come with `live` and `ended`, and stay with `connected: false` while a dropped glasses socket
+  has its 60 s to come back.
+- Sent when: glasses say hello (also the 30 s re-hello), the glasses socket closes, a session starts on
+  it (`live`), and that session ends (`ended`, right after its `session_review`). The next hello after
+  `ended` goes back to `idle`.
+- **Refusals** are a `device_status` to the sender only, with `error` and `about_session_id`:
+  - `no_glasses`: `device_start` with no glasses socket, or `lens_action` for a session whose glasses
+    socket is gone;
+  - `busy`: the glasses are already running another live session (also while they are back on a new
+    socket but haven't resumed it yet);
+  - `session_ended`: `device_start` reuses a session_id the server already has;
+  - `unknown_session`: `device_end` or `lens_action` for a session the server doesn't have (never
+    started, or forgotten 10 min after it ended). A controller must not treat this as a failed Start:
+    a `lens_action` or `device_end` can reach the server before the glasses' `session_start` does.
+  - `server_full` (to every controller, not only the sender): the glasses' `session_start` was refused
+    for the live-session limit; their socket is then closed.
+
+**Start.** `device_start {talk_id, session_id, settings}`: notes-service makes the `session_id`. The
+server remembers `settings` for that id and forwards the message unchanged to the glasses. The glasses
+answer with `session_start` (same `talk_id` and `session_id`, `settings` copied in) on their socket and
+start the mic. A repeated `device_start` for the session already live is ignored (the sender gets the
+current status).
+
+**The mirror.** Every message the server sends the glasses for a live session (`cue_*`, `pause_*`,
+`transcript_update`, `service_status`, `note_spoken`, `session_review`) also goes to every controller, as
+the same JSON with the same `msg_id`. `prep_result` and `conflicts` are not copied. Controllers get the
+copies for every live session, the G2 app's included, so filter by `session_id`.
+
+**Hide and show.** `lens_action {session_id, action: 'hide' | 'show'}` is forwarded to that session's
+socket. The glasses treat it like a tap.
+
+**End.** `device_end {session_id}` is forwarded to that session's socket; the glasses end as usual
+(`session_end`). If the session hasn't ended 5 s later, or there is no open socket for it, the server ends
+it itself. Either way `session_review` reaches the controllers through the mirror. A `device_end` for a
+session that already ended sends its review again.
+
+**Settings** (`contract/settings.ts`, `SubtextSettings`). The server reads `session_start.settings`, or
+else the settings of the `device_start` for that session_id, runs `normalizeSettings()` and applies:
+- `cues.wait_ms` → the pause threshold (the other pause values as before);
+- `cues.noise` → the VAD: quiet min RMS 200 / ratio 2.5, normal 300 / 3 (or `VAD_MIN_RMS` and
+  `VAD_NOISE_RATIO`), noisy 600 / 4;
+- `cues.types` → a switched-off rule is skipped, so the next allowed rule gets the pause. The rules:
+  `check` (contradiction), `answer`, `finish` (the rest of a sentence, and a missing figure), `back_to`,
+  `skipped`, `your_answer` (a deferred question), `next`, `time`, `handoff`. `notes` is for the lens:
+  teammate notes are not server cues;
+- `cues.min_gap_s` → no new main cue until this long after the last main cue was hidden: cleared by the
+  server, hidden by the wearer, or `lens.auto_hide_s` after it showed. A cue still on the lens may be
+  replaced at a pause as before;
+- `timing.time_cues` → `off`: no "move to …" TIME cues; `end`: only when the closing section is at risk;
+  `behind_or_end`: also when behind plan (as before);
+- `timing.warn_60 / warn_30 / warn_0` → status cues `TIME · 1:00 left`, `30 s left`, `Time up` (kind
+  `timing`), each at most once, only with a time limit longer than the mark, in the last section too. One
+  stays 10 s after it shows; it comes before the other TIME cue.
+
+A `session_start` without settings, and with no `device_start` settings for its id, runs exactly as before
+(1 s wait, no gap, every rule on), not with `DEFAULT_SETTINGS`. The lens, controls and review parts are not
+read by the server. `cues.repeat_cooldown_s` is the lens's.
+
+**Fillers.** The server asks Deepgram for filler words, so "um" and "uh" now appear in
+`transcript_update` and the review's transcript. Cue matching ignores them.
+
 ## 9. Changing the contract
 Changes to message meanings, cue IDs or timing ownership need both of us. Bump `v` on breaking
 changes. Layout, bot wording, speech models and ranking can change independently.

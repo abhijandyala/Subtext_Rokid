@@ -59,6 +59,24 @@ export interface SessionNotes {
   session: { session_id: string; talk_id: string; state: 'live' | 'ended'; started_at: string; ended_at: string | null }
   notes: Array<{ note_id: string; sender: string; text: string; revision: number; state: string; created_at: string; revisions: Array<{ revision: number; text: string }> }>
 }
+/** The Rokid glasses as notes-service sees them (GET /glasses): its PrepLink to speech-service, the glasses
+ *  that said device_hello there, and the pitch running on them. */
+export interface GlassesDevice { device_id: string; agent_version: string; settings_support?: boolean; battery?: number; screen?: { w: number; h: number } }
+export interface GlassesRun { talk_id: string; session_id: string; state: 'starting' | 'live' | 'ending' | 'ended' | 'idle'; started_at: string; error?: string }
+export interface GlassesView {
+  /** notes-service ↔ speech-service: 'off' when no cue server is configured. */
+  link: 'connected' | 'offline' | 'off'
+  connected: boolean
+  device: GlassesDevice | null
+  seen_at: string | number | null
+  run: GlassesRun | null
+}
+/** One message speech-service sent the glasses, copied to notes-service, numbered per session. */
+export interface GlassesEvent { seq: number; at: string | number; msg: Record<string, unknown> }
+/** GET /talks/:id/glasses?since=N: the same, plus this talk's session and its lens messages after N. */
+export interface GlassesPoll extends GlassesView { session_id: string | null; events: GlassesEvent[]; next: number; review_ready: boolean }
+export interface SettingsDoc { settings: unknown; saved: boolean }
+
 export interface Health { ok: boolean; bot: string; polling: string; apps: number; telegram: string; assistant: 'connected' | 'offline' | 'off'; assistant_simulated?: boolean | null }
 
 export class PhoneApi {
@@ -124,4 +142,16 @@ export class PhoneApi {
   sessions = (talkId: string) => this.call<SessionSummary[]>('GET', `/talks/${encodeURIComponent(talkId)}/sessions`)
   deleteSession = (sessionId: string) => this.call<null>('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
   sendProbe = (report: unknown) => this.call<null>('POST', '/probe', report)
+
+  // Rokid: the phone runs the glasses through notes-service (docs/rokid/phone-app-plan.md section 6).
+  glasses = () => this.call<GlassesView>('GET', '/glasses')
+  talkGlasses = (id: string, since: number) => this.call<GlassesPoll>('GET', `/talks/${encodeURIComponent(id)}/glasses?since=${since}`)
+  /** 409 {code: 'no_glasses' | 'busy'}, 503 {code: 'offline'}. */
+  startGlasses = (id: string) => this.call<{ session_id: string }>('POST', `/talks/${encodeURIComponent(id)}/glasses/start`)
+  endGlasses = (id: string) => this.call<{ session_id: string }>('POST', `/talks/${encodeURIComponent(id)}/glasses/end`)
+  lensAction = (id: string, action: 'hide' | 'show') => this.call<null>('POST', `/talks/${encodeURIComponent(id)}/glasses/lens`, { action })
+  talkSettings = (id: string) => this.call<SettingsDoc>('GET', `/talks/${encodeURIComponent(id)}/settings`)
+  putTalkSettings = (id: string, settings: unknown) => this.call<SettingsDoc>('PUT', `/talks/${encodeURIComponent(id)}/settings`, { settings })
+  defaultSettings = () => this.call<SettingsDoc>('GET', '/settings/default')
+  putDefaultSettings = (settings: unknown) => this.call<SettingsDoc>('PUT', '/settings/default', { settings })
 }

@@ -125,6 +125,9 @@ export interface SessionStart extends Base<'session_start'> {
   started_wall: string
   audio: { encoding: 's16le'; sample_rate: 16000; channels: 1 }
   mic_source: 'glasses' | 'phone'
+  /** Rokid (Dec 16): the pitch's settings (contract/settings.ts), copied from device_start. The
+   *  speech service normalizes it and applies the cue and timing parts. Optional. */
+  settings?: Record<string, unknown>
   /** Set when the app re-opens a session that is already running (same
    *  session_id): after a dropped socket ('reconnect') or after the app was
    *  restarted mid-session ('app_restart'). Audio continues in a new segment;
@@ -195,6 +198,70 @@ export interface SessionEnd extends Base<'session_end'> {
   ended_wall: string
   at_ms: number
 }
+
+// ---------------------------------------------------------------------------
+// Device relay (Rokid, Dec 16): the phone runs the glasses through the speech service.
+//   glasses ──device_hello──▶ speech-service (keeps one "glasses" socket)
+//   phone ─REST─▶ notes-service ──controller_hello / device_start / device_end / lens_action──▶ speech-service ──▶ glasses
+//   speech-service ──device_status + a copy of every live-session message──▶ controllers (notes-service)
+// docs/rokid/phone-app-plan.md section 6; docs/contract.md section 8c.
+// ---------------------------------------------------------------------------
+
+/** Glasses → speech-service: this socket is the glasses, idle and ready. Re-sent after every reconnect
+ *  and about every 30 s (battery). */
+export interface DeviceHello extends Base<'device_hello'> {
+  /** Stable per page load, e.g. "rokid-lx3k2". */
+  device_id: string
+  /** The agent build, e.g. "rokid-1.1.0". */
+  agent_version: string
+  /** True when this build applies the lens settings in device_start. */
+  settings_support?: boolean
+  /** 0–100, when the glasses report it. */
+  battery?: number
+  screen?: { w: number; h: number }
+}
+
+/** notes-service → speech-service: this socket controls glasses (gets device_status and the mirror). */
+export interface ControllerHello extends Base<'controller_hello'> {
+  name?: string
+}
+
+/** notes-service → speech-service → glasses: start this pitch. The glasses answer with session_start
+ *  (same session_id, settings copied in). */
+export interface DeviceStart extends Base<'device_start'> {
+  talk_id: string
+  session_id: string
+  /** SubtextSettings (contract/settings.ts); receivers normalize it. */
+  settings: Record<string, unknown>
+}
+
+/** notes-service → speech-service → glasses: end the pitch (the glasses send session_end). If the
+ *  glasses are offline, speech-service ends the session itself. */
+export interface DeviceEnd extends Base<'device_end'> {
+  session_id: string
+}
+
+/** notes-service → speech-service → glasses: hide or bring back the cue, from the phone. */
+export interface LensAction extends Base<'lens_action'> {
+  session_id: string
+  action: 'hide' | 'show'
+}
+
+/** speech-service → controllers: whether glasses are connected, and what they're doing. */
+export interface DeviceStatus extends Base<'device_status'> {
+  connected: boolean
+  device?: { device_id: string; agent_version: string; settings_support?: boolean; battery?: number; screen?: { w: number; h: number } }
+  /** The pitch running on the glasses, if any. */
+  session_id?: string
+  talk_id?: string
+  phase?: 'idle' | 'live' | 'ended'
+  /** Why a device_start/device_end/lens_action wasn't delivered, e.g. "no_glasses", "busy". */
+  error?: string
+  /** For error: the session_id the refused message was about. */
+  about_session_id?: string
+}
+
+export type DeviceMessage = DeviceHello | ControllerHello | DeviceStart | DeviceEnd | LensAction | DeviceStatus
 
 export type AbhiToAdhvik =
   | TalkUpsert
@@ -368,5 +435,5 @@ export type AdhvikToAbhi =
   | ServiceStatus
   | SessionReview
 
-export type ContractMessage = AbhiToAdhvik | AdhvikToAbhi
+export type ContractMessage = AbhiToAdhvik | AdhvikToAbhi | DeviceMessage
 export type MessageType = ContractMessage['type']

@@ -29,6 +29,8 @@ export interface GlassesControl {
   running(): boolean
   /** Switch the glasses to this talk; returns a problem to show, or null. Absent where it can't switch. */
   useHere?: (talk: Talk) => string | null
+  /** Switch to this talk quietly (no notice, no redraw), e.g. right before Rehearse on this device. */
+  pick?: (talk: Talk) => boolean
   /** Starts (or opens the before-Start notice first, unless `noticeShown`); returns a problem to show, or null. */
   start(noticeShown?: boolean): Promise<string | null>
 }

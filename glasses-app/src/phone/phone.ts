@@ -9,12 +9,16 @@ import { addSample, materialTab, pasteScreen, SAMPLES, sourceScreen, type Materi
 import { beforeStartScreen, liveScreen, startTalk, type LiveContext, type SessionControl } from './live'
 import { conflictsTab, outlineTab, waiting, type GlassesControl, type PrepContext } from './prep-screens'
 import { reviewScreen } from './review'
+import { settingsTab } from './settings-tab'
+import { glassesLiveScreen } from './glasses-live'
+import { glassesChip } from './glasses-state'
+import type { GlassesView } from './api'
 import { teamTab } from './team'
 import { startTab } from './start-tab'
 import { doneBar, openEdits } from './done'
 import type { LensMirror } from './g2-lens'
 import { setupSteps } from './setup-steps'
-import { newTalkScreen } from './new-talk'
+import { createSamplePitch, newTalkScreen, SAMPLE_PITCH_TITLE } from './new-talk'
 import { icon } from './icons'
 import { FONT_FACE, lensPreview, ring } from './look'
 
@@ -38,13 +42,17 @@ export interface PhoneOptions {
   useTalk?: (talkId: string, wearer: string | null) => boolean
 }
 
-// Rokid Step 5: the main path is three tabs, upload → what it learned → Start. Team (presenters, timing,
-// Telegram teammate notes) and facts that disagree stay, as "More" links under the tabs.
+// Rokid Step 5: the main path is three tabs, upload → what it learned → Start (plus Settings before Start
+// in a plain browser, for the Rokid glasses). Team (presenters, timing, Telegram teammate notes) and facts
+// that disagree stay, as "More" links under the tabs.
 const TABS = [
   ['material', 'Deck'],
   ['outline', 'What it learned'],
+  ['settings', 'Settings'],
   ['start', 'Start'],
 ] as const
+/** Settings are for the Rokid glasses run from a plain browser; the Even G2 app keeps its three tabs. */
+const tabsFor = (rehearse: boolean) => TABS.filter(([id]) => rehearse || id !== 'settings')
 const MORE = [
   ['team', 'Team, timing and teammate notes'],
   ['conflicts', 'Facts that disagree'],
@@ -106,11 +114,12 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'))
         if (parts[2] === 'add' && SAMPLES.includes(parts[3] as SampleKind)) return await addSample(main, c, parts[3] as SampleKind, parts[4] ?? null)
         if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]))
-        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2]) ?? 'material', q.get('flash'))
+        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'))
       }
       if (parts[0] === 'new') return newTalkScreen(main, { api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
       if (parts[0] === 'live') return await liveScreen(main, live())
-      if (parts[0] === 'review' && parts[1]) return await reviewScreen(main, { api: api!, go }, parts[1], q.has('at') ? Number(q.get('at')) : null)
+      if (parts[0] === 'glasses' && parts[1] && opts.rehearse) return await glassesLiveScreen(main, { api: api!, go }, parts[1])
+      if (parts[0] === 'review' && parts[1]) return await reviewScreen(main, { api: api!, go, metrics: !!opts.rehearse }, parts[1], q.has('at') ? Number(q.get('at')) : null)
       return await talksScreen(q.get('flash'))
     } catch (err) {
       render(main, errorCard(err))
@@ -183,7 +192,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     }
     // The glasses' talk first, then the newest.
     const talks = all.sort((a, b) => Number(b.talk_id === opts.glassesTalkId) - Number(a.talk_id === opts.glassesTalkId) || b.created_at.localeCompare(a.created_at))
-    const preps = await Promise.all(talks.map(t => api!.prep(t.talk_id).catch(() => null)))
+    const [preps, glassesView] = await Promise.all([Promise.all(talks.map(t => api!.prep(t.talk_id).catch(() => null))), opts.rehearse ? api!.glasses().catch(() => null) : Promise.resolve(undefined)])
     render(
       main,
       noticeCard(),
@@ -191,6 +200,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       talks.length
         ? h('div', { class: 'ph-row' }, h('h1', null, 'Your pitches'), h('button', { onclick: () => go('#/new') }, icon('Plus'), 'New pitch'))
         : [h('h1', null, 'Never lose your place mid-pitch.'), h('p', { class: 'ph-lede' }, 'Upload your pitch deck. When you pause, your glasses show a few words from your own slides: your next point, a number, an answer for the judges.')],
+      glassesView !== undefined && glassesChipEl(glassesView),
       opts.session?.running() && h('a', { class: 'ph-card ph-row ph-link', href: '#/live' }, h('strong', null, 'A pitch is running.'), h('span', null, 'Live ›')),
       talks.length
         ? h('ul', { class: 'ph-list' }, talks.map((t, i) => h('li', null, talkCard(t, preps[i]))))
@@ -210,8 +220,33 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
             ),
             h('button', { class: 'primary ph-wide', onclick: () => go('#/new') }, 'Upload your pitch deck'),
           ),
-      opts.dev ? h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Live'), ' · ', h('a', { href: '#/probe' }, 'Phone check'), ' · ', h('a', { href: '#/setup' }, 'Setup')) : talks.length > 0 && h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Past pitches')),
+      opts.dev ? h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Live'), ' · ', h('a', { href: '#/probe' }, 'Phone check'), ' · ', h('a', { href: '#/setup' }, 'Setup')) : talks.length > 0 && h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Past pitches'), opts.rehearse && sampleLink(talks)),
     )
+  }
+
+  /** The glasses' state in one line (GET /glasses); a running pitch links to its live screen. */
+  function glassesChipEl(v: GlassesView | null) {
+    const chip = glassesChip(v)
+    const run = v?.run && (v.run.state === 'starting' || v.run.state === 'live' || v.run.state === 'ending') ? v.run : null
+    const body = [h('span', { class: `ph-live-dot${chip.ok ? '' : ' off'}` }), chip.text]
+    if (run) return h('a', { class: 'ph-gchip ok', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, ...body, ' ›')
+    const el = h('p', { class: `ph-gchip${chip.ok ? ' ok' : ''}` }, ...body)
+    // Not connected: how to connect, on its own line.
+    return v && v.link === 'connected' && !v.connected ? [el, h('p', { class: 'ph-gchip-hint' }, 'Say “Hi Rokid, open Subtext” on the glasses.')] : el
+  }
+
+  /** The sample pitch, one tap: opens it, or makes it first. */
+  function sampleLink(talks: Talk[]) {
+    if (!SAMPLES.includes('sample-pitch')) return null
+    const sample = talks.find(t => t.title === SAMPLE_PITCH_TITLE)
+    const status = h('span', { role: 'status' })
+    const a = h('a', { href: sample ? `#/talk/${encodeURIComponent(sample.talk_id)}/start` : '#/' }, sample ? 'Sample pitch' : 'Try the sample pitch')
+    if (!sample)
+      a.addEventListener('click', async e => {
+        e.preventDefault()
+        await createSamplePitch({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false }, status)
+      })
+    return [' · ', a, status]
   }
 
   /** What the lens would show first for this talk: its first point, or what's missing. */
@@ -231,6 +266,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const path = `#/talk/${encodeURIComponent(t.talk_id)}`
     const steps = setupSteps(t, p, t.talk_id === opts.glassesTalkId)
     const next = steps.find(s => s.state !== 'done' && s.state !== 'optional')
+    // Rokid: one row per pitch. Its title, what's next, and a tap to it; the steps live inside the pitch.
+    if (opts.rehearse)
+      return h(
+        'a',
+        { class: 'ph-card ph-talk-row ph-link', href: next?.href ?? `${path}/start` },
+        h('div', { class: 'ph-grid', style: 'gap:2px' }, h('strong', null, t.title), h('span', { class: next ? 'ph-muted' : 'ph-ready' }, next ? next.label : 'Ready to start')),
+        h('span', { class: 'ph-chev', 'aria-hidden': 'true' }, '›'),
+      )
     return h(
       'section',
       { class: 'ph-card ph-talk' },
@@ -315,6 +358,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       return opts.glassesTalkId
     },
     useHere: opts.useTalk ? (t: Talk) => useOnGlasses(t) : undefined,
+    pick: opts.useTalk ? (t: Talk) => !opts.session?.running() && !!opts.useTalk?.(t.talk_id, t.wearer_presenter_id) : undefined,
     running: () => opts.session?.running() ?? false,
     start: (noticeShown?: boolean) => startTalk(live(), opts.glassesTalkId, noticeShown),
   }
@@ -327,7 +371,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const tabs = h(
       'nav',
       { class: 'ph-tabs' },
-      TABS.map(([id, label]) => h('a', { href: `${path}/${id}`, class: `${id === tab ? 'on' : ''}${id === 'start' ? ' ph-tab-start' : ''}` }, label)),
+      tabsFor(!!opts.rehearse).map(([id, label]) => h('a', { href: `${path}/${id}`, class: `${id === tab ? 'on' : ''}${id === 'start' ? ' ph-tab-start' : ''}` }, label)),
     )
     // Off the main path, but one tap away. Facts that disagree only when there are some (or it's open).
     const more = h(
@@ -354,6 +398,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       prep.simulated && h('div', { class: 'ph-sim' }, 'SIMULATED · the assistant’s side is a stand-in until Adhvik’s service is connected'),
       flash && tab !== 'material' && h('p', { class: 'ph-ok', role: 'status' }, flash),
       body,
+      more,
     )
     const here = location.hash
     const beforeDone: Array<() => Promise<string | null>> = []
@@ -362,13 +407,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     else if (tab === 'outline') outlineTab(body, pc)
     else if (tab === 'conflicts') conflictsTab(body, pc, conflictNotices)
     else if (tab === 'start') startTab(body, pc, !!opts.rehearse)
+    else if (tab === 'settings') await settingsTab(body, pc)
     else {
       await teamTab(body, pc)
       body.appendChild(deleteCard(talk))
     }
     // Done (not on Start, whose button is the next step): save what's pending, then move on. From the deck
     // and from what it learned, once there are points, the next step is Start.
-    const toStart = (tab === 'outline' || tab === 'material') && points > 0
+    const toStart = (tab === 'outline' || tab === 'material' || tab === 'settings') && points > 0
     if (tab !== 'start')
       main.appendChild(
         doneBar(
@@ -492,7 +538,12 @@ function injectStyles() {
     .ph-tabs { display: flex; gap: 2px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px; scrollbar-width: none; }
     .ph-main .ph-tabs a { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; padding: 8px 6px; color: var(--muted); text-decoration: none; white-space: nowrap; font-size: 13.5px; font-weight: 500; border-radius: 999px; transition: background .2s, color .2s; }
     .ph-main .ph-tabs a.on { color: #0d0f0e; background: var(--text); }
-    .ph-more-links { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
+    .ph-more-links { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .ph-talk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; text-decoration: none; color: inherit; }
+    .ph-talk-row strong { font-size: 18px; font-weight: 560; letter-spacing: -0.02em; }
+    .ph-talk-row .ph-ready { color: var(--accent, #7ee787); font-size: 14px; }
+    .ph-chev { color: var(--muted); font-size: 22px; line-height: 1; }
+    .ph-gchip-hint { margin: -8px 0 0; color: var(--muted); font-size: 13px; }
     .ph-more-links strong { color: var(--text); font-weight: 550; }
     .ph-nowrap { white-space: nowrap; }
     .ph-badge { margin-left: 4px; display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: var(--lime); color: #0d0f0e; font: 600 11px/1 var(--mono); padding: 0 4px; }
@@ -655,13 +706,68 @@ function injectStyles() {
     .ph-start-msg.warn { color: var(--warn); }
     .ph-start-msg:empty { display: none; }
     .ph-start-privacy { margin: 0; text-align: center; color: var(--faint); font-size: 13px; }
+    /* Rokid: the glasses chip, the Settings tab, the glasses live screen. */
+    .ph-gchip { display: inline-flex; align-items: center; gap: 8px; margin: -8px 0 0; font: 500 11px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--warn); justify-self: start; }
+    .ph-gchip.ok, .ph-main a.ph-gchip { color: var(--hud); }
+    .ph-live-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hud); box-shadow: 0 0 10px rgba(77,255,136,0.8); }
+    .ph-live-dot.off { background: var(--warn); box-shadow: none; }
+    .ph-live-dot.wait { width: 10px; height: 10px; animation: ph-pulse 1.2s ease-in-out infinite; }
+    .ph-start-mode.warn { color: var(--warn); }
+    .ph-go-meta { padding-top: 4px; }
+    .ph-center-text { text-align: center; margin: 0; }
+    .ph-warn-card { background: rgba(243,201,105,0.07); border-color: rgba(243,201,105,0.25); }
+    .ph-ok-text { color: var(--hud); } .ph-warn-strong { color: var(--warn); }
+    .ph-main button.ph-icon-btn { min-height: 32px; width: 32px; padding: 0; border-radius: 50%; }
+    .ph-set-preview { position: sticky; top: 0; z-index: 2; padding: 4px 0 8px; background: var(--bg); }
+    .ph-set-head { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+    .ph-presets { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ph-main button.ph-preset { display: grid; align-content: start; justify-items: start; text-align: left; gap: 4px; min-height: 100px; padding: 12px; border-radius: 16px; white-space: normal; }
+    .ph-preset span { font-size: 12px; line-height: 1.35; font-weight: 400; color: var(--muted); }
+    .ph-main button.ph-preset.on { background: var(--text); color: #0d0f0e; border-color: transparent; }
+    .ph-preset.on span { color: #3b423d; }
+    .ph-set-group summary { display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 600; list-style: none; }
+    .ph-set-group summary::-webkit-details-marker { display: none; }
+    .ph-set-group summary::after { content: '›'; color: var(--muted); transition: transform .2s; }
+    .ph-set-group[open] summary::after { transform: rotate(90deg); }
+    .ph-set-group summary .ph-muted { margin-left: auto; margin-right: 10px; }
+    .ph-set-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 12px 0 0; border-top: 1px solid var(--line); }
+    .ph-card > .ph-set-row:first-child { border-top: 0; padding-top: 0; }
+    .ph-set-row.wide > :last-child { flex: 1 1 100%; }
+    .ph-set-text { display: grid; gap: 2px; flex: 1 1 160px; min-width: 0; }
+    .ph-set-label { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 500; }
+    .ph-set-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+    .ph-seg { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(0,0,0,0.25); }
+    .ph-main .ph-seg button { min-height: 32px; padding: 0 11px; font-size: 13px; font-weight: 500; border: 0; background: transparent; color: var(--muted); }
+    .ph-main .ph-seg button.on { background: var(--text); color: #0d0f0e; }
+    .ph-main input.ph-switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 44px; height: 26px; padding: 0; border-radius: 13px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.1); cursor: pointer; transition: background .2s; }
+    .ph-main input.ph-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .2s, background .2s; }
+    .ph-main input.ph-switch:checked { background: rgba(77,255,136,0.35); border-color: rgba(77,255,136,0.5); }
+    .ph-main input.ph-switch:checked::before { transform: translateX(18px); background: var(--hud); }
+    .ph-set input.ph-switch:disabled, .ph-set .ph-seg button:disabled, .ph-set select:disabled, .ph-set input:disabled { opacity: .5; cursor: default; }
+    .ph-toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,0.5); font-size: 14px; white-space: nowrap; }
+    .ph-toast[hidden] { display: none; }
+    .ph-toast button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.08); font: inherit; font-size: 14px; font-weight: 550; color: var(--text); cursor: pointer; }
+    /* The lens with the pitch's settings: text size, where the lines sit, faint-line brightness. */
+    .lens.lz .lens-glass { display: flex; flex-direction: column; min-height: 150px; box-sizing: border-box; }
+    .lens.compact.lz .lens-glass { min-height: 128px; }
+    .lens.lz-bottom .lens-glass { justify-content: flex-end; } .lens.lz-middle .lens-glass { justify-content: center; } .lens.lz-top .lens-glass { justify-content: flex-start; }
+    .lens.lz .lens-label { opacity: .6; } .lens.lz .lens-status { opacity: .4; }
+    .lens.lz-bright .lens-label { opacity: 1; } .lens.lz-bright .lens-status { opacity: .6; }
+    .lens.lz .lens-status:empty { display: none; }
+    .lens.lz-large .lens-cue { font-size: 23px; } .lens.lz-xl .lens-cue { font-size: 27px; }
+    .lens.compact.lz-large .lens-cue { font-size: 20px; } .lens.compact.lz-xl .lens-cue { font-size: 24px; }
+    .lens.lz-large .lens-label { font-size: 13px; } .lens.lz-xl .lens-label { font-size: 15px; }
+    .ph-main button.ph-hold { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .ph-hold > :not(.ph-hold-fill) { position: relative; }
+    .ph-hold-fill { position: absolute; inset: 0; background: rgba(255,143,133,0.25); transform: scaleX(0); transform-origin: left; }
+    .ph-hold.holding .ph-hold-fill { transform: scaleX(1); transition: transform .6s linear; }
     /* A screen settles in: transform and opacity only, short, and off for reduced motion. */
     .ph-main > * { animation: ph-rise .42s cubic-bezier(.2,.75,.2,1) both; }
     .ph-main > *:nth-child(2) { animation-delay: .035s; } .ph-main > *:nth-child(3) { animation-delay: .07s; } .ph-main > *:nth-child(4) { animation-delay: .105s; } .ph-main > *:nth-child(n+5) { animation-delay: .14s; }
     @keyframes ph-rise { from { opacity: 0; transform: translateY(10px); } }
     @keyframes ph-blink { 50% { opacity: 0; } }
     @keyframes ph-pulse { 50% { opacity: .35; } }
-    @media (prefers-reduced-motion: reduce) { .ph-main > *, .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after { animation: none !important; } }
+    @media (prefers-reduced-motion: reduce) { .ph-main > *, .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after, .ph-live-dot.wait { animation: none !important; } }
   `
   document.head.appendChild(style)
 }

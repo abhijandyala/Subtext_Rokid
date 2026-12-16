@@ -4,7 +4,10 @@
 //   --fresh:   a new, empty database (just the default talk) for recording. The old one is kept;
 //              without --fresh the next run goes back to it. Telegram links start over too.
 //   --blank:   like --fresh, but with no talks at all: the app as someone opening it the first time.
-//   speech-service (:8787)  the assistant: listening, pauses, cues, review (keys optional)
+//   speech-service (:8787)  the assistant: listening, pauses, cues, review (keys optional).
+//                           Still started when notes-service/.env sets NOTES_PREP_URL to another
+//                           server (e.g. Railway): the Even G2 simulator's session uses this one, while
+//                           the phone's Start and the Rokid glasses use that one.
 //   notes-service  (:8790)  talks, material, the phone's API, the Telegram bot
 //                           (no TELEGRAM_BOT_TOKEN? an offline Telegram, and `npm run note -- "…"`)
 //   Vite           (:5173)  the glasses app and the phone screens
@@ -81,12 +84,35 @@ function stopAll() {
 process.on('SIGINT', () => (say('\nStopping what this started…'), stopAll(), process.exit(0)))
 process.on('SIGTERM', () => (stopAll(), process.exit(0)))
 
+/** A setting from notes-service/.env (the environment wins, as in notes-service). Never printed. */
+function envValue(text, key) {
+  if (process.env[key] !== undefined) return process.env[key].trim()
+  const m = new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, 'm').exec(text)
+  if (!m) return ''
+  const v = m[1].trim()
+  return /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v.replace(/\s+#.*$/, '')
+}
+/** The host of NOTES_PREP_URL when it points at another machine (Railway), else null. */
+function remoteSpeechHost(url) {
+  if (!url || url === 'off') return null
+  try {
+    const host = new URL(url).hostname
+    return ['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0'].includes(host) ? null : new URL(url).host
+  } catch {
+    return null
+  }
+}
+
 const status = {}
 try {
+  const envText = existsSync(join(dir('notes-service'), '.env')) ? readFileSync(join(dir('notes-service'), '.env'), 'utf8') : ''
+  const remote = remoteSpeechHost(envValue(envText, 'NOTES_PREP_URL'))
   // A fresh database needs fresh services: the speech service would still remember the old talk.
   if (FRESH && ((await get('http://localhost:8787/health')) || (await get('http://localhost:8790/health'))))
     throw new Error('--fresh needs the speech service and notes-service stopped first (Ctrl+C where demo:up runs)')
-  // 1. The speech service.
+  // 1. The speech service. The Even G2 simulator's live session always uses this local one (its
+  //    gateway default), so it starts even when notes-service talks to one elsewhere (Rokid Start).
+  if (remote) say(`Rokid cues come from ${remote} (NOTES_PREP_URL in notes-service/.env); the local speech-service still serves the simulator.`)
   if ((await get('http://localhost:8787/health'))?.json?.ok) status.speech = 'already running'
   else {
     start('speech-service', dir('speech-service'), 'npm', ['start'])
@@ -96,7 +122,6 @@ try {
   const speech = (await get('http://localhost:8787/health')).json
 
   // 2. notes-service: the real bot if notes-service/.env has a token, else the offline Telegram.
-  const envText = existsSync(join(dir('notes-service'), '.env')) ? readFileSync(join(dir('notes-service'), '.env'), 'utf8') : ''
   const realBot = !FORCE_OFFLINE && (/^\s*TELEGRAM_BOT_TOKEN\s*=\s*\S+/m.test(envText) || !!process.env.TELEGRAM_BOT_TOKEN)
   const notesEnv = realBot ? {} : { TELEGRAM_BOT_TOKEN: OFFLINE_TOKEN, TELEGRAM_API_ROOT: 'http://127.0.0.1:8795', NOTES_DB: 'data/offline.db' }
   if (FRESH) notesEnv.NOTES_DB = `data/demo-${stamp}.db`
@@ -138,6 +163,7 @@ try {
   say('')
   say('Speaking cues · running')
   say(`  speech-service   http://localhost:8787   ai: ${speech.ai} · stt: ${speech.stt}   (${status.speech})${keys}`)
+  if (remote) say(`  Rokid / Start    ${remote}   (from NOTES_PREP_URL; the phone's Start and the glasses use this one)`)
   say(`  notes-service    http://localhost:8790   ${offline ? `Telegram: OFFLINE (${FORCE_OFFLINE ? '--offline' : 'no TELEGRAM_BOT_TOKEN'}). Send a teammate note: npm run note -- "Mention the clinic pilot"` : `Telegram: ${notes.json.bot}`}   (${status.notes})`)
   say(`  Vite             http://localhost:5173   (${status.vite})`)
   if (FRESH) say(`  database         notes-service/${notesEnv.NOTES_DB}   (${BLANK ? 'blank: no talks yet' : 'fresh: one empty talk'}; run without --${BLANK ? 'blank' : 'fresh'} to go back)`)

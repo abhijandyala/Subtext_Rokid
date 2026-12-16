@@ -180,6 +180,9 @@ export class DeepgramTranscriber implements Transcriber {
       endpointing: '300',
       utterance_end_ms: '1000',
       vad_events: 'true',
+      // Keep "um" and "uh" in the transcript so the review can count them; cue matching strips
+      // them first (text/normalize.ts stripFillers).
+      filler_words: 'true',
       // S7 (PRD p.23, minimize exposure): opted-out audio is kept only while it is processed and is
       // never used for Deepgram's model improvement. DEEPGRAM_MIP_OPT_OUT=false turns this off.
       ...(process.env.DEEPGRAM_MIP_OPT_OUT === 'false' ? {} : { mip_opt_out: 'true' }),

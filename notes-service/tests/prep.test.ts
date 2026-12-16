@@ -263,7 +263,7 @@ describe('P1 talk store and prep relay', () => {
 
     const again = await fakePrep(port)
     await until('replay', () => again.of('correction_confirmed').length === 1, 8000)
-    expect(again.got.map(m => m.type)).toEqual(['talk_upsert', 'source_upsert', 'correction_confirmed'])
+    expect(again.got.map(m => m.type)).toEqual(['controller_hello', 'talk_upsert', 'source_upsert', 'correction_confirmed'])
     expect(again.of('source_upsert')[0].msg_id).toBe('su-deck-r1')
     expect(again.of('correction_confirmed')[0]).toMatchObject({ point_id: 'pt-9', resolution: 'exclude' })
     expect(((await call(r, 'GET', '/talks/talk-1/prep')).json!.corrections as Array<{ status: string }>)[0].status).toBe('sent')

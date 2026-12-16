@@ -89,3 +89,28 @@ export function recall(state: TapState, ctx: TapContext): TapResult {
     consumed: true,
   }
 }
+
+// ---- The phone's Hide and Show (lens_action) ---------------------------------------------------
+
+/** The phone's Hide: what a temple tap would hide, without a key (no repeat bookkeeping). The
+ *  caller only sends it during a pitch. */
+export function hideFocus(state: TapState, view: LensView): TapResult {
+  const line = focusOf(view, state.hidden)
+  if (line === null) return { state, action: 'none', consumed: true }
+  return {
+    state: { ...state, hidden: withHidden(state, line, true), stack: [...state.stack.filter(l => l !== line), line] },
+    action: line === 'cue' ? 'hide-cue' : 'hide-mate',
+    consumed: true,
+  }
+}
+
+/** The phone's Show: bring back the cue if a tap hid it, otherwise the last hidden line. */
+export function showHidden(state: TapState): TapResult {
+  const line: LineKey | undefined = state.hidden.cue ? 'cue' : state.stack[state.stack.length - 1]
+  if (line === undefined) return { state, action: 'nothing-to-recall', consumed: true }
+  return {
+    state: { ...state, hidden: withHidden(state, line, false), stack: state.stack.filter(l => l !== line) },
+    action: line === 'cue' ? 'recall-cue' : 'recall-mate',
+    consumed: true,
+  }
+}

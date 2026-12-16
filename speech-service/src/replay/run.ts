@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path'
 import type { AbhiToAdhvik, AdhvikToAbhi, SessionReview, SessionStart, SpeakerLabel } from '../contract'
 import { CONTRACT_VERSION, encodeAudioFrame, decodeAudioFrame, msToSamples } from '../contract'
 import { LiveSession, fmtMs, type SemanticMatcher } from '../live/session'
+import { sessionSettings } from '../live/settings'
 import { ScriptedTranscriber, type ScriptLine, type Transcriber } from '../live/transcriber'
 import { TalkStore, type PrepMessage } from '../prep/talk-store'
 
@@ -62,7 +63,7 @@ export function loadScript(path: string): ReplayScript {
 
 export async function runReplay(
   script: ReplayScript,
-  opts: { print?: (line: string) => void; semantic?: SemanticMatcher | null; transcriber?: Transcriber; sessionId?: string } = {},
+  opts: { print?: (line: string) => void; semantic?: SemanticMatcher | null; transcriber?: Transcriber; sessionId?: string; settings?: unknown } = {},
 ): Promise<ReplayResult> {
   const print = opts.print ?? (() => {})
   const store = new TalkStore('replay')
@@ -90,10 +91,13 @@ export async function runReplay(
     audio: { encoding: 's16le', sample_rate: 16000, channels: 1 },
     mic_source: 'glasses',
   }
+  // As the server does: settings mapped and normalized; none means today's behaviour.
+  const tuned = sessionSettings(opts.settings)
   session = new LiveSession({
     start,
     store,
     transcriber,
+    ...(tuned ? { pause: tuned.pause, vad: tuned.vad, cues: tuned.cues } : {}),
     semantic: opts.semantic ?? null,
     send: msg => {
       out.push({ t_ms: Math.round(session?.audioMs ?? 0), msg })

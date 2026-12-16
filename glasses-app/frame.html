@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Design canvas: one screen of the phone app, mounted for real with a fake laptop (src/design/frame.ts). Same head as index.html. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+    <title>Subtext · design frame</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        /* ER brand dark-theme surface (#232323) + Neutral-200 text (#E5E5E5). */
+        background: #232323;
+        color: #E5E5E5;
+        font: 14px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        /* Kill WebView zoom + iOS auto-sizing + rubber-band scroll. */
+        touch-action: manipulation;
+        -webkit-text-size-adjust: 100%;
+        overscroll-behavior: none;
+      }
+      /* Section 3: the phone screens, with the developer controls folded underneath. */
+      #app {
+        max-width: 520px;
+        margin: 0 auto;
+        padding: 12px 16px 32px;
+        box-sizing: border-box;
+      }
+      #dev-wrap { margin-top: 24px; border-top: 1px solid #3a3a3a; padding-top: 8px; }
+      #dev-wrap summary { color: #9a9a9a; font-size: 13px; cursor: pointer; padding: 6px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <main id="phone">Loading…</main>
+      <details id="dev-wrap" hidden><summary>Developer</summary><div id="dev"></div></details>
+    </div>
+    <script type="module" src="/src/design/frame.ts"></script>
+  </body>
+</html>

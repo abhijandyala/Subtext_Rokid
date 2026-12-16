@@ -1,12 +1,16 @@
 // The Start tab: one big button. With the G2 (or the simulator) it starts the talk on the glasses; in a plain
 // browser tab it starts a rehearsal on this device's microphone, with the cues on the Live screen.
+// Rokid (rehearse mode, a plain browser): Start runs the Rokid glasses through the laptop instead; this
+// device's microphone is the secondary choice, only where the browser allows it (glasses-start.ts).
 import { h } from './dom'
+import { glassesStart } from './glasses-start'
 import { icon } from './icons'
 import type { PrepContext } from './prep-screens'
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 export function startTab(body: HTMLElement, c: PrepContext, rehearse: boolean) {
+  if (rehearse) return glassesStart(body, c)
   const g = c.glasses
   const path = `#/talk/${encodeURIComponent(c.talk.talk_id)}`
   const msg = h('p', { class: 'ph-start-msg', role: 'status' })

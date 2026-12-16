@@ -1,4 +1,4 @@
-// Live mode (Step 4): one pitch on the glasses, talking to the deployed speech-service.
+// Live mode: one pitch at a time on the glasses, talking to the deployed speech-service.
 //
 //   glasses mic ──250 ms PCM──▶ pushAudio() ──32-byte header + PCM──▶ wss://…/session
 //   lens ◀── view() ◀── G2 SessionModel ◀── cue_show / pause_start / … JSON ◀──┘
@@ -7,16 +7,25 @@
 // cues wait for a pause, stale guard, cooldown, …), so both glasses behave the same.
 // This file only adds the connection around them, as glasses-app/src/transport/gateway-client.ts
 // does on G2:
-//   - session_start on open; after a drop, reconnect with growing, randomized delays and send
-//     session_start again with the same session_id and resumed: 'reconnect' (contract §G17);
+//   - standby (the phone runs the glasses, contract "Device relay"): the socket opens, says
+//     device_hello (again every 30 s and after every reconnect) and the lens says "Ready · start
+//     on your phone". device_start from the phone starts the pitch with its session_id and
+//     settings; device_end ends it; lens_action hides or brings back the cue. Without standby the
+//     pitch starts as soon as the socket opens, with LIVE.talkId (aix preview, simulator tests);
+//   - session_start when the pitch starts; after a drop, reconnect with growing, randomized delays
+//     and send session_start again with the same session_id and resumed: 'reconnect' (contract §G17);
 //   - audio that can't be sent while the socket is down is dropped, not queued (a late cue is a
 //     wrong cue), and reported with capture_gap once the socket is back. The next frame starts a
 //     new segment whose sample_offset matches the time since Start, so the gap shows up as a jump;
-//   - session_end on End, then the socket closes when the review arrives (or after 5 s).
+//   - session_end on End, then the socket closes when the review arrives (or after 5 s), and
+//     onDone tells the page it can go back to standby with a fresh LiveSession.
 // Nothing here touches wx, timers or the clock directly: the page passes them in, and the
 // tests pass fakes (lib/live.test.ts).
 import { SessionModel } from './g2/model.ts'
 import { visibleMainCue, visibleNote } from './g2/derive.ts'
+import { normalizeSettings } from './g2/settings.ts'
+import type { SubtextSettings } from './g2/settings.ts'
+import { AGENT_VERSION } from './config.ts'
 import { encodeAudioFrame, BYTES_PER_SAMPLE, SAMPLE_RATE } from './g2/audio-frame.ts'
 import type { AdhvikToAbhi } from './g2/events.ts'
 import type { LensView } from './view.ts'
@@ -43,11 +52,23 @@ export interface Clock {
   clearTimeout(timer: unknown): void
 }
 
+export type LensAction = 'hide' | 'show'
+
 export interface LiveOptions {
   /** wss://<speech-service domain>, no path. */
   server: string
   token: string
+  /** The talk to start at once (no standby). In standby the phone's device_start names it. */
   talkId: string
+  /** Wait for the phone: device_hello, then device_start starts the pitch. */
+  standby?: boolean
+  /** Stable per page load, so the server sees the same glasses across pitches. */
+  deviceId?: string
+  agentVersion?: string
+  /** Battery 0–100 for device_hello, or null when the runtime can't tell. */
+  battery?: () => number | null
+  /** How often device_hello is re-sent while the socket is open. */
+  helloMs?: number
   openSocket: OpenSocket
   clock: Clock
   /** Called after anything that may change the lens. */
@@ -60,14 +81,33 @@ export interface LiveOptions {
   random?: () => number
   /** After End, close the socket this long after session_end if no review came. */
   endGraceMs?: number
+  /** The pitch started (standby: device_start arrived): start the mic. */
+  onStart?: (settings: SubtextSettings | null) => void
+  /** The phone pressed Hide or Show during the pitch. */
+  onLensAction?: (action: LensAction) => void
+  /** The pitch is over and its socket closed (review in, or the grace passed). Not after dispose. */
+  onDone?: () => void
 }
 
 export type LinkPhase = 'connecting' | 'open' | 'reconnecting' | 'closed'
+
+/** Where the page is: waiting for the phone, in a pitch, or done. */
+export type LiveStage = 'standby' | DemoPhase
+
+export const STANDBY_STATUS = 'Ready · start on your phone'
+/** The full-screen page (target _blank), as device_hello reports it. */
+export const SCREEN = { w: 480, h: 352 }
+export const HELLO_MS = 30_000
 
 const MAX_SEEN_IDS = 500
 
 export class LiveSession {
   sessionId: string
+  talkId: string
+  deviceId: string
+  standby: boolean
+  /** The phone's settings for this pitch (normalized), or null without standby. */
+  settings: SubtextSettings | null = null
   model = new SessionModel()
   link: LinkPhase = 'closed'
   /** Frames sent, frames dropped while the socket was down, and reconnects: for the debug line. */
@@ -78,15 +118,21 @@ export class LiveSession {
 
   socket: SocketLike | null = null
   everOpened = false
+  /** The pitch has started (session_start sent once). */
+  started = false
   ended = false
+  done = false
   disposed = false
   attempts = 0
   retryTimer: unknown = null
   endTimer: unknown = null
+  helloTimer: unknown = null
   seen: string[] = []
   seenSet = new Set<string>()
   n = 0
   startedAt = 0
+  /** Wall clock of End, for session_end (sent again on a socket that opens after End). */
+  endedWall = 0
   // Audio timeline (contract audio-frame.ts): samples since Start, including dropped ones.
   seq = 0
   segmentId = 0
@@ -98,37 +144,63 @@ export class LiveSession {
 
   constructor(opts: LiveOptions) {
     this.opts = opts
-    this.sessionId = opts.sessionId ?? `rokid-${opts.clock.now().toString(36)}`
+    this.standby = !!opts.standby
+    this.talkId = opts.talkId
+    this.deviceId = opts.deviceId ?? `rokid-${opts.clock.now().toString(36)}`
+    // In standby the phone names the session in device_start.
+    this.sessionId = opts.sessionId ?? (this.standby ? '' : `rokid-${opts.clock.now().toString(36)}`)
   }
 
   // ---- lifecycle -------------------------------------------------------------
 
-  /** Start pressed (on Rokid: the cue page opened). Connects; the session itself starts when the
-   *  socket first opens, so the lens says "Connecting" until then (G2's rules would say
-   *  "Reconnecting" for a running session without a socket), and audio from before that
-   *  moment isn't part of the session. */
+  /** The cue page opened. Connects. Without standby the session itself starts when the socket
+   *  first opens, so the lens says "Connecting" until then (G2's rules would say "Reconnecting"
+   *  for a running session without a socket), and audio from before that moment isn't part of
+   *  the session. In standby it waits for the phone's device_start. */
   start() {
     this.connect()
   }
 
-  /** End: tell the server, show "Ended", close once the review is in. A second End does nothing. */
+  /** End: tell the server, show "Ended", close once the review is in. A second End does nothing.
+   *  In standby before any pitch there is nothing to end: the socket just closes. */
   end() {
     if (this.ended) return
     this.ended = true
     this.clearRetry()
+    this.clearHello()
+    if (!this.started) {
+      if (this.endTimer) this.opts.clock.clearTimeout(this.endTimer)
+      this.closeSocket()
+      return
+    }
     const at = this.audioMs()
-    this.sendJson({ type: 'session_end', session_id: this.sessionId, ended_wall: new Date(this.opts.clock.now()).toISOString(), at_ms: at })
+    this.endedWall = this.opts.clock.now()
+    this.sendEnd()
     this.model.end(at)
     if (this.socket) this.endTimer = this.opts.clock.setTimeout(() => this.closeSocket(), this.opts.endGraceMs ?? 5000)
     else this.link = 'closed'
     this.changed()
+    this.finishIfClosed()
   }
 
-  /** The page is going away: stop everything, no more callbacks. */
-  dispose() {
-    if (!this.ended) this.end()
-    this.disposed = true
+  /** The review came for a pitch we hadn't ended: it is over on the server. Like end(), minus
+   *  session_end; the socket closes now (the review is in), so onDone follows. */
+  endedByServer() {
+    this.log(`[live] ${this.sessionId} was ended by the server`)
+    this.ended = true
     this.clearRetry()
+    this.clearHello()
+    this.model.end(this.audioMs())
+    this.closeSocket()
+  }
+
+  /** The page is going away: stop everything, no more callbacks. A pitch still gets its
+   *  session_end, so closing Subtext mid-pitch ends it on the server too. */
+  dispose() {
+    this.disposed = true
+    if (!this.ended) this.end()
+    this.clearRetry()
+    this.clearHello()
     if (this.endTimer) this.opts.clock.clearTimeout(this.endTimer)
     this.closeSocket()
   }
@@ -138,8 +210,20 @@ export class LiveSession {
     return p === 'armed' || p === 'live' ? 'live' : p === 'ended' ? 'ended' : 'idle'
   }
 
+  get stage(): LiveStage {
+    return this.standby && !this.started && !this.ended ? 'standby' : this.phase
+  }
+
   view(): LensView {
-    return this.model.view()
+    const v = this.model.view()
+    // Standby: the G2 rules would say "Ready"; on Rokid the phone has the Start button.
+    if (this.stage === 'standby' && this.link === 'open') return { ...v, status: STANDBY_STATUS }
+    return v
+  }
+
+  /** The main cue on the lens now, for the page's auto-hide timer. */
+  cueId(): string | null {
+    return visibleMainCue(this.model.state)?.cue_id ?? null
   }
 
   /** Changes when a different cue or teammate note takes the lens: the page then shows
@@ -162,10 +246,10 @@ export class LiveSession {
     if (bytes.length % BYTES_PER_SAMPLE) bytes = bytes.subarray(0, bytes.length - 1)
     const samples = bytes.length / BYTES_PER_SAMPLE
     if (!samples) return false
-    if (!this.everOpened) return false
+    if (!this.started) return false
     if (this.link !== 'open' || !this.socket) {
       if (this.gapFromMs === null) this.gapFromMs = this.audioMs()
-      this.newSegment = this.everOpened
+      this.newSegment = true
       this.sampleOffset += samples
       this.dropped += 1
       return false
@@ -187,6 +271,7 @@ export class LiveSession {
 
   /** The recorder started, stopped or failed. "Mic disconnected" outranks every other status. */
   setMic(ok: boolean, reason = '') {
+    if (!this.started) return
     const was = this.model.state.capture
     this.model.setCapture(ok ? 'ok' : 'mic_disconnected')
     if ((was === 'ok') !== ok || reason) {
@@ -208,30 +293,24 @@ export class LiveSession {
     mine = this.opts.openSocket(url, { Authorization: `Bearer ${this.opts.token}` }, {
       onOpen: () => {
         if (!isCurrent()) return
-        const resumed = this.everOpened
-        if (resumed) this.reconnects += 1
-        else {
-          this.startedAt = this.opts.clock.now()
-          this.model.start(this.sessionId)
-        }
+        const reopened = this.everOpened
+        if (reopened) this.reconnects += 1
         this.everOpened = true
         this.attempts = 0
         this.link = 'open'
         this.model.setLink('open')
-        this.log(`[live] socket open${resumed ? ' (resumed)' : ''}`)
-        this.sendJson({
-          type: 'session_start',
-          talk_id: this.opts.talkId,
-          session_id: this.sessionId,
-          started_wall: new Date(this.startedAt).toISOString(),
-          audio: { encoding: 's16le', sample_rate: 16000, channels: 1 },
-          mic_source: 'glasses',
-          ...(resumed ? { resumed: 'reconnect' } : {}),
-        })
-        if (this.gapFromMs !== null) {
-          this.sendJson({ type: 'capture_gap', session_id: this.sessionId, from_ms: this.gapFromMs, to_ms: this.audioMs(), reason: 'network' })
-          this.gapFromMs = null
+        this.log(`[live] socket open${reopened ? ' (resumed)' : ''}`)
+        // The server learns this socket is the glasses before anything about the pitch.
+        if (this.standby && !this.ended) {
+          this.sendHello()
+          this.scheduleHello()
         }
+        if (this.started) {
+          this.sendStart(true)
+          // End came while this socket was still connecting, so session_end never left: send it
+          // now, or the server would keep the pitch live until its reconnect wait runs out.
+          if (this.ended) this.sendEnd()
+        } else if (!this.standby && !this.ended) this.begin()
         this.changed()
       },
       onMessage: data => {
@@ -243,6 +322,7 @@ export class LiveSession {
           return this.log('[live] unreadable message')
         }
         if (!m || typeof m !== 'object' || typeof m.type !== 'string') return
+        if (this.device(m as unknown as Record<string, unknown>)) return
         if (m.msg_id) {
           if (this.seenSet.has(m.msg_id)) return
           this.seen.push(m.msg_id)
@@ -253,8 +333,13 @@ export class LiveSession {
         if (m.type === 'session_review') {
           this.reviewed = true
           if (this.ended) this.closeSocket()
+          // The server ended this pitch without us: the phone's End while our socket was down (the
+          // review comes back when we reattach), or its idle / length limit. Finish it here too, with
+          // no session_end, so the page goes back to standby instead of a pitch nobody can end.
+          else if (this.started && m.session_id === this.sessionId) this.endedByServer()
         }
         this.changed()
+        this.finishIfClosed()
       },
       onClose: (code, reason) => {
         if (done) return
@@ -262,6 +347,7 @@ export class LiveSession {
         if (this.socket !== mine) return
         this.socket = null
         this.log(`[live] socket closed${code ? ` ${code}` : ''}${reason ? ` (${reason})` : ''}`)
+        this.clearHello()
         if (this.ended || this.disposed) {
           this.link = 'closed'
           this.model.setLink('closed')
@@ -271,9 +357,111 @@ export class LiveSession {
           this.scheduleReconnect()
         }
         this.changed()
+        this.finishIfClosed()
       },
     })
     this.socket = mine
+  }
+
+  /** The pitch starts now: on the first open without standby, or on device_start. */
+  begin() {
+    this.started = true
+    this.startedAt = this.opts.clock.now()
+    this.model.start(this.sessionId)
+    this.sendStart(false)
+    this.opts.onStart?.(this.settings)
+  }
+
+  sendStart(resumed: boolean) {
+    this.sendJson({
+      type: 'session_start',
+      talk_id: this.talkId,
+      session_id: this.sessionId,
+      started_wall: new Date(this.startedAt).toISOString(),
+      audio: { encoding: 's16le', sample_rate: 16000, channels: 1 },
+      mic_source: 'glasses',
+      ...(this.settings ? { settings: this.settings } : {}),
+      ...(resumed ? { resumed: 'reconnect' } : {}),
+    })
+    if (resumed && this.gapFromMs !== null) {
+      this.sendJson({ type: 'capture_gap', session_id: this.sessionId, from_ms: this.gapFromMs, to_ms: this.audioMs(), reason: 'network' })
+      this.gapFromMs = null
+    }
+  }
+
+  sendEnd() {
+    this.sendJson({ type: 'session_end', session_id: this.sessionId, ended_wall: new Date(this.endedWall).toISOString(), at_ms: this.audioMs() })
+  }
+
+  sendHello() {
+    const battery = this.opts.battery ? this.opts.battery() : null
+    this.sendJson({
+      type: 'device_hello',
+      device_id: this.deviceId,
+      agent_version: this.opts.agentVersion ?? AGENT_VERSION,
+      settings_support: true,
+      ...(typeof battery === 'number' && isFinite(battery) ? { battery: Math.max(0, Math.min(100, Math.round(battery))) } : {}),
+      screen: SCREEN,
+    })
+  }
+
+  scheduleHello() {
+    this.clearHello()
+    this.helloTimer = this.opts.clock.setTimeout(() => {
+      this.helloTimer = null
+      if (this.link !== 'open' || this.ended || this.disposed) return
+      this.sendHello()
+      this.scheduleHello()
+    }, this.opts.helloMs ?? HELLO_MS)
+  }
+
+  clearHello() {
+    if (this.helloTimer) this.opts.clock.clearTimeout(this.helloTimer)
+    this.helloTimer = null
+  }
+
+  /** device_start / device_end / lens_action from the phone (through speech-service). Returns
+   *  true when the message was one of them. */
+  device(m: Record<string, unknown>): boolean {
+    const sid = typeof m.session_id === 'string' ? m.session_id : ''
+    if (m.type === 'device_start') {
+      if (!this.standby || !sid || typeof m.talk_id !== 'string') return true
+      // A repeated device_start (same session) or a second one mid-pitch: the first one wins.
+      if (this.started || this.ended) {
+        this.log(`[live] device_start ${sid} ignored: ${sid === this.sessionId ? 'already started' : 'a pitch is running'}`)
+        return true
+      }
+      this.sessionId = sid
+      this.talkId = m.talk_id
+      this.settings = normalizeSettings(m.settings)
+      const link = this.model.state.link
+      this.model = new SessionModel({ cooldownMs: this.settings.cues.repeat_cooldown_s * 1000 })
+      this.model.setLink(link)
+      this.log(`[live] device_start ${sid} (talk ${m.talk_id})`)
+      this.begin()
+      this.changed()
+      return true
+    }
+    if (m.type === 'device_end') {
+      if (this.started && sid === this.sessionId) this.end()
+      return true
+    }
+    if (m.type === 'lens_action') {
+      const action = m.action
+      if (this.started && !this.ended && sid === this.sessionId && (action === 'hide' || action === 'show')) this.opts.onLensAction?.(action)
+      return true
+    }
+    // device_status and controller_hello are for controllers, never the glasses.
+    return m.type === 'device_status' || m.type === 'controller_hello' || m.type === 'device_hello'
+  }
+
+  /** After End, once the socket is gone: the page may go back to standby. */
+  finishIfClosed() {
+    if (!this.ended || !this.started || this.done || this.disposed || this.socket) return
+    this.done = true
+    if (this.endTimer) this.opts.clock.clearTimeout(this.endTimer)
+    this.endTimer = null
+    this.opts.onDone?.()
   }
 
   scheduleReconnect() {
@@ -308,12 +496,13 @@ export class LiveSession {
       }
     }
     if (!this.disposed) this.changed()
+    this.finishIfClosed()
   }
 
   sendJson(body: Record<string, unknown>) {
     if (!this.socket || this.link !== 'open') return
     this.n += 1
-    this.socket.send(JSON.stringify({ v: 0, msg_id: `${this.sessionId}-${this.n}`, ...body }))
+    this.socket.send(JSON.stringify({ v: 0, msg_id: `${this.sessionId || this.deviceId}-${this.n}`, ...body }))
   }
 
   changed() {

@@ -1,7 +1,7 @@
 // lib/rokid-io.ts against a fake `wx`, shaped like the one in aix preview (Dec 9).
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { resetHeaderFallback, startRecorder, withQueryToken, wxOpenSocket } from './rokid-io.ts'
+import { readBatteryPct, resetHeaderFallback, startRecorder, withQueryToken, wxOpenSocket } from './rokid-io.ts'
 
 type Handler = (x?: any) => void
 class FakeTask {
@@ -95,4 +95,15 @@ test('the recorder: 16 kHz mono PCM, 250 ms frames; null when there is none', ()
   rec!.stop()
   ;(globalThis as any).wx = { media: { getRecorderManager: () => undefined } }
   assert.equal(startRecorder({ frame: () => {}, ok: () => {}, failed: () => {} }), null)
+})
+
+test('battery for device_hello: wx.getBatteryInfoSync / getBatteryInfo in %, null when unreadable', () => {
+  const got: Array<number | null> = []
+  ;(globalThis as any).wx = { getBatteryInfoSync: () => ({ level: 73, isCharging: false }) }
+  readBatteryPct(p => got.push(p))
+  ;(globalThis as any).wx = { getBatteryInfo: (o: any) => o.success({ level: 41.6 }) }
+  readBatteryPct(p => got.push(p))
+  ;(globalThis as any).wx = {}
+  readBatteryPct(p => got.push(p))
+  assert.deepEqual(got, [73, 42, null])
 })

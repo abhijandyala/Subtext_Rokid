@@ -153,3 +153,19 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
   )
   name.focus()
 }
+
+/** One tap from the pitches list (Rokid plan 5 #7): the sample pitch with a 2:00 limit, its deck saved the
+ *  same way New pitch saves it, then "What it learned". Problems show in `status`. */
+export async function createSamplePitch(c: Pick<NewTalkContext, 'api' | 'go' | 'useTalk' | 'running'>, status: HTMLElement): Promise<void> {
+  const made = newTalkBody(SAMPLE_PITCH_TITLE, 'You', '2')
+  if (typeof made === 'string') return void (status.textContent = made)
+  status.textContent = 'Making the sample pitch…'
+  try {
+    await c.api.call<Talk>('PUT', `/talks/${encodeURIComponent(made.talkId)}`, made.body)
+  } catch (err) {
+    status.textContent = `Couldn’t create it: ${err instanceof Error ? err.message : String(err)}`
+    return
+  }
+  if (!c.running()) c.useTalk?.(made.talkId, made.wearer)
+  await saveSample({ api: c.api, talkId: made.talkId, go: c.go, next: (_id, read) => learnedHash(made.talkId, read) }, 'sample-pitch', null, status)
+}

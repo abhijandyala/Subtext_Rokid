@@ -1,7 +1,7 @@
 // Lucide icons (ISC), drawn as inline SVG so they work offline inside the Even app's WebView.
-import { ChevronRight, ClipboardPaste, Copy, createElement, Glasses, Mic, PenLine, Play, Plus, Share2, Square, Trash2, TriangleAlert, Upload, type IconNode } from 'lucide'
+import { BatteryMedium, ChevronRight, ClipboardPaste, Copy, createElement, Eye, EyeOff, Glasses, Lock, LockOpen, Mic, PenLine, Play, Plus, RefreshCw, RotateCcw, Share2, Square, Trash2, TriangleAlert, Undo2, Upload, X, type IconNode } from 'lucide'
 
-const ICONS = { ChevronRight, ClipboardPaste, Copy, Glasses, Mic, PenLine, Play, Plus, Share2, Square, Trash2, TriangleAlert, Upload } satisfies Record<string, IconNode>
+const ICONS = { BatteryMedium, ChevronRight, ClipboardPaste, Copy, Eye, EyeOff, Glasses, Lock, LockOpen, Mic, PenLine, Play, Plus, RefreshCw, RotateCcw, Share2, Square, Trash2, TriangleAlert, Undo2, Upload, X } satisfies Record<string, IconNode>
 export type IconName = keyof typeof ICONS
 
 /** An icon sized to the text around it. Decorative: the button or link next to it carries the words. */

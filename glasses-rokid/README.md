@@ -31,10 +31,12 @@ As on the G2 app (`lib/taps.ts`, `lib/swipe.ts`, `lib/nav.ts`; [step2-lens-spec.
 
 ## Live mode
 
-- **What it does:** opening the page starts a pitch. It connects to `wss://<speech-service>/session` with the token, sends `session_start` (mic source glasses), and streams 250 ms frames of 16 kHz mono PCM from `wx.media.getRecorderManager()`, each with the contract's 32-byte header. It shows the server's cues through the Even G2 app's cue rules (`lib/g2/`, generated copies).
+- **Standby (the phone runs the glasses):** a live copy built without `--talk` opens in standby. The page connects, sends `device_hello` (device id, `AGENT_VERSION`, battery, 480 × 352; again every 30 s and after each reconnect) and the lens says "Ready · start on your phone". The phone's Start (`device_start`) starts the pitch with the phone's session id and settings, End (`device_end`) ends it, and Hide / Show (`lens_action`) hide the cue or bring it back. After the review (or 5 s without one) the page goes back to standby on a fresh socket, so the next Start works without reopening Subtext. A repeated `device_start` is ignored.
+- **Lens settings** (from `device_start`, `lib/lens-settings.ts`): text size (fonts passed to `lib/fit.ts` too), status line only for problems (the lens is blank while you're fluent), brighter faint lines, auto-hide a cue after N s (`lib/auto-hide.ts`), debug line, position, which lines show, slide number on the label, teammate notes, tap does nothing, block "Hi Rokid" during the pitch, and the repeat cooldown (`SessionModel` `cooldownMs`). Before Start the page looks as it always did.
+- **With `--talk`** (aix preview, simulator tests): opening the page starts that pitch at once. It connects to `wss://<speech-service>/session` with the token, sends `session_start` (mic source glasses), and streams 250 ms frames of 16 kHz mono PCM from `wx.media.getRecorderManager()`, each with the contract's 32-byte header. It shows the server's cues through the Even G2 app's cue rules (`lib/g2/`, generated copies).
 - **Status line:** Connecting, Listening, Reconnecting (with growing retry delays; audio while down is dropped and reported as a gap), Mic disconnected, Cues offline / limited, and Ended · review on phone.
-- **Ending:** swipe forward twice within 3 s. After the first swipe the lens says "Swipe forward again to end"; without a second swipe it runs out after 3 s (a swipe back recalls a line and doesn't cancel it). Closing Subtext, or a double tap, ends it too. Tap and swipe back work as above, and a new cue on the lens shows every line again.
-- **The live build:** `lib/config.ts` stays empty in the repo. `npm run live -- --server wss://<domain> --talk <talk_id> [--prep outline.json]` writes a live copy to `~/subtext-rokid-live` (outside the repo, mode 700) with the token read from `~/.subtext-token`, never printed. Preview it with `npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ~/subtext-rokid-live --dev`, import it into Studio with **Import from local folder**, or pack it for the glasses. **Never commit or share that folder.**
+- **Ending:** from the phone (End), or on the glasses with two swipes forward within 3 s. After the first swipe the lens says "Swipe forward again to end"; without a second swipe it runs out after 3 s (a swipe back recalls a line and doesn't cancel it). Closing Subtext, or a double tap (Rokid's back), ends it too. Tap and swipe back work as above, the phone's Hide / Show do the same from the phone, and a new cue on the lens shows every line again.
+- **The live build:** `lib/config.ts` stays empty in the repo. `npm run live -- --server wss://<domain> [--talk <talk_id> [--prep outline.json]]` writes a live copy to `~/subtext-rokid-live` (outside the repo, mode 700) with the token read from `~/.subtext-token`, never printed. Preview it with `npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ~/subtext-rokid-live --dev`, import it into Studio with **Import from local folder**, or pack it for the glasses. **Never commit or share that folder.**
 - **Simulator test:** add `--replay <file.wav>` to stream a recording in place of the mic.
 - **Key-log build (checking the temple controls on the glasses):** `npm run live -- --server wss://<domain> --keylog` writes `~/subtext-rokid-keylog`: the demo frames, no pitch, no cost, and every key plus what the page did with it goes to the server log (`lib/keylog.ts`). Read it with the Railway log, `logs{service=speech-service message:"probe t="}`.
 - **Rokid runtime limits:** no `private`/`readonly`, no optional parameters, no `declare const` (`lib/ink-syntax.test.ts`).
@@ -58,7 +60,7 @@ At the top of `pages/cue/index.ink`:
 | Constant | Default | What it does |
 |---|---|---|
 | `DEMO` | on unless live | Swipes step through the demo frames, and a dim "Tap to hide · swipe for the next frame" hint sits under the status line. Off: the arrows are left to Rokid and there's no hint. |
-| `DEBUG` | `true` | A small line with the frame id and the last key or wake word, to check the real glasses' key mapping. **Turn it off for the demo video.** |
+| `DEBUG` | `false` | A small line with the frame id (or stage and link) and the last key or wake word, to check the real glasses' key mapping. The phone's debug setting turns it on for one pitch. |
 | `WAKE_GUARD` | `true` | Blocks voice and touch wake on the cue page. |
 | `LENS_HEIGHT` | `'viewport'` | `100vh`: the cue block sits at the bottom of whatever screen height the host gives (352 in aix preview and in Studio's simulator). A number pins it in px. See aiui-notes Q3, "Layout height". |
 | `START_FRAME` | `0` | The demo frame the page opens on. |
@@ -79,14 +81,16 @@ At the top of `pages/cue/index.ink`:
 | `lib/demo.ts` | The 26 demo frames, copied from the G2 fixtures (or written in their style, marked "new"), ending on `Ended · review on phone` |
 | `lib/nav.ts` | Demo navigation: swipes step through the frames, clamped at both ends |
 | `lib/taps.ts` | Tap, double tap, undo and recall, as on G2. Pure, so it can be tested |
-| `lib/live.ts` | Live mode: socket, session, audio frames, reconnects and End, around the G2 cue rules |
+| `lib/live.ts` | Live mode: standby and the phone's `device_*` messages, socket, session, audio frames, reconnects and End, around the G2 cue rules |
+| `lib/lens-settings.ts` | The phone's lens and control settings → fonts, classes and the shaped view the page draws |
+| `lib/auto-hide.ts` | Auto-hide: a cue leaves the lens N s after it shows |
 | `lib/g2/*.ts` | Generated copies of G2's cue model, view derivation, state, contract types and audio frame (`npm run sync-g2`; `lib/g2-sync.test.ts` checks them) |
 | `lib/rokid-io.ts` | `wx.connectSocket` (header, or `?token=` where headers are refused), `wxRawSocket` (no fallback, for the self-test) and the microphone recorder |
 | `lib/end-swipe.ts` | Swipe forward twice to end a live pitch |
 | `lib/replay.ts` | Simulator tests: a recording in place of the mic |
-| `lib/config.ts` | Live settings. Empty in the repo (demo mode); filled in only in the live copy |
+| `lib/config.ts` | Live settings. Empty in the repo (demo mode); filled in only in the live copy. Also `AGENT_VERSION` |
 | `tools/g2-copy.mjs`, `tools/make-live.mjs` | Generate `lib/g2/`; build the live copy (or the self-test copy with `--selftest`) |
-| `lib/*.test.ts` | Tests (Node's built-in runner): 110 tests in 13 files |
+| `lib/*.test.ts` | Tests (Node's built-in runner): 148 tests in 16 files |
 | `.aixignore` | Keeps tests, README, `.gitignore`, `.DS_Store` and build output out of the package |
 
 ## Commands
