@@ -192,17 +192,27 @@ export default {
 
   onKeyDown(event: { code: string; preventDefault(): void }) {
     if ((this.keys as KeyCheck).key(event.code, 'down')) event.preventDefault()
+    this.note(`key down ${event.code}`)
     this.draw()
   },
 
   onKeyUp(event: { code: string; preventDefault(): void }) {
     if ((this.keys as KeyCheck).key(event.code, 'up')) event.preventDefault()
+    this.note(`key up ${event.code}`)
     this.draw()
+  },
+
+  // Each key event also goes to the server's log (SocketCheck.sendNote), timed from the start,
+  // so the probe can be read with `railway logs` instead of off the lens.
+  note(what: string) {
+    const t = ((Date.now() - (this.startedAt as number)) / 1000).toFixed(2)
+    ;(this.sock as SocketCheck).sendNote(`probe t=${t} ${what}`)
   },
 
   onVoiceWakeup(event: { keyword?: string; preventDefault(): void }) {
     event.preventDefault()
     ;(this.keys as KeyCheck).wake = event.keyword || 'wake'
+    this.note(`wake ${event.keyword || '?'}`)
     this.draw()
   },
 

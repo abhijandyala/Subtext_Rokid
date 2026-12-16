@@ -141,11 +141,17 @@ test('mic: other frame sizes or timing are flagged, big-endian fails, silence wa
 
 /** A socket factory whose sockets the test opens and closes by hand. */
 function sockets() {
-  const made: Array<{ url: string; headers: Record<string, string>; on: SocketHandlers; sent: number; closed: boolean }> = []
+  const made: Array<{ url: string; headers: Record<string, string>; on: SocketHandlers; sent: number; texts: string[]; closed: boolean }> = []
   const open = (url: string, headers: Record<string, string>, on: SocketHandlers) => {
-    const s = { url, headers, on, sent: 0, closed: false }
+    const s = { url, headers, on, sent: 0, texts: [] as string[], closed: false }
     made.push(s)
-    return { send: () => void (s.sent += 1), close: () => void (s.closed = true) }
+    return {
+      send: (d: unknown) => {
+        s.sent += 1
+        if (typeof d === 'string') s.texts.push(d)
+      },
+      close: () => void (s.closed = true),
+    }
   }
   return { made, open }
 }
@@ -214,6 +220,18 @@ test('socket: neither way connects', () => {
   made[1].on.onClose(null, 'network down')
   assert.equal(c.state(), 'fail')
   assert.equal(c.line(0), 'SOCK NO no connection: network down')
+})
+
+test('socket: notes go up as JSON only while held', () => {
+  const clock = new FakeClock()
+  const { made, open } = sockets()
+  const c = new SocketCheck({ server: 'wss://x.example', token: 't', openRaw: open, clock, holdMs: 1000, onChange: () => {} })
+  c.sendNote('too early')
+  c.start()
+  made[0].on.onOpen()
+  c.sendNote('probe t=1.00 key up Enter')
+  const sent = made[0].texts.map(x => JSON.parse(x))
+  assert.deepEqual(sent, [{ v: 0, msg_id: 'note-1', type: 'probe t=1.00 key up Enter' }])
 })
 
 test('keys: logs every event in both phases, then lets keys through', () => {

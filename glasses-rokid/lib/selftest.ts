@@ -259,6 +259,7 @@ export class SocketCheck {
   sentFrames = 0
   sentBytes = 0
   sendErrors = 0
+  notes = 0
   messages = 0
   sock: SocketLike | null = null
   holdTimer: unknown = null
@@ -317,6 +318,19 @@ export class SocketCheck {
     })
     this.sock = mine
     this.opts.onChange()
+  }
+
+  /** Sends a short note up while the socket is held. The server has no such message, so its log
+   *  says `[ws] rejected: unknown type "<note>"`, and `railway logs` is how we read it back:
+   *  the key probe uses it so nobody has to read the lens aloud. */
+  sendNote(note: string) {
+    if (this.stage !== 'holding' || !this.sock) return
+    try {
+      this.sock.send(JSON.stringify({ v: 0, msg_id: `note-${(this.notes += 1)}`, type: note }))
+    } catch (e) {
+      this.sendErrors += 1
+      this.error = String(e)
+    }
   }
 
   /** Sends a mic frame up while the socket is held (the server ignores audio outside a session). */
