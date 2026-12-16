@@ -12,3 +12,6 @@ tools/s6-check-out
 tools/phone-stage-out
 tools/presentation-run-out
 tools/rehearse-run-out
+
+# design canvas notes (design.html, dev only)
+design-notes.json
