@@ -54,10 +54,10 @@ const LENS_HEIGHT: number | 'viewport' = 'viewport'
 const LIVE_MODE = LIVE.server !== '' && LIVE.token !== '' && !LIVE.keyLog
 /** Demo build that logs every temple key to the server (make-live --keylog; lib/keylog.ts). */
 const KEY_LOG = !LIVE_MODE && LIVE.keyLog && LIVE.server !== '' && LIVE.token !== ''
-/** Demo hint; the key-log build adds its commit, so the lens shows which build is running. */
-const HINT = DEMO ? `Tap to hide · swipe for the next frame${KEY_LOG ? ` · ${LIVE.build}` : ''}` : ''
 /** Demo mode: swipes step through lib/demo.ts frames and a hint line shows. */
 const DEMO = !LIVE_MODE
+/** Demo hint; the key-log build adds its commit, so the lens shows which build is running. */
+const HINT = DEMO ? `Tap to hide · swipe for the next frame${KEY_LOG ? ` · ${LIVE.build}` : ''}` : ''
 /** Debug line with the frame id (or link state) and the last key. Off for the demo video. */
 const DEBUG = true
 /** Keep "Hi Rokid" / "乐奇" and the touch wake from opening Rokid's assistant over
