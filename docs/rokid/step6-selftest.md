@@ -150,7 +150,22 @@ One run: 2 slow and 2 fast swipes forward, a slow swipe back, a tap, a double ta
 
 After merging `abhi-jandyala` (the phone runs the glasses) into `adhvik-vala`, the standby copy (`npm run live -- --server …`, no `--talk`; 118,247 bytes unpacked) installed and opened to "Ready · start on your phone". Railway logged `[device] glasses rokid-mxqqogrd (rokid-1.1.0) connected`, so `AGENT_VERSION` in `lib/config.ts` is fine on the glasses.
 
-- Not yet on the glasses: the phone's Start / Hide / Show / End, a second pitch, settings on the lens, and the temple controls during a live pitch (handoff 5.4). These start real sessions: ask Abhi first.
+
+### First phone-run pitch (Dec 16, 6:39 PM ET, session `rk-mxqrvhnd-ZpQz`)
+
+Phone page in a browser on the laptop (`npm run demo:up`, `notes-service/.env` pointed at Railway), Standard preset (1.5 s pause, auto-hide 8 s). Abhi OK'd the cost.
+
+| Handoff 5.4 | Result |
+|---|---|
+| 1. Standby and Start | ✅ "Ready · start on your phone"; Start reached the glasses and the pitch ran (mic: glasses, Deepgram) |
+| 2. Hide / Show / End from the phone | ✅ Hide and Show moved the lens; End (hold) ended the pitch and the review reached the phone |
+| 7. The temple tap | ⚠️ The only cue (NEXT · SLIDE 1, at 0:24) was auto-hidden at 0:32, so later taps found nothing to hide. A few quick taps were read as a double tap and **Rokid closed Subtext at 0:53**, ending the audio |
+| 3. Second pitch without reopening | not tried: Subtext had been closed |
+
+- **Reopening mid-pitch doesn't rejoin it:** the reopened page got a new device id and came up in standby; the server waited 60 s for the old socket, and End then ended the pitch server-side ("no glasses socket"). Passed to Abhi.
+- **A second copy with the same token bumps the real glasses:** an aix preview of the live copy left open kept connecting as glasses. Close previews of live copies before testing on the device.
+
+- Not yet on the glasses: a second pitch without reopening, settings on the lens (text size, status line, auto-hide off), readability, and a full pitch with the sample deck (handoff 5.4 tests 3–9).
 
 ## Files
 
