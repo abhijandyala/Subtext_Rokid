@@ -165,7 +165,7 @@ Self-test page, phone route over Bluetooth, glasses Wi-Fi on:
 - readability of the 13 px and 40 % lines against a bright window;
 - whether `preventDefault()` on **key-down** (now added) stops the double tap closing the page.
 
-**In Studio right now:** the agent "Subtext" (Studio agent id 97efa95faf7143c7922703e765b067f8) is at **version 1.0.4**, a self-uploaded self-test package. It sends every key event to the server log, so nobody has to read the lens (section 5.3). Versions so far:
+**In Studio right now:** the agent "Subtext" in Abhi's Studio account is at **version 1.0.4**, a self-uploaded self-test package. It sends every key event to the server log, so nobody has to read the lens (section 5.3). Versions so far:
 - 1.0.1: first package;
 - 1.0.2: the full-screen fix;
 - 1.0.3: raw key probe;
