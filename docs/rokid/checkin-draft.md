@@ -10,7 +10,7 @@
 
 **Team:** Abhi Jandyala, Adhvik V.
 
-**Link to work in progress:** https://github.com/abhijandyala/Subtext_Heads_Up_Hackathon (branch `abhijandyala`). The Rokid agent is in `glasses-rokid/`, and the progress notes are in `docs/rokid/`.
+**Link to work in progress:** https://github.com/abhijandyala/Subtext_Rokid (branch `abhijandyala`). The Rokid agent is in `glasses-rokid/`, and the progress notes are in `docs/rokid/`.
 
 ## One-line summary
 

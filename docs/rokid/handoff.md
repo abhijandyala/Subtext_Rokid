@@ -190,8 +190,8 @@ Abhi decides these. Ask him:
 ### 5.2 Set up
 
 ```bash
-git clone https://github.com/abhijandyala/Subtext_Heads_Up_Hackathon.git
-cd Subtext_Heads_Up_Hackathon
+git clone https://github.com/abhijandyala/Subtext_Rokid.git
+cd Subtext_Rokid
 git checkout abhijandyala            # the working branch (your old branch `adhvik` is behind it)
 git checkout -b adhvik-device        # your branch for device fixes
 cd glasses-rokid
