@@ -45,6 +45,12 @@
       .group-title { position: absolute; top: 0; left: 0; margin: 0; font-size: min(calc(28px / var(--z, 1)), 80px); font-weight: 650; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; line-height: 1.2; }
       .group-title span { color: var(--faint); font-weight: 500; }
       .row { display: flex; gap: 96px; align-items: flex-start; }
+      .subgroup { position: relative; padding-top: 150px; margin-bottom: 220px; }
+      .subgroup::before { content: ''; position: absolute; inset: 70px -60px -60px -60px; border: 2px dashed #2f3a33; border-radius: 40px; pointer-events: none; }
+      .section-title { position: absolute; top: 0; left: 0; margin: 0; font-size: min(calc(20px / var(--z, 1)), 60px); font-weight: 600; color: #9fd7ae; white-space: nowrap; line-height: 1.2; }
+      .section-title span { color: var(--faint); font-weight: 500; }
+      .layer-section { padding: 6px 16px 2px 22px; font-size: 12px; font-weight: 600; color: #9fd7ae; display: flex; justify-content: space-between; cursor: pointer; }
+      .layer-section:hover { color: var(--text); }
       .frame { width: 393px; flex: none; position: relative; }
       .frame-label { position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: min(calc(8px / var(--z, 1)), 14px); }
       .frame-head { display: flex; align-items: center; gap: min(calc(4px / var(--z, 1)), 10px); height: min(calc(24px / var(--z, 1)), 60px); font-size: min(calc(12.5px / var(--z, 1)), 30px); color: var(--muted); white-space: nowrap; }
