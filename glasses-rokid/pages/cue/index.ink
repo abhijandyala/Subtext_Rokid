@@ -54,8 +54,6 @@ const LENS_HEIGHT: number | 'viewport' = 'viewport'
 const LIVE_MODE = LIVE.server !== '' && LIVE.token !== '' && !LIVE.keyLog
 /** Demo build that logs every temple key to the server (make-live --keylog; lib/keylog.ts). */
 const KEY_LOG = !LIVE_MODE && LIVE.keyLog && LIVE.server !== '' && LIVE.token !== ''
-/** Demo hint; the key-log build adds its commit, so the lens shows which build is running. */
-const HINT = DEMO ? `Tap to hide · swipe for the next frame${KEY_LOG ? ` · ${LIVE.build}` : ''}` : ''
 /** Demo mode: swipes step through lib/demo.ts frames and a hint line shows. */
 const DEMO = !LIVE_MODE
 /** Debug line with the frame id (or link state) and the last key. Off for the demo video. */
@@ -78,7 +76,7 @@ const clock = {
 export default {
   data: {
     lensStyle: LENS_HEIGHT === 'viewport' ? 'height: 100vh' : `height: ${LENS_HEIGHT}px`,
-    hint: HINT,
+    hint: DEMO ? 'Tap to hide · swipe for the next frame' : '',
     debug: DEBUG,
     rows: [] as unknown[],
     frameId: '',
@@ -102,7 +100,7 @@ export default {
     if (KEY_LOG) {
       const log = new KeyLog({ server: LIVE.server, token: LIVE.token, open: wxOpenSocket, setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms) })
       log.start()
-      log.note(keyNote(0, 'open', `demo key log, build ${LIVE.build}, frame ${this.frame}`))
+      log.note(keyNote(0, 'open', `demo key log, frame ${this.frame}`))
       this.keyLog = log
     }
     if (LIVE_MODE) this.startLive()
@@ -184,7 +182,7 @@ export default {
     }
     const { view, id } = this.current()
     this.lastKey = lastKey
-    const hint = DEMO ? HINT : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
+    const hint = DEMO ? 'Tap to hide · swipe for the next frame' : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
     this.setData({ rows: pageRows(lensLines(view, this.taps.hidden, { flash: this.flash })), frameId: id, lastKey, hint })
   },
 
