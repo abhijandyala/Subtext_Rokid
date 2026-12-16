@@ -125,6 +125,15 @@ if (selftest) {
   const app = JSON.parse(readFileSync(join(out, 'app.json'), 'utf8'))
   app.pages = ['pages/selftest/index', ...app.pages.filter(p => p !== 'pages/selftest/index')]
   writeFileSync(join(out, 'app.json'), JSON.stringify(app, null, 2) + '\n')
+} else {
+  // The live and key-log copies don't need the self-test, and the glasses seem to refuse a package
+  // over about 95 KiB unpacked (Dec 16: 97,213 bytes installed, 97,579 and up did not, "Subtext is
+  // not installed"; docs/rokid/step6-selftest.md). Leaving it out saves about 19 KB.
+  const app = JSON.parse(readFileSync(join(out, 'app.json'), 'utf8'))
+  app.pages = app.pages.filter(p => p !== 'pages/selftest/index')
+  writeFileSync(join(out, 'app.json'), JSON.stringify(app, null, 2) + '\n')
+  rmSync(join(out, 'pages', 'selftest'), { recursive: true, force: true })
+  rmSync(join(out, 'lib', 'selftest.ts'), { force: true })
 }
 chmodSync(join(out, 'lib', 'config.ts'), 0o600)
 console.log(`${selftest ? 'self-test' : keyLog ? 'key-log demo' : 'live'} copy: ${out} (server ${server}${selftest || keyLog ? '' : `, talk ${talkId}`}${replayUrl ? ', replaying' : ', glasses mic'}; token from ${tokenFile}, not shown)`)
