@@ -19,21 +19,21 @@ Listening                       status    13 px, 40 %
 
 ## Temple controls
 
-As on the G2 app (`lib/taps.ts`, `lib/nav.ts`; [step2-lens-spec.md](../docs/rokid/step2-lens-spec.md)):
+As on the G2 app (`lib/taps.ts`, `lib/swipe.ts`, `lib/nav.ts`; [step2-lens-spec.md](../docs/rokid/step2-lens-spec.md)), with recall moved off the double tap after the Dec 16 device test ([step6-selftest.md](../docs/rokid/step6-selftest.md)):
 
 - **Tap** (`Enter`): hides the line in focus, the cue first, then the teammate note, one line per tap. When the focus is on the note (the note is drawn brighter), the note goes first. While anything is hidden, a dim "1 hidden" / "2 hidden" follows the status. Before Start and after End, a tap does nothing.
-- **Double tap** (Rokid sends `Backspace`): brings back the most recently hidden line; another double tap brings back the one before. If a tap came less than 350 ms earlier, it was probably half of the double tap, so it's undone first. With nothing hidden, the status line flashes bright for half a second so the student knows the tap registered. **It never closes Subtext during a pitch.**
-- **Double tap before Start or after End** (Ready, Connecting, Service offline, and `Ended · review on phone`): left to Rokid's back, which closes Subtext, as the G2 app's exit dialog does then.
-- **Swipe forward / back** (`ArrowDown` / `ArrowUp`), demo mode only: next / previous demo frame, stopping at the first and last. A new frame shows every line again.
+- **Swipe back** (the glasses send `ArrowLeft` then `ArrowUp`; the simulators only `ArrowUp`), during a pitch: brings back the most recently hidden line; another swipe back brings back the one before. With nothing hidden, the status line flashes bright for half a second so the student knows the swipe registered.
+- **Swipe forward** (`ArrowRight` then `ArrowDown`; the simulators only `ArrowDown`), during a pitch: arms the end (see Live mode). The two arrows of one swipe arrive ~20–30 ms apart and count as one swipe (`lib/swipe.ts`, `SWIPE_PAIR_MS`).
+- **Swipes in demo mode:** next / previous demo frame, stopping at the first and last. A new frame shows every line again.
+- **Double tap** (two `GlobalHook`s, then `Backspace`): **Rokid's back, always.** On the real glasses it closes Subtext even with `preventDefault()` on key-down and key-up, so the page doesn't handle it. Closing ends the pitch (`session_end`).
 - `GlobalHook` (sent before every gesture) is swallowed, and the same key twice within 100 ms is ignored as a repeat.
 - **"Hi Rokid", "乐奇" or a touch wake** don't open Rokid's assistant while the cue page is open: `onVoiceWakeup` calls `preventDefault()` (Events docs page). Still to verify on the glasses.
-- **To revisit on real glasses:** if they send a double tap as two quick `Enter`s instead of `Backspace`, that will hide two lines instead of recalling.
 
 ## Live mode
 
 - **What it does:** opening the page starts a pitch. It connects to `wss://<speech-service>/session` with the token, sends `session_start` (mic source glasses), and streams 250 ms frames of 16 kHz mono PCM from `wx.media.getRecorderManager()`, each with the contract's 32-byte header. It shows the server's cues through the Even G2 app's cue rules (`lib/g2/`, generated copies).
 - **Status line:** Connecting, Listening, Reconnecting (with growing retry delays; audio while down is dropped and reported as a gap), Mic disconnected, Cues offline / limited, and Ended · review on phone.
-- **Ending:** swipe forward twice within 3 s. After the first swipe the lens says "Swipe forward again to end", and a swipe back cancels. Closing Subtext ends it too. Tap and double tap work as in the demo, and a new cue on the lens shows every line again.
+- **Ending:** swipe forward twice within 3 s. After the first swipe the lens says "Swipe forward again to end"; without a second swipe it runs out after 3 s (a swipe back recalls a line and doesn't cancel it). Closing Subtext, or a double tap, ends it too. Tap and swipe back work as above, and a new cue on the lens shows every line again.
 - **The live build:** `lib/config.ts` stays empty in the repo. `npm run live -- --server wss://<domain> --talk <talk_id> [--prep outline.json]` writes a live copy to `~/subtext-rokid-live` (outside the repo, mode 700) with the token read from `~/.subtext-token`, never printed. Preview it with `npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ~/subtext-rokid-live --dev`, import it into Studio with **Import from local folder**, or pack it for the glasses. **Never commit or share that folder.**
 - **Simulator test:** add `--replay <file.wav>` to stream a recording in place of the mic.
 - **Rokid runtime limits:** no `private`/`readonly`, no optional parameters, no `declare const` (`lib/ink-syntax.test.ts`).
@@ -56,7 +56,7 @@ At the top of `pages/cue/index.ink`:
 
 | Constant | Default | What it does |
 |---|---|---|
-| `DEMO` | on unless live | Swipes step through the demo frames, and a dim "Tap to hide · double tap to show" hint sits under the status line. Off: the arrows are left to Rokid and there's no hint. |
+| `DEMO` | on unless live | Swipes step through the demo frames, and a dim "Tap to hide · swipe for the next frame" hint sits under the status line. Off: the arrows are left to Rokid and there's no hint. |
 | `DEBUG` | `true` | A small line with the frame id and the last key or wake word, to check the real glasses' key mapping. **Turn it off for the demo video.** |
 | `WAKE_GUARD` | `true` | Blocks voice and touch wake on the cue page. |
 | `LENS_HEIGHT` | `'viewport'` | `100vh`: the cue block sits at the bottom of whatever screen height the host gives (352 in aix preview and in Studio's simulator). A number pins it in px. See aiui-notes Q3, "Layout height". |
@@ -99,7 +99,7 @@ npm run preview   # aix preview --dev --launch: local browser preview with simul
 npm run pack      # aix pack -> subtext.aix (git-ignored; about 13 KB, 13 files)
 ```
 
-In the preview, the buttons on the right are the simulated temple controls: **Enter** sends `Enter` (tap), **←** sends `Backspace` (Rokid's double tap), **↓** sends `ArrowDown` (swipe forward: next demo frame) and **↑** sends `ArrowUp` (swipe backward: previous frame). The preview repaints about once a second, so give it a moment after each press.
+In the preview, the buttons on the right are the simulated temple controls: **Enter** sends `Enter` (tap), **←** sends `Backspace` (Rokid's double tap, which closes Subtext), **↓** sends `ArrowDown` (swipe forward: next demo frame) and **↑** sends `ArrowUp` (swipe backward: previous frame). The preview repaints about once a second, so give it a moment after each press.
 
 `aix check` doesn't run the page. Always open `npm run preview` too: AIUI's TypeScript is stricter than Node's, and some errors only show there.
 
@@ -126,7 +126,7 @@ Or, over ADB with the dev cable: `npx @yodaos-pkg/aix-cli@0.13.0 install .`
 ## Known Rokid quirks hit so far
 
 - **AIUI's TypeScript can't mix a type and a value in one import.** `import { a, type B } from '…'` fails at runtime with "Unsupported TypeScript feature: mixed type/value imports". Split it into `import { a }` plus `import type { B }`. `aix check` doesn't catch this; only `aix preview` does.
-- **Rokid's temple gestures, as Studio's simulator sends them:** every gesture sends `GlobalHook` first, then a tap sends `Enter`, a double tap `Backspace`, a forward swipe `ArrowDown` and a backward swipe `ArrowUp`. Still to confirm on real glasses.
+- **Rokid's temple gestures on the real glasses** (Dec 16, self-test 1.0.4): every gesture sends `GlobalHook` first, then a tap sends `Enter`, a swipe forward `ArrowRight` + `ArrowDown`, a swipe back `ArrowLeft` + `ArrowUp` (each pair within ~30 ms), and a double tap a second `GlobalHook` then `Backspace`. **Rokid closes the page on the double tap even when it's prevented.** Studio's simulator differs: one arrow per swipe (`ArrowDown` / `ArrowUp`).
 - **The page is 480 × 352 in both aix preview and Studio's simulator.** Studio draws that 480 × 352 page mid-way down a 480 × 640 picture of the glasses' screen, so the cue looks mid-screen there, but it's at the bottom of the page. The real lens height is still to check on the glasses. Ink also shrinks a block taller than the screen to fit.
 - **Ink draws a `<text>` nested inside another `<text>` on top of it**, instead of inline. Put differently styled parts side by side as sibling `<text>`s in a flex row (the teammate line does this).
 - **`.DS_Store` and `.gitignore` get packed** unless they're listed in `.aixignore`.

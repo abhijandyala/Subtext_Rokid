@@ -57,6 +57,42 @@ The self-test copy ran against the deployed speech-service. A recording of the 5
 
 **What the simulator can't tell us** (the reason for this page): the glasses' route, whether the native socket sends the header and answers pings, the real mic's frames, the real temple keys, wake blocking, and the battery. The preview runs on the browser's WebSocket, which refuses headers and always answers pings. It has no battery API, and it reports `offline` while connected.
 
+## Results on the glasses, Dec 16–17
+
+### Run 1 (Dec 16): phone route over Bluetooth, glasses Wi-Fi on
+
+| Check | Result on the device | Verdict |
+|---|---|---|
+| PAGE | 480 × 352 once `"target": "_blank"` was added (448 × 168, a card, before) | ✅ fixed |
+| NET | proxy, through the phone, Bluetooth, online | ✅ |
+| SOCK | `Authorization` header accepted, connected in 578–798 ms, held 180 / 180 s, 5,623 KB sent | ✅ |
+| MIC | 8,320-byte frames every 260 ms (not 8,000 / 250), little-endian, about −30 dB speaking, plus 5 odd-sized frames | ✅ nothing depends on 8,000 |
+| WAKE | "Hi Rokid" seen and blocked; the assistant didn't cover the page | ✅ |
+| BATT | 79 %, down 4 points in 3.6 min | ✅ |
+| KEYS | see below | ✅ mapped; double tap can't be kept |
+
+### Temple keys (self-test 1.0.4, Dec 16, 20:42 and 20:47 UTC)
+
+Read from the speech-service log on Railway (project subtext, `probe t=` lines), not off the lens. Each code arrives as key-down, then key-up. Times are key-up, seconds since the page opened (20:47 run).
+
+| Gesture | Codes, in order | Timing |
+|---|---|---|
+| Tap | `GlobalHook`, `Enter` | `Enter` ~0.55 s after the hook (t=4.71 → 5.28) |
+| Swipe forward | `GlobalHook`, `ArrowRight`, `ArrowDown` | arrows 20 ms apart (6.77, 6.79) |
+| Swipe back | `GlobalHook`, `ArrowLeft`, `ArrowUp` | arrows 30 ms apart (11.31, 11.34) |
+| Double tap | `GlobalHook`, `GlobalHook`, `Backspace` | hooks ~0.15 s apart, `Backspace` ~0.3 s later (12.99, 13.16, 13.45) |
+
+- **The double tap closes Subtext** even with `preventDefault()` on both key-down and key-up (seen in both runs, and twice by hand). Rokid handles it before the page can, so the page can't keep it.
+- **Each swipe sends two arrows**, where Studio's simulator and aix preview send one (`ArrowDown` / `ArrowUp`). Read naively, one swipe forward would count twice and could arm and confirm the end at once.
+
+**What changed on the pitch page** (`adhvik-vala`):
+
+- **Recall moved from the double tap to swipe back** (`lib/taps.ts` `recall()`). The double tap is left to Rokid everywhere: it closes Subtext, which ends the pitch (`session_end` from `onUnload`).
+- **One physical swipe is one swipe** (`lib/swipe.ts`): an arrow in the same direction within 150 ms of the last one (`SWIPE_PAIR_MS`) is the rest of that swipe. Works the same for the device's pairs and the simulators' single arrows.
+- **End stays "swipe forward twice within 3 s"** (`lib/end-swipe.ts`). A swipe back no longer cancels the arm; it recalls a line and the arm runs out by itself.
+- Demo mode: swipes still step through the frames; the hint now reads "Tap to hide · swipe for the next frame".
+- Not yet on the glasses: test 2 (the pitch page's controls in a live copy, three times in a row).
+
 ## Files
 
 - `glasses-rokid/lib/selftest.ts` holds the checks: `MicCheck`, `SocketCheck`, `KeyCheck`, the NET and BATT lines, and the summary. Its 13 tests are in `lib/selftest.test.ts`. These include byte-order detection on loud and quiet audio. On the real 59-second recording, all 236 frames read correctly whichever way round the bytes are.

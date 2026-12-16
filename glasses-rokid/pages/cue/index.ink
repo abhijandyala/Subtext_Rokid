@@ -19,23 +19,25 @@
 //     G2 cue rules (lib/live.ts, lib/g2/, lib/rokid-io.ts). Swipe forward twice to end
 //     (lib/end-swipe.ts); closing the page ends it too.
 //
-// Input, as on G2 (lib/taps.ts): a temple tap (Enter) hides the line in focus,
-// the cue first, then the teammate note, and a dim "1 hidden" follows the status
-// while anything is hidden; a double tap (Rokid sends Backspace) brings back the
-// last hidden line, or flashes the status line when there is nothing to bring
-// back. It never closes Subtext mid-pitch; before Start and after End it is
-// Rokid's back, which closes it. A new cue on the lens shows every line again.
+// Input (lib/taps.ts, lib/swipe.ts; keys as the real glasses send them, Dec 16 device test):
+// a temple tap (Enter) hides the line in focus, the cue first, then the teammate note, and a
+// dim "1 hidden" follows the status while anything is hidden; a swipe back (ArrowLeft +
+// ArrowUp, one swipe) brings back the last hidden line, or flashes the status line when there
+// is nothing to bring back. A double tap is Rokid's back: Rokid closes Subtext on it whatever
+// the page does, which ends the pitch. A new cue on the lens shows every line again.
 // AIUI's TypeScript can't mix type and value names in one import, so they're split.
-import { initialTaps, onKey } from '../../lib/taps.ts'
+import { initialTaps, onKey, recall } from '../../lib/taps.ts'
 import type { TapState } from '../../lib/taps.ts'
 import { lensLines, pageRows } from '../../lib/lines.ts'
 import { DEMO_FRAMES } from '../../lib/demo.ts'
 import type { DemoPhase } from '../../lib/demo.ts'
 import type { LensView } from '../../lib/view.ts'
-import { onNavKey } from '../../lib/nav.ts'
+import { onNavSwipe } from '../../lib/nav.ts'
 import { LIVE } from '../../lib/config.ts'
 import { LiveSession } from '../../lib/live.ts'
 import { onEndSwipe } from '../../lib/end-swipe.ts'
+import { onSwipeKey } from '../../lib/swipe.ts'
+import type { LastArrow } from '../../lib/swipe.ts'
 import { Replayer } from '../../lib/replay.ts'
 import { startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
 
@@ -59,7 +61,7 @@ const DEBUG = true
 const WAKE_GUARD = true
 /** The demo frame the page opens on. */
 const START_FRAME = 0
-/** How long the status line flashes after a double tap with nothing to bring back. */
+/** How long the status line flashes after a swipe back with nothing to bring back. */
 const FLASH_MS = 500
 
 const clock = {
@@ -71,7 +73,7 @@ const clock = {
 export default {
   data: {
     lensStyle: LENS_HEIGHT === 'viewport' ? 'height: 100vh' : `height: ${LENS_HEIGHT}px`,
-    hint: DEMO ? 'Tap to hide · double tap to show' : '',
+    hint: DEMO ? 'Tap to hide · swipe for the next frame' : '',
     debug: DEBUG,
     rows: [] as unknown[],
     frameId: '',
@@ -84,6 +86,7 @@ export default {
     this.flash = false
     this.flashTimer = null as ReturnType<typeof setTimeout> | null
     this.endArmedUntil = null as number | null
+    this.lastArrow = null as LastArrow | null
     this.endHintTimer = null as ReturnType<typeof setTimeout> | null
     this.contentKey = ''
     this.live = null as LiveSession | null
@@ -168,7 +171,7 @@ export default {
     }
     const { view, id } = this.current()
     this.lastKey = lastKey
-    const hint = DEMO ? 'Tap to hide · double tap to show' : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
+    const hint = DEMO ? 'Tap to hide · swipe for the next frame' : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
     this.setData({ rows: pageRows(lensLines(view, this.taps.hidden, { flash: this.flash })), frameId: id, lastKey, hint })
   },
 
@@ -203,9 +206,24 @@ export default {
   press(code: string) {
     const now = Date.now()
     const { view, phase } = this.current()
-    if (this.live) {
-      const swipe = onEndSwipe(this.endArmedUntil, code, now, phase)
-      if (swipe.consumed) {
+    // Arrows: one physical swipe sends two (lib/swipe.ts), and it counts once.
+    const arrow = onSwipeKey(this.lastArrow as LastArrow | null, code, now)
+    if (arrow.arrow) {
+      this.lastArrow = arrow.last
+      if (!this.live) {
+        const nav = onNavSwipe(this.frame, DEMO_FRAMES.length, arrow.swipe, DEMO)
+        if (nav.changed) {
+          this.frame = nav.index
+          // A new frame is like a new cue arriving on G2: the lens shows again.
+          this.taps = initialTaps()
+        }
+        if (nav.consumed) this.draw(code)
+        return nav.consumed
+      }
+      // Live: during the pitch every arrow is ours; before Start and after End they're Rokid's.
+      if (phase !== 'live') return false
+      if (arrow.swipe === 'forward') {
+        const swipe = onEndSwipe(this.endArmedUntil, 'forward', now, phase)
         this.endArmedUntil = swipe.armedUntil
         if (this.endHintTimer) clearTimeout(this.endHintTimer)
         // Take the "Swipe forward again" hint down when the arm runs out.
@@ -214,31 +232,25 @@ export default {
           this.draw(this.lastKey)
         }, swipe.armedUntil - now + 50)
         if (swipe.end) (this.live as LiveSession).end()
-        this.draw(code)
-        return true
+      } else if (arrow.swipe === 'back') {
+        // Recall. An armed end is left to run out (lib/end-swipe.ts).
+        const r = recall(this.taps, { view, phase })
+        this.taps = r.state
+        if (r.action === 'nothing-to-recall') this.flashStatus()
       }
-    } else {
-      const nav = onNavKey(this.frame, DEMO_FRAMES.length, code, DEMO)
-      if (nav.consumed) {
-        if (nav.changed) {
-          this.frame = nav.index
-          // A new frame is like a new cue arriving on G2: the lens shows again.
-          this.taps = initialTaps()
-        }
-        this.draw(code)
-        return true
-      }
+      this.draw(code)
+      return true
     }
     const r = onKey(this.taps, code, now, { view, phase })
     this.taps = r.state
-    if (r.action === 'nothing-to-recall') this.flashStatus()
     this.draw(code)
     return r.consumed
   },
 
   onKeyUp(event: { code: string; preventDefault(): void }) {
-    // Take over the keys we handle (Enter, GlobalHook, Backspace during the pitch,
-    // the arrows in demo mode and during a live pitch) so Rokid does not also run its default.
+    // Take over the keys we handle (Enter, GlobalHook, the arrows in demo mode and during a
+    // live pitch) so Rokid does not also run its default. Backspace (the double tap) is never
+    // ours: Rokid closes Subtext on it even when it's prevented (Dec 16 device test).
     if (this.press(event.code)) event.preventDefault()
   },
 
