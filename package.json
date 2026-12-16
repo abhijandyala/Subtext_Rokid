@@ -8,6 +8,7 @@
     "setup": "node scripts/setup.mjs",
     "demo:up": "node scripts/demo-up.mjs",
     "note": "node scripts/note.mjs",
+    "sim:rokid": "node scripts/sim-rokid-relay.mjs",
     "test": "npm --prefix glasses-app test && npm --prefix notes-service test && npm --prefix speech-service test"
   }
 }

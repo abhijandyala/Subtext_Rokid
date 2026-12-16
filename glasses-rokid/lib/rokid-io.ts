@@ -169,3 +169,39 @@ export function startRecorder(on: RecorderEvents): Recorder | null {
     },
   }
 }
+
+/** Battery in % (0–100) for device_hello, from navigator.getBattery() or wx.getBatteryInfo,
+ *  whichever the runtime has (the self-test page reads it the same way). null: not readable. */
+export function readBatteryPct(done: (pct: number | null) => void) {
+  const g: any = globalThis
+  const ok = (v: number) => done(isFinite(v) ? Math.round(v) : null)
+  try {
+    const n = g.navigator
+    if (n && typeof n.getBattery === 'function') {
+      n.getBattery()
+        .then(function (b: any) {
+          ok(Number(b.level) * 100)
+        })
+        .catch(function () {
+          done(null)
+        })
+      return
+    }
+    const wx = wxApi()
+    if (wx && typeof wx.getBatteryInfoSync === 'function') return ok(Number(wx.getBatteryInfoSync().level))
+    if (wx && typeof wx.getBatteryInfo === 'function') {
+      wx.getBatteryInfo({
+        success: function (b: any) {
+          ok(Number(b.level))
+        },
+        fail: function () {
+          done(null)
+        },
+      })
+      return
+    }
+  } catch (e) {
+    console.log(`[live] battery: ${describe(e)}`)
+  }
+  done(null)
+}

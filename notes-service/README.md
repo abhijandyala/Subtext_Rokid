@@ -252,6 +252,21 @@ and files never leave the device. Every source revision is kept. Decisions are v
 | `GET /sessions/:id/review` · `PUT …/review` | the stored `session_review` (`{pending: true}` until it arrives) · the app forwards one |
 | `POST /probe` · `GET /probe` | the phone's WebView check report (P0) |
 
+**Rokid: the phone runs the glasses** (`src/glasses.ts`, docs/rokid/phone-app-plan.md §6). The prep socket
+says `controller_hello`; speech-service answers with `device_status` and mirrors every message it sends the
+glasses for a session we started. Errors carry a `code` for the phone (`offline`, `no_glasses`, `busy`,
+`not_running`).
+
+| Route | Does |
+|---|---|
+| `GET /glasses` | `{link: connected\|offline\|off, connected, device, seen_at, run: {talk_id, session_id, state, started_at, error?} \| null}` |
+| `GET /talks/:id/glasses?since=N` | the same, for this talk, plus `session_id`, `events: [{seq, at, msg}]` after N (500 at most), `next`, `review_ready`, `simulated` |
+| `POST /talks/:id/glasses/start` | makes `rk-…` session + row, sends `device_start` with the talk's settings → `{session_id}`. 503 `offline` · 409 `no_glasses` · 409 `busy`. No answer in 10 s → run back to `idle` with an error, row deleted |
+| `POST /talks/:id/glasses/end` | sends `device_end` → `{session_id}`; the run is `ended` when the review (stored as above) or `phase: ended` arrives. 409 when nothing runs |
+| `POST /talks/:id/glasses/lens` `{action: hide\|show}` | `lens_action` → 204 |
+| `GET` · `PUT /talks/:id/settings` `{settings}` | `{settings, saved}`: the talk's own, else the saved default, else the defaults; always normalized |
+| `GET` · `PUT /settings/default` `{settings}` | `{settings, saved}` |
+
 **The prep link** (`src/prep.ts`) relays to Adhvik's prep endpoint, `NOTES_PREP_URL`. It defaults to the
 speech service's `ws://localhost:8787/prep` (`npm start` in `speech-service/`); the simulated stand-in is
 `ws://localhost:8786/prep` (`npm run gateway` in `glasses-app/`), and `off` disables it.

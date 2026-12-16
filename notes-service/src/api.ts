@@ -10,6 +10,7 @@ import type { Api } from 'grammy'
 import QRCode from 'qrcode'
 import { createInvite, inviteLink, INVITE_TTL_MS, removeTeammate } from './pairing.ts'
 import { prepView, type PrepLink } from './prep.ts'
+import { GlassesFail, type GlassesRelay } from './glasses.ts'
 import { createPage, debriefBlocks, factsBlocks, NotionError, type NotionConfig } from './notion.ts'
 import { createSpeakerInvite, type SpeakerBot } from './speaker-bot.ts'
 import { SOURCE_FORMATS, UNIT_KINDS, type Resolution, type SourceFormat, type SourceUnit, type Store, type UnitKind } from './store.ts'
@@ -44,12 +45,16 @@ export interface ApiOptions {
   speechToken?: string
   /** P12: Save to Notion, when configured. */
   notion?: NotionConfig | null
+  /** Phone app plan §6: Start, End and the lens mirror for the Rokid glasses, and per-pitch settings. */
+  glasses: GlassesRelay
 }
 
 class HttpFail extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** For the phone to branch on (e.g. 'offline', 'no_glasses', 'busy'); the message is for people. */
+    readonly code?: string,
   ) {
     super(message)
   }
@@ -58,7 +63,8 @@ class HttpFail extends Error {
 /** Returns true if it handled the request. */
 export function phoneApi(opts: ApiOptions) {
   const { store, log } = opts
-  const routes: Array<[string, RegExp, (m: RegExpMatchArray, body: Record<string, unknown>) => Promise<[number, unknown]> | [number, unknown]]> = [
+  const { glasses } = opts
+  const routes: Array<[string, RegExp, (m: RegExpMatchArray, body: Record<string, unknown>, query: URLSearchParams) => Promise<[number, unknown]> | [number, unknown]]> = [
     // Section 3 creates talks; until then the demo talk is seeded at boot.
     [
       'PUT',
@@ -113,6 +119,7 @@ export function phoneApi(opts: ApiOptions) {
         for (const s of store.listSources(m[1])) if (store.removeSource(s.source_id)) opts.prep.sourceChanged(s.source_id)
         const r = store.deleteTalk(m[1])
         if (r === 'live') throw new HttpFail(409, 'this talk is running: end it first')
+        glasses.forgetSettings(m[1])
         log(`[api] talk ${m[1]} deleted`)
         return [204, null]
       },
@@ -289,6 +296,33 @@ export function phoneApi(opts: ApiOptions) {
         return [204, null]
       },
     ],
+    // ── phone app plan §6: run the Rokid glasses from the phone ──
+    ['GET', /^\/glasses$/, () => [200, glasses.view()]],
+    [
+      'GET',
+      /^\/talks\/([\w.:-]{1,64})\/glasses$/,
+      (m, _b, q) => {
+        talkOr404(m[1])
+        const since = Number(q.get('since') ?? 0)
+        return [200, glasses.talkView(m[1], Number.isInteger(since) && since > 0 ? since : 0)]
+      },
+    ],
+    ['POST', /^\/talks\/([\w.:-]{1,64})\/glasses\/start$/, m => (talkOr404(m[1]), [200, viaGlasses(() => glasses.start(m[1]))])],
+    ['POST', /^\/talks\/([\w.:-]{1,64})\/glasses\/end$/, m => (talkOr404(m[1]), [200, viaGlasses(() => glasses.end(m[1]))])],
+    [
+      'POST',
+      /^\/talks\/([\w.:-]{1,64})\/glasses\/lens$/,
+      (m, b) => {
+        talkOr404(m[1])
+        if (b.action !== 'hide' && b.action !== 'show') bad('action must be hide or show')
+        viaGlasses(() => glasses.lens(m[1], b.action as 'hide' | 'show'))
+        return [204, null]
+      },
+    ],
+    ['GET', /^\/talks\/([\w.:-]{1,64})\/settings$/, m => (talkOr404(m[1]), [200, glasses.settingsFor(m[1])])],
+    ['PUT', /^\/talks\/([\w.:-]{1,64})\/settings$/, (m, b) => (talkOr404(m[1]), [200, glasses.saveSettings(m[1], settingsBody(b))])],
+    ['GET', /^\/settings\/default$/, () => [200, glasses.defaultSettings()]],
+    ['PUT', /^\/settings\/default$/, (_m, b) => [200, glasses.saveDefaultSettings(settingsBody(b))]],
     // P0: what the phone's WebView can do, so it can be read from the laptop.
     ['POST', /^\/probe$/, (_m, b) => (store.setKv('probe_report', JSON.stringify({ ...b, received_at: new Date().toISOString() })), [204, null])],
     ['GET', /^\/probe$/, () => [200, JSON.parse(store.getKv('probe_report') ?? 'null')]],
@@ -512,9 +546,20 @@ export function phoneApi(opts: ApiOptions) {
   function bad(message: string): never {
     throw new HttpFail(400, message)
   }
+  function viaGlasses<T>(fn: () => T): T {
+    try {
+      return fn()
+    } catch (err) {
+      throw err instanceof GlassesFail ? new HttpFail(err.status, err.message, err.code) : err
+    }
+  }
+  function settingsBody(b: Record<string, unknown>) {
+    if (!b.settings || typeof b.settings !== 'object' || Array.isArray(b.settings)) bad('settings must be an object')
+    return b.settings
+  }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-    const path = (req.url ?? '').split('?')[0]
+    const [path, search = ''] = (req.url ?? '').split('?')
     const matching = routes.filter(([, re]) => re.test(path))
     if (!matching.length) return false
     const origin = req.headers.origin
@@ -537,12 +582,12 @@ export function phoneApi(opts: ApiOptions) {
       const big = /\/sources$|\/review$|^\/probe$|\/voice$|\/pages\/\d+$/.test(path)
       const limit = /\/sources\/[^/]+\/file$/.test(path) ? MAX_FILE_BODY : big ? MAX_BIG_BODY : MAX_BODY
       const body = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' ? await readBody(req, limit) : {}
-      const [status, out] = await route[2](path.match(route[1])!, body)
+      const [status, out] = await route[2](path.match(route[1])!, body, new URLSearchParams(search))
       send(status, out)
     } catch (err) {
       const status = err instanceof HttpFail ? err.status : 500
       if (status === 500) log(`[api] ${req.method} ${path} failed: ${err instanceof Error ? err.message : String(err)}`)
-      send(status, { error: err instanceof HttpFail ? err.message : 'internal error' })
+      send(status, err instanceof HttpFail ? { error: err.message, ...(err.code ? { code: err.code } : {}) } : { error: 'internal error' })
     }
     return true
   }

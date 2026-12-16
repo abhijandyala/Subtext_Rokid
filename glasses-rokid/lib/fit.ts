@@ -30,8 +30,11 @@ export interface LensFont {
   weight: 400 | 600 | 700
 }
 
-/** The fonts the cue page uses (docs/rokid/aiui-notes.md, Q3 Fonts and sizes). */
-export const FONTS: Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold', LensFont> = {
+export type FontSet = Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold', LensFont>
+
+/** The fonts the cue page uses at the normal text size (docs/rokid/aiui-notes.md, Q3 Fonts and
+ *  sizes). lib/lens-settings.ts has the larger sizes. */
+export const FONTS: FontSet = {
   cue: { family: 'monospace', px: 24, weight: 700 },
   label: { family: 'sans-serif', px: 13, weight: 600 },
   mate: { family: 'sans-serif', px: 15, weight: 400 },

@@ -3,3 +3,4 @@
 export * from '../../glasses-app/src/contract/events'
 export * from '../../glasses-app/src/contract/audio-frame'
 export { validateMessage, validateInbound } from '../../glasses-app/src/contract/validate'
+export * from '../../glasses-app/src/contract/settings'

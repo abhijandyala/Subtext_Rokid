@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DOUBLE_AFTER_TAP_MS, DUPLICATE_MS, initialTaps, onKey } from './taps.ts'
+import { DOUBLE_AFTER_TAP_MS, DUPLICATE_MS, hideFocus, initialTaps, onKey, showHidden } from './taps.ts'
 import type { TapContext, TapState } from './taps.ts'
 import { EMPTY_VIEW, STATUS } from './view.ts'
 import type { LensView } from './view.ts'
@@ -105,4 +105,24 @@ test('swipes and other keys are not taps', () => {
     const r = onKey(initialTaps(), code, 0, live(prd))
     assert.deepEqual([r.action, r.consumed], ['none', false], code)
   }
+})
+
+test("the phone's Hide hides what a tap would; Show brings the cue back first", () => {
+  const view: LensView = { ...EMPTY_VIEW, label: 'NEXT · SLIDE 4', cue: 'The ask', mate: { sender: 'Adhvik', text: 'Pilot' }, status: 'Listening', focus: 'cue' }
+  let s = initialTaps()
+  let r = hideFocus(s, view)
+  assert.equal(r.action, 'hide-cue')
+  s = r.state
+  r = hideFocus(s, view)
+  assert.equal(r.action, 'hide-mate')
+  s = r.state
+  assert.deepEqual(s.hidden, { cue: true, mate: true })
+  r = showHidden(s)
+  assert.equal(r.action, 'recall-cue') // the cue, though the note was hidden last
+  s = r.state
+  r = showHidden(s)
+  assert.equal(r.action, 'recall-mate')
+  assert.deepEqual(r.state.hidden, { cue: false, mate: false })
+  assert.equal(showHidden(r.state).action, 'nothing-to-recall')
+  assert.equal(hideFocus(initialTaps(), EMPTY_VIEW).action, 'none')
 })

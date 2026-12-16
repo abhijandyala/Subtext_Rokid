@@ -8,6 +8,7 @@ import type {
   AbhiToAdhvik,
   AdhvikToAbhi,
   CueKind,
+  CueType,
   DecodedAudioFrame,
   SessionReview,
   SessionStart,
@@ -31,10 +32,12 @@ import {
   overlap,
   quantitiesContradict,
   quantitiesEquivalent,
+  stripFillers,
   titleCase,
   type Quantity,
 } from '../text/normalize'
 import { DEFAULT_PAUSE, EnergyVad, PauseDetector, type PauseEvent, type PauseOptions, type VadOptions } from './pause'
+import type { CueOptions } from './settings'
 import type { ServiceState, Transcriber, TranscriptEvent } from './transcriber'
 
 // ---------------------------------------------------------------------------
@@ -102,6 +105,8 @@ export interface CueRecord {
   shown_pause?: string
   shown_ms?: number
   dismissed_pause?: string
+  /** When the wearer hid it (audio ms); hidden counts toward the minimum gap. */
+  dismissed_ms?: number
   cleared?: { reason: 'spoken' | 'stale' | 'superseded' | 'expired'; at_ms: number; utterance_id?: string }
 }
 
@@ -147,12 +152,16 @@ export interface SessionDeps {
   semantic?: SemanticMatcher | null
   pause?: PauseOptions
   vad?: VadOptions
+  /** Per-pitch cue switches (live/settings.ts). Absent: every rule as before settings existed. */
+  cues?: CueOptions
   /** After End, once the review has gone out (the server forgets the session a little later). */
   onEnded?: () => void
 }
 
 const COOLDOWN_MS = 30_000
 const CONTEXT_MS = 8_000
+/** A fixed time warning stays on the status line this long after it shows. */
+const WARNING_SHOW_MS = 10_000
 
 // ---------------------------------------------------------------------------
 
@@ -377,9 +386,11 @@ export class LiveSession {
     if (!cue) return
     if (action === 'dismiss') {
       cue.dismissed_pause = this.currentPause ?? 'none'
+      cue.dismissed_ms = this.audioMs
       this.cooldown.set(cue.key, this.audioMs + COOLDOWN_MS)
     } else {
       cue.dismissed_pause = undefined
+      cue.dismissed_ms = undefined
       this.cooldown.delete(cue.key)
     }
   }
@@ -455,7 +466,7 @@ export class LiveSession {
 
   /** Turns change when a question starts and again when someone answers or resumes. */
   private assignTurn(u: Utt) {
-    u.question = isQuestion(u.text)
+    u.question = isQuestion(spoken(u))
     if (u.question) {
       if (this.turnKind !== 'question') {
         this.turn += 1
@@ -485,12 +496,13 @@ export class LiveSession {
       return
     }
     const ctx = this.context(u)
-    const kw = keywords(u.text)
-    const kwCtx = [...new Set([...kw, ...ctx.flatMap(c => keywords(c.text))])]
-    const quantities = extractQuantities(u.text)
+    const text = spoken(u)
+    const kw = keywords(text)
+    const kwCtx = [...new Set([...kw, ...ctx.flatMap(c => keywords(spoken(c)))])]
+    const quantities = extractQuantities(text)
     const said = quantities.filter(q => !q.negated)
 
-    if (isDeferral(u.text)) {
+    if (isDeferral(text)) {
       for (const q of this.questions) {
         if (q.answered || q.deferred || q.turn_id < this.turn - 1) continue
         q.deferred = { utterance_id: u.id, at_ms: u.end_ms }
@@ -532,7 +544,7 @@ export class LiveSession {
     for (const q of this.questions) {
       if (q.answered || (q.deferred && q.deferred.utterance_id === u.id)) continue
       const coversAsked = q.point_ids.some(id => this.pointHits.get(id)?.utterance_id === u.id || [...this.detailHits.entries()].some(([did, h]) => h.utterance_id === u.id && this.detailById.get(did)?.point.point_id === id))
-      const directReply = u.turn_id === q.turn_id + 1 && overlap(q.kw, kw) >= 1 && !isDeferral(u.text)
+      const directReply = u.turn_id === q.turn_id + 1 && overlap(q.kw, kw) >= 1 && !isDeferral(text)
       const contradicted = this.contradictions.some(c => c.utterance_id === u.id && q.point_ids.includes(c.point_id))
       if (coversAsked || directReply || contradicted) {
         q.answered = { utterance_id: u.id, at_ms: u.end_ms }
@@ -591,7 +603,8 @@ export class LiveSession {
 
   private openQuestion(u: Utt) {
     if (this.questions.some(q => q.utterance_id === u.id)) return
-    const kw = keywords(u.text)
+    const text = spoken(u)
+    const kw = keywords(text)
     const scored = this.points
       .map(p => ({ p, score: overlap(p.keywords, kw) + (usableDetails(p).length ? 0.1 : 0) }))
       .filter(x => x.score >= 1)
@@ -600,7 +613,7 @@ export class LiveSession {
     const q: Question = {
       id: `q-${this.questions.length + 1}`,
       utterance_id: u.id,
-      text: u.text,
+      text,
       kw,
       turn_id: u.turn_id,
       asked_ms: u.end_ms,
@@ -722,18 +735,48 @@ export class LiveSession {
     return until !== undefined && until > this.audioMs
   }
 
+  /** Settings can switch a cue type off; without settings every type is on. */
+  private allowed(type: CueType): boolean {
+    return !this.deps.cues || this.deps.cues.types[type]
+  }
+
   private desiredMain(): Desired | null {
     const lastUtt = this.order.length ? this.utts.get(this.order[this.order.length - 1])! : null
-    const candidates: Array<Desired | null> = [
-      this.contradictionCue(),
-      this.answerCue(),
-      this.finishCue(lastUtt),
-      this.resumeCue(),
-      this.precisionCue(),
-      this.skippedCue(),
-      this.nextCue(lastUtt),
+    const next = this.nextCue(lastUtt)
+    // Each rule with the cue type the phone's switches name. A switched-off rule is skipped here,
+    // not on the lens, so the next allowed rule still gets the pause.
+    const candidates: Array<[CueType, Desired | null]> = [
+      ['check', this.contradictionCue()],
+      ['answer', this.answerCue()],
+      ['finish', this.finishCue(lastUtt)],
+      ['back_to', this.resumeCue()],
+      ['finish', this.precisionCue()],
+      ['skipped', this.skippedCue()],
+      [next?.key.startsWith('deferred:') ? 'your_answer' : 'next', next],
     ]
-    return candidates.find(c => c && !this.cool(c.key)) ?? null
+    return candidates.find(([type, c]) => c && this.allowed(type) && !this.cool(c.key))?.[1] ?? null
+  }
+
+  /** The newest main cue that reached the lens. */
+  private lastShownMain(): CueRecord | undefined {
+    for (let i = this.cues.length - 1; i >= 0; i--) if (this.cues[i].slot === 'main' && this.cues[i].shown_pause) return this.cues[i]
+    return undefined
+  }
+
+  /**
+   * Minimum gap: no new main cue until min_gap after the last one was hidden (cleared here, hidden
+   * by the wearer, or auto-hidden on the lens). A cue still on the lens may be replaced as before:
+   * the gap is blank time between cues, so it only starts once the lens is blank.
+   */
+  private inGap(): boolean {
+    const cfg = this.deps.cues
+    if (!cfg || cfg.minGapMs <= 0) return false
+    const last = this.lastShownMain()
+    if (!last) return false
+    let hidden = last.cleared?.at_ms ?? Infinity
+    if (last.dismissed_ms !== undefined) hidden = Math.min(hidden, last.dismissed_ms)
+    if (cfg.autoHideMs > 0 && last.shown_ms !== undefined) hidden = Math.min(hidden, last.shown_ms + cfg.autoHideMs)
+    return hidden <= this.audioMs && this.audioMs < hidden + cfg.minGapMs
   }
 
   private contradictionCue(): Desired | null {
@@ -780,10 +823,11 @@ export class LiveSession {
   }
 
   private finishCue(last: Utt | null): Desired | null {
-    if (!last || last.question || last.speaker === 'other' || !isUnfinished(last.text)) return null
+    const text = last ? spoken(last).trim() : ''
+    if (!last || last.question || last.speaker === 'other' || !isUnfinished(text)) return null
     if (this.audioMs - last.end_ms > 4000) return null
-    const kw = [...new Set([...keywords(last.text), ...this.context(last).flatMap(c => keywords(c.text))])]
-    const hint = /\b(in|within|after|took|takes)\s*\.?$/i.test(last.text.trim()) ? 'duration' : /\b(at|for|charge[sd]?|pay|pays|price|costs?)\s*\.?$/i.test(last.text.trim()) ? 'money' : null
+    const kw = [...new Set([...keywords(text), ...this.context(last).flatMap(c => keywords(spoken(c)))])]
+    const hint = /\b(in|within|after|took|takes)\s*\.?$/i.test(text) ? 'duration' : /\b(at|for|charge[sd]?|pay|pays|price|costs?)\s*\.?$/i.test(text) ? 'money' : null
     const scored = this.points
       .filter(p => this.isWearerSection(this.sectionById.get(p.section_id)))
       .map(p => ({ p, open: usableDetails(p).filter(d => d.quantity && !this.detailHits.has(d.detail_id)), score: overlap(p.keywords, kw) }))
@@ -840,14 +884,14 @@ export class LiveSession {
   }
 
   private nextCue(last: Utt | null): Desired | null {
-    if (last && !last.final && isUnfinished(last.text)) return null
+    if (last && !last.final && isUnfinished(spoken(last))) return null
     if (this.turnKind === 'question') return null
     for (const s of this.prepared.sections.slice(this.currentSection)) {
       const p = this.firstOpen(s)
       if (!p) continue
       if (!this.isWearerSection(s)) return null // a teammate's section is next: keep the main line clear
       const deferred = this.questions.find(q => q.deferred && !q.answered && q.point_ids.includes(p.point_id))
-      if (deferred) {
+      if (deferred && this.allowed('your_answer')) {
         return { key: `deferred:${deferred.id}`, kind: 'answer', label: this.label('YOUR ANSWER', p.sources[0]), text: this.answerText(p, deferred.kw), sources: p.sources.slice(0, 1), priority: 6, target: { point_id: p.point_id, question_id: deferred.id } }
       }
       const kind: CueKind = 'next'
@@ -857,17 +901,41 @@ export class LiveSession {
   }
 
   private desiredStatus(): Desired | null {
+    return this.fixedWarning() ?? this.timingCue() ?? this.handoffCue()
+  }
+
+  /** Settings' fixed warnings (1:00, 0:30, 0:00 left): each at most once, in the last section too. */
+  private fixedWarning(): Desired | null {
+    const cfg = this.deps.cues
+    const limit = this.prepared.time_limit_s
+    if (!cfg || !limit) return null
+    const remaining = limit - this.audioMs / 1000
+    let at: number | null = null
+    // The latest switched-on mark crossed. A mark the limit never reaches (1:00 in a 45 s pitch) never fires.
+    for (const [mark, on] of [[60, cfg.warn60], [30, cfg.warn30], [0, cfg.warn0]] as const) if (on && limit > mark && remaining <= mark) at = mark
+    if (at === null) return null
+    const key = `warn:${at}`
+    const done = this.cues.find(c => c.key === key)
+    // Shown at a pause and given its time, or already taken off: never again.
+    if (done && (done.cleared || (done.shown_ms !== undefined && this.audioMs - done.shown_ms >= WARNING_SHOW_MS))) return null
+    const text = at === 60 ? '1:00 left' : at === 30 ? '30 s left' : 'Time up'
+    return { key, kind: 'timing', label: 'TIME', text, sources: [], priority: 3, target: {} }
+  }
+
+  private timingCue(): Desired | null {
     const sections = this.prepared.sections
     const cur = sections[this.currentSection]
     const limit = this.prepared.time_limit_s
-    if (limit && cur) {
+    const mode = this.deps.cues?.timeCues ?? 'behind_or_end'
+    if (limit && cur && mode !== 'off' && this.allowed('time')) {
       const elapsed = this.audioMs / 1000
       const remaining = limit - elapsed
       const plannedEnd = sections.slice(0, this.currentSection + 1).reduce((n, s) => n + s.est_duration_s, 0)
       const close = sections.length > 1 ? sections[sections.length - 1] : undefined
       const closeOpen = close && close.order > this.currentSection && close.points.some(p => !this.pointHits.has(p.point_id))
       const closeReserve = close?.est_duration_s ?? 0
-      const late = elapsed > plannedEnd + 5
+      // "end" keeps only the closing-section half of the rule.
+      const late = mode === 'behind_or_end' && elapsed > plannedEnd + 5
       const tight = closeOpen && remaining <= closeReserve + 10
       if ((late || tight) && sections.some(s => s.order > this.currentSection)) {
         const target = tight || !closeOpen ? (closeOpen ? close! : sections[this.currentSection + 1]) : sections.slice(this.currentSection + 1).find(s => s.points.some(p => !this.pointHits.has(p.point_id)) && s.points.some(p => p.priority >= 3)) ?? close!
@@ -877,6 +945,13 @@ export class LiveSession {
         return { key: `timing:${target.section_id}`, kind: 'timing', label: 'TIME', text, sources: [], priority: 3, target: { section_id: target.section_id } }
       }
     }
+    return null
+  }
+
+  private handoffCue(): Desired | null {
+    if (!this.allowed('handoff')) return null
+    const sections = this.prepared.sections
+    const cur = sections[this.currentSection]
     const next = sections[this.currentSection + 1]
     if (cur && next && !this.isWearerSection(cur) && this.isWearerSection(next) && this.prepared.wearer_presenter_id) {
       const done = cur.points.filter(p => this.pointHits.has(p.point_id)).length
@@ -898,6 +973,7 @@ export class LiveSession {
   private applyMain(want: Desired | null, atPause?: string) {
     const cur = this.main
     if (cur && cur.dismissed_pause && cur.dismissed_pause === this.currentPause && !atPause) return // wearer hid it this pause
+    if (want && cur?.key !== want.key && this.inGap()) want = null // a new cue waits out the minimum gap
     if (!want) {
       if (cur && !cur.shown_pause) this.clear(cur, 'superseded')
       return
@@ -1098,6 +1174,11 @@ export class LiveSession {
     if (this.currentSection >= p.sections.length) this.currentSection = Math.max(0, p.sections.length - 1)
   }
 
+  /** The review, once the session has ended (null before). */
+  get finalReview(): SessionReview | null {
+    return this.review
+  }
+
   /** Idempotent: a second End returns the same review (same msg_id, so the app dedupes it). */
   end(): Promise<SessionReview> {
     if (this.ending) {
@@ -1127,6 +1208,8 @@ export class LiveSession {
   }
 }
 
+/** What was said, without "um" and "uh": all matching reads this; the transcript keeps the fillers. */
+const spoken = (u: Utt) => stripFillers(u.text)
 const usable = (d: Detail) => d.status === 'approved' || d.status === 'corrected'
 const joinTitle = (title: string, label: string) => {
   if (title.toLowerCase() === label.toLowerCase()) return title

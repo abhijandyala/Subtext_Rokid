@@ -7,7 +7,7 @@
 // docs/rokid/step2-lens-spec.md, Part 2 Look). Every line is fitted to the
 // 456 px lens line by lib/fit.ts, which keeps numbers, negations and qualifiers.
 import { FONTS, LINE_WIDTH, fitLine, measure } from './fit.ts'
-import type { FitKind, LensFont } from './fit.ts'
+import type { FitKind, FontSet, LensFont } from './fit.ts'
 import type { LensView } from './view.ts'
 
 export type LineRole = 'label' | 'cue' | 'mate' | 'status'
@@ -75,6 +75,15 @@ export interface LineOptions {
   /** Draw the status line at full brightness for a moment: a double tap with
    *  nothing to bring back still shows it was felt (review decision 3). */
   flash?: boolean
+  /** The fonts for the wearer's text size (lib/lens-settings.ts); lines are fitted to them. */
+  fonts?: FontSet
+  /** Brighter for bright rooms: the faint steps go up one, 40 → 60 and 60 → 100. */
+  bright?: boolean
+}
+
+/** One opacity step up, for the "bright" setting. */
+export function brighter(o: Opacity): Opacity {
+  return o === 40 ? 60 : 100
 }
 
 /** The line a single tap would hide next: the view's focus if it is showing,
@@ -97,6 +106,8 @@ export function statusText(view: LensView): string | null {
 }
 
 export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts: LineOptions = {}): LensLine[] {
+  const fonts = opts.fonts ?? FONTS
+  const op = (o: Opacity): Opacity => (opts.bright ? brighter(o) : o)
   const lines: LensLine[] = []
   const hasCue = present(view.cue)
   const hasMate = view.mate !== null && (present(view.mate.sender) || present(view.mate.text))
@@ -108,17 +119,17 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
 
   if (present(view.label)) {
     // The label belongs to the cue: it hides with it. A label with no cue stays.
-    lines.push(line('label', compactLabel(view.label), 'label', FONTS.label, 60, { hidden: hasCue && hidden.cue }))
+    lines.push(line('label', compactLabel(view.label), 'label', fonts.label, op(60), { hidden: hasCue && hidden.cue }))
   }
   if (hasCue) {
     const check = present(view.label) && /^CHECK\b/.test(view.label)
     // An honest "no figure" answer must not read as a number (spec, Part 2).
     const dim = mateFocused || NO_FIGURE.test(view.cue!)
-    lines.push(line('cue', view.cue!, 'cue', FONTS.cue, dim ? 60 : 100, { check, hidden: hidden.cue, width: check ? LINE_WIDTH - CHECK_INSET : undefined }))
+    lines.push(line('cue', view.cue!, 'cue', fonts.cue, dim ? op(60) : 100, { check, hidden: hidden.cue, width: check ? LINE_WIDTH - CHECK_INSET : undefined }))
   }
   if (hasMate) {
     const { sender, text } = view.mate!
-    const mate = line('mate', `${sender}${SEP}${text}`, 'note', FONTS.mate, mateFocused ? 100 : 60, { hidden: hidden.mate, keepPrefix: `${sender}${SEP}` })
+    const mate = line('mate', `${sender}${SEP}${text}`, 'note', fonts.mate, mateFocused ? 100 : op(60), { hidden: hidden.mate, keepPrefix: `${sender}${SEP}` })
     // The sender may have been shortened ("Alexandria-Cath. · …"): split the fitted text.
     const at = mate.text.indexOf(SEP)
     lines.push({ ...mate, sender: at < 0 ? sender : mate.text.slice(0, at), body: at < 0 ? mate.text : mate.text.slice(at + SEP.length) })
@@ -128,10 +139,10 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
   const marker = hiddenCount > 0 ? `${hiddenCount} hidden` : ''
   if (status !== null || marker) {
     const bold = ATTENTION.test(view.status ?? '')
-    const font = bold ? FONTS.statusBold : FONTS.status
+    const font = bold ? fonts.statusBold : fonts.status
     // The marker sits after the status and is never cut: the status gets the rest of the line.
-    const width = marker ? LINE_WIDTH - measure(`${SEP}${marker}`, FONTS.status) : undefined
-    const base = status !== null ? line('status', status, 'status', font, bold ? 60 : 40, { bold, width, keepPrefix: view.sim && status !== 'SIM' ? `SIM${SEP}` : undefined }) : line('status', '', 'status', font, 40)
+    const width = marker ? LINE_WIDTH - measure(`${SEP}${marker}`, fonts.status) : undefined
+    const base = status !== null ? line('status', status, 'status', font, op(bold ? 60 : 40), { bold, width, keepPrefix: view.sim && status !== 'SIM' ? `SIM${SEP}` : undefined }) : line('status', '', 'status', font, op(40))
     const withMarker = marker ? { marker: status !== null ? `${SEP}${marker}` : marker } : {}
     lines.push({ ...base, opacity: opts.flash ? 100 : base.opacity, ...withMarker })
   }
@@ -163,10 +174,18 @@ export interface PageRow {
   marker: string
   sender: string
   body: string
+  /** Font-size class for every text in the row, e.g. "px24" (the page declares one per size). */
+  size: string
+  /** Opacity classes of the parts with a fixed step: the sender (60 %) and the marker (40 %). */
+  whoCls: string
+  markerCls: string
 }
 
-/** The rows the page draws: hidden lines are left out, the order is kept. */
-export function pageRows(lines: LensLine[]): PageRow[] {
+const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', mate: 'mate', status: 'status' }
+
+/** The rows the page draws: hidden lines are left out, the order is kept. Pass the same
+ *  fonts and brightness as to lensLines(). */
+export function pageRows(lines: LensLine[], fonts: FontSet = FONTS, bright = false): PageRow[] {
   return lines
     .filter(l => !l.hidden)
     .map(l => ({
@@ -177,5 +196,8 @@ export function pageRows(lines: LensLine[]): PageRow[] {
       marker: l.marker ?? '',
       sender: l.sender ?? '',
       body: l.body ?? '',
+      size: `px${fonts[SIZE_FONT[l.role]].px}`,
+      whoCls: `op-${bright ? brighter(60) : 60}`,
+      markerCls: `op-${bright ? brighter(40) : 40}`,
     }))
 }

@@ -147,7 +147,7 @@ for (const [p, v] of steps) {
 const space = mode(Object.values(spaceTo))
 const spaceBefore: Record<string, number> = Object.fromEntries(Object.entries(spaceTo).filter(([, v]) => v !== space))
 const beforeSpace: Record<string, number> = Object.fromEntries(Object.entries(toSpace).filter(([c, v]) => v !== step[c]))
-const spaceOff = Object.keys(beforeSpace).length + Object.keys(spaceBefore).length
+void (Object.keys(beforeSpace).length + Object.keys(spaceBefore).length)
 // Check: every "a␠b" seen in the pair lines must be predicted by these tables.
 const gapMiss = gaps.filter(g => (beforeSpace[g.a] ?? step[g.a]) + (spaceBefore[g.b] ?? space) !== g.d).length
 console.log(`\n[pairs] check: ${gaps.length - gapMiss} of ${gaps.length} "a b" gaps predicted exactly`)

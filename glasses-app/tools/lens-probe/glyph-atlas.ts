@@ -29,7 +29,7 @@ for (let i = 0; i < chars.length; i += 4) {
   const group = chars.slice(i, i + 4)
   await probe.set(Object.fromEntries(BANDS.map((_, b) => [`b${b}`, group[b] ?? ' '])))
   const img = await probe.screenshot(160)
-  group.forEach((c, b) => {
+  group.forEach((_c, b) => {
     const n = i + b
     const cx = (n % COLS) * CELL_W
     const cy = Math.floor(n / COLS) * CELL_H

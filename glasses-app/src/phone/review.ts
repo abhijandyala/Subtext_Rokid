@@ -6,10 +6,14 @@ import { ApiError, type PhoneApi, type ReviewItem, type SessionNotes, type Sessi
 import { h, render } from './dom'
 import { doneBar } from './done'
 import { clock } from './live'
+import { reviewMetrics, type Fillers, type Metrics } from './metrics'
+import { normalizeSettings } from '../contract/settings'
 
 export interface ReviewContext {
   api: PhoneApi
   go(hash: string): void
+  /** Pace and fillers (Rokid plan 5 #6): the plain-browser phone only; the G2 app's review stays as it was. */
+  metrics?: boolean
 }
 
 const SPEAKER: Record<string, string> = { wearer: 'You', other: 'Someone else', uncertain: 'Not sure who' }
@@ -64,6 +68,8 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
     return
   }
   const rv = r.review
+  const settings = c.metrics && talkId ? normalizeSettings((await c.api.talkSettings(talkId).catch(() => null))?.settings) : null
+  const metrics = settings ? reviewMetrics(rv, settings) : null
   const momentLink = (ms?: number) => (ms === undefined ? null : h('a', { class: 'ph-time', href: `#/review/${encodeURIComponent(sessionId)}?at=${ms}` }, clock(ms)))
   const sourceLink = (s: SourceRefView) => (talkId ? h('a', { class: 'ph-source', href: `#/talk/${encodeURIComponent(talkId)}/source/${encodeURIComponent(s.source_id)}?at=${encodeURIComponent(s.ref)}` }, s.ref) : h('span', { class: 'ph-muted' }, s.ref))
   const items = (title: string, list: ReviewItem[], empty: string) =>
@@ -90,6 +96,7 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
         ? h('table', { class: 'ph-table' }, h('tbody', null, rv.review.pacing.map(p => h('tr', null, h('td', null, p.title), h('td', null, p.planned_s ? `${clock(p.actual_s * 1000)} of ${clock(p.planned_s * 1000)}` : clock(p.actual_s * 1000)), h('td', { class: p.planned_s && Math.round(p.actual_s) > p.planned_s ? 'ph-res no' : 'ph-muted' }, p.actual_s === 0 ? 'not reached' : p.planned_s ? (Math.round(p.actual_s) > p.planned_s ? 'over' : 'in time') : 'no plan')))))
         : h('p', { class: 'ph-muted' }, 'No sections timed.'),
     ),
+    metrics && metricsCard(metrics),
     items('Questions you answered', rv.review.answered_questions, 'No questions were asked.'),
     items('Questions left open', rv.review.open_questions, 'None.'),
     items('Numbers you got wrong', wrongNumbers, 'None: every number you said matched your deck.'),
@@ -106,6 +113,36 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
     target?.classList.add('ph-here')
     target?.scrollIntoView({ block: 'center' })
   }
+}
+
+const VERDICT = { slow: 'slow', ok: 'in range', fast: 'fast' } as const
+
+/** Pace per section and fillers a minute, against the talk's pace target. Only with a transcript. */
+function metricsCard(m: Metrics) {
+  const fillers = (title: string, f: Fillers) =>
+    h('tr', null, h('td', null, title), h('td', null, `${f.perMin} / min`), h('td', { class: 'ph-muted' }, f.counts.length ? f.counts.map(x => `${x.word} ${x.n}`).join(' · ') : 'none heard'))
+  return h(
+    'section',
+    { class: 'ph-card' },
+    h('h2', null, 'Pace and fillers'),
+    h(
+      'p',
+      { class: 'ph-flat' },
+      m.wpm === null ? 'Too short to time.' : h('span', null, h('strong', { class: m.verdict === 'ok' ? 'ph-ok-text' : 'ph-warn-strong' }, `${m.wpm} words a minute`), ` · ${VERDICT[m.verdict!]} (target ${m.target.min}–${m.target.max})`),
+    ),
+    m.sections.length > 0 &&
+      h(
+        'table',
+        { class: 'ph-table' },
+        h(
+          'tbody',
+          null,
+          m.sections.map(sec => h('tr', null, h('td', null, sec.title), h('td', null, sec.wpm === null ? '–' : `${sec.wpm} wpm`), h('td', { class: sec.verdict && sec.verdict !== 'ok' ? 'ph-res no' : 'ph-muted' }, sec.verdict ? VERDICT[sec.verdict] : 'too short'))),
+        ),
+      ),
+    h('table', { class: 'ph-table' }, h('tbody', null, fillers('Sounds (um, uh)', m.sounds), fillers('Filler words', m.fillerWords))),
+    h('p', { class: 'ph-muted' }, 'About 12 fillers a minute lowered ratings in a study; 5 a minute didn’t. Sections are timed end to end from your first word.'),
+  )
 }
 
 function notesSection(notes: SessionNotes | null) {

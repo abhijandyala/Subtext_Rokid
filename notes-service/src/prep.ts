@@ -10,7 +10,7 @@
 // or conflict list whose `basis` names an old revision, or a removed source,
 // is never shown (PRD p.6: replacing or removing a source retires what was
 // built from it).
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import WebSocket from 'ws'
 import type { Correction, Store } from './store.ts'
 
@@ -193,6 +193,19 @@ export class PrepLink {
   /** Whether the connected assistant is the simulated stand-in (null until it has sent a result). */
   simulated: boolean | null = null
 
+  /** Phone app plan §6: speech-service's device_status, as it arrives (the glasses relay keeps it). */
+  onDeviceStatus?: (m: Record<string, unknown>) => void
+  /** Phone app plan §6: anything speech-service mirrors to controllers about a session (cues, pauses,
+   *  status, the review). Called after a review is stored. */
+  onSessionMessage?: (m: Record<string, unknown> & { session_id: string }) => void
+  /** The link dropped: whatever device_status said is no longer known. */
+  onDisconnect?: () => void
+
+  /** Phone app plan §6: device_start, device_end, lens_action. False when the link is down. */
+  sendDevice(m: Msg): boolean {
+    return this.send(m)
+  }
+
   private send(m: Msg): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false // sent on the next connect's replay
     this.ws.send(JSON.stringify(m))
@@ -208,6 +221,8 @@ export class PrepLink {
       this.state = 'connected'
       this.simulated = null // learned from the first result on this connection
       this.log(`[prep] connected to the assistant`)
+      // Phone app plan §6: this socket also controls the glasses (device_status and the mirror come back on it).
+      ws.send(JSON.stringify({ v: 0, type: 'controller_hello', msg_id: `ch-${randomBytes(6).toString('base64url')}`, name: 'notes-service' }))
       for (const t of this.store.listTalks()) {
         for (const m of talkState(this.store, t.talk_id)) {
           ws.send(JSON.stringify(m))
@@ -222,6 +237,7 @@ export class PrepLink {
       if (this.ws === ws) this.ws = null
       if (this.state === 'connected') this.log('[prep] assistant disconnected; retrying')
       this.state = this.url ? 'offline' : 'off'
+      this.onDisconnect?.()
       if (this.stopped) return
       this.timer = setTimeout(() => this.connect(), this.backoff)
       this.backoff = Math.min(this.backoff * 2, 5000)
@@ -250,6 +266,11 @@ export class PrepLink {
       this.store.putReview(sid, m, m.simulated === true)
       this.log(`[prep] review for ${sid} stored`)
       this.onReview?.(sid)
+      this.onSessionMessage?.({ ...m, session_id: sid })
+    } else if (m.type === 'device_status') {
+      this.onDeviceStatus?.(m)
+    } else if (typeof m.session_id === 'string' && m.session_id) {
+      this.onSessionMessage?.(m as Record<string, unknown> & { session_id: string })
     }
   }
 }

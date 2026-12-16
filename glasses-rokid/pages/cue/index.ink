@@ -6,38 +6,50 @@
 </script>
 
 <script setup lang="ts">
-// The lens during a pitch: label, cue, teammate and status lines anchored to
-// the bottom, the top kept clear so the room stays visible. What to draw comes
-// from lib/lines.ts (the G2 rules, fitted to the 456 px line by lib/fit.ts).
+// The lens during a pitch: label, cue, teammate and status lines, anchored to
+// the bottom by default, the rest kept clear so the room stays visible. What to
+// draw comes from lib/lines.ts (the G2 rules, fitted to the 456 px line by lib/fit.ts).
 //
-// Two modes:
+// Three modes:
 //   - Demo (lib/config.ts empty, as committed): the view is a demo frame from
 //     lib/demo.ts, and swipes step through the frames (lib/nav.ts).
-//   - Live (Step 4; lib/config.ts filled in by tools/make-live.mjs, outside the
-//     repo): opening the page starts a pitch. The glasses' mic streams to the
-//     deployed speech-service and the view is the server's cues, through the
-//     G2 cue rules (lib/live.ts, lib/g2/, lib/rokid-io.ts). Swipe forward twice to end
-//     (lib/end-swipe.ts); closing the page ends it too.
+//   - Standby (lib/config.ts with a server and token, no talkId: `npm run live`
+//     without --talk, outside the repo): the phone runs the glasses. Opening
+//     Subtext connects and shows "Ready · start on your phone"; the phone's Start
+//     (device_start) starts the pitch with the phone's settings, End
+//     (device_end) ends it, Hide/Show (lens_action) hide or bring back the cue.
+//     After the review, the page goes back to standby on a fresh socket, so the
+//     next Start works without reopening Subtext (lib/live.ts).
+//   - Live with a talkId (aix preview, simulator tests): opening the page starts
+//     that talk at once, as before standby.
+//   In both live modes the glasses' mic streams to the deployed speech-service
+//   and the view is the server's cues through the G2 cue rules (lib/live.ts,
+//   lib/g2/, lib/rokid-io.ts), shaped by the phone's lens settings
+//   (lib/lens-settings.ts, lib/auto-hide.ts). Swipe forward twice to end
+//   (lib/end-swipe.ts); closing the page ends a running pitch too.
 //
 // Input, as on G2 (lib/taps.ts): a temple tap (Enter) hides the line in focus,
 // the cue first, then the teammate note, and a dim "1 hidden" follows the status
-// while anything is hidden; a double tap (Rokid sends Backspace) brings back the
-// last hidden line, or flashes the status line when there is nothing to bring
-// back. It never closes Subtext mid-pitch; before Start and after End it is
-// Rokid's back, which closes it. A new cue on the lens shows every line again.
+// while anything is hidden (controls.tap 'nothing' turns this off). A double tap
+// is Rokid's back and closes Subtext (the runtime doesn't let the page stop it);
+// the phone's Show brings a hidden cue back. A new cue on the lens shows every line again.
 // AIUI's TypeScript can't mix type and value names in one import, so they're split.
-import { initialTaps, onKey } from '../../lib/taps.ts'
+import { hideFocus, initialTaps, onKey, showHidden } from '../../lib/taps.ts'
 import type { TapState } from '../../lib/taps.ts'
 import { lensLines, pageRows } from '../../lib/lines.ts'
 import { DEMO_FRAMES } from '../../lib/demo.ts'
 import type { DemoPhase } from '../../lib/demo.ts'
 import type { LensView } from '../../lib/view.ts'
 import { onNavKey } from '../../lib/nav.ts'
-import { LIVE } from '../../lib/config.ts'
+import { AGENT_VERSION, LIVE } from '../../lib/config.ts'
 import { LiveSession } from '../../lib/live.ts'
+import type { LensAction } from '../../lib/live.ts'
 import { onEndSwipe } from '../../lib/end-swipe.ts'
 import { Replayer } from '../../lib/replay.ts'
-import { startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
+import { readBatteryPct, startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
+import { lensClass, lensLook, shapeView } from '../../lib/lens-settings.ts'
+import type { LensLook } from '../../lib/lens-settings.ts'
+import { AutoHide } from '../../lib/auto-hide.ts'
 
 /** Height the cue block is anchored in. 'viewport' (100vh) follows whatever
  *  full-screen container the host gives: 480 × 352 in aix preview (the docs'
@@ -49,18 +61,26 @@ import { startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
 const LENS_HEIGHT: number | 'viewport' = 'viewport'
 /** Live mode when lib/config.ts has a server and a token; otherwise the demo. */
 const LIVE_MODE = LIVE.server !== '' && LIVE.token !== ''
+/** Live without a talk: wait for the phone's Start. */
+const STANDBY = LIVE_MODE && LIVE.talkId === ''
 /** Demo mode: swipes step through lib/demo.ts frames and a hint line shows. */
 const DEMO = !LIVE_MODE
-/** Debug line with the frame id (or link state) and the last key. Off for the demo video. */
-const DEBUG = true
-/** Keep "Hi Rokid" / "乐奇" and the touch wake from opening Rokid's assistant over
- *  the cues (docs: Events, 1-framework/open-agent-format/page/events,
- *  "To intercept the host's default behavior, call event.preventDefault()"). */
+/** Debug line with the frame id (or link state) and the last key. The phone's
+ *  lens.debug setting turns it on for one pitch; this forces it on everywhere. */
+const DEBUG = false
+/** Demo mode: keep "Hi Rokid" / "乐奇" and the touch wake from opening Rokid's
+ *  assistant over the cues (docs: Events, 1-framework/open-agent-format/page/events,
+ *  "To intercept the host's default behavior, call event.preventDefault()").
+ *  Live modes block it during a pitch only, as controls.block_wake says. */
 const WAKE_GUARD = true
 /** The demo frame the page opens on. */
 const START_FRAME = 0
 /** How long the status line flashes after a double tap with nothing to bring back. */
 const FLASH_MS = 500
+/** Standby: "Ended · review on phone" stays at least this long before "Ready" again. */
+const ENDED_HOLD_MS = 2500
+/** How often the battery is read for device_hello. */
+const BATTERY_MS = 30000
 
 const clock = {
   now: () => Date.now(),
@@ -71,11 +91,11 @@ const clock = {
 export default {
   data: {
     lensStyle: LENS_HEIGHT === 'viewport' ? 'height: 100vh' : `height: ${LENS_HEIGHT}px`,
+    lensCls: 'lens pos-bottom',
     hint: DEMO ? 'Tap to hide · double tap to show' : '',
     debug: DEBUG,
+    debugText: '',
     rows: [] as unknown[],
-    frameId: '',
-    lastKey: '',
   },
 
   onLoad() {
@@ -85,24 +105,58 @@ export default {
     this.flashTimer = null as ReturnType<typeof setTimeout> | null
     this.endArmedUntil = null as number | null
     this.endHintTimer = null as ReturnType<typeof setTimeout> | null
+    this.recycleTimer = null as ReturnType<typeof setTimeout> | null
+    this.batteryTimer = null as ReturnType<typeof setTimeout> | null
     this.contentKey = ''
+    this.lastKey = ''
+    this.endedAt = 0
+    this.battery = null as number | null
+    // One id per page load: the phone sees the same glasses across pitches.
+    this.deviceId = `rokid-${Date.now().toString(36)}`
     this.live = null as LiveSession | null
     this.recorder = null as { stop(): void } | null
     this.replayer = null as Replayer | null
+    this.autoHide = new AutoHide(clock, () => this.draw(this.lastKey))
+    if (STANDBY) this.watchBattery()
     if (LIVE_MODE) this.startLive()
     this.draw('')
   },
 
-  /** Live mode: connect, then feed the mic (or, in simulator tests, a recording) to the server. */
+  /** Live mode: connect. In standby the phone's Start starts the pitch; otherwise it starts
+   *  when the socket opens. Either way onStart feeds the mic (or, in simulator tests, a
+   *  recording) to the server. Called again after each pitch, for a fresh standby. */
   startLive() {
-    const live = new LiveSession({
+    if (this.live) (this.live as LiveSession).dispose()
+    this.recycleTimer = null
+    this.taps = initialTaps()
+    this.contentKey = ''
+    this.endArmedUntil = null
+    this.endedAt = 0
+    this.autoHide.reset()
+    // Callbacks from a session the page has already replaced are dropped.
+    const live: LiveSession = new LiveSession({
       server: LIVE.server,
       token: LIVE.token,
       talkId: LIVE.talkId,
+      standby: STANDBY,
+      deviceId: this.deviceId,
+      agentVersion: AGENT_VERSION,
+      battery: () => this.battery,
       openSocket: wxOpenSocket,
       clock,
       log: (line: string) => console.log(line),
-      onChange: () => this.onLiveChange(),
+      onChange: () => {
+        if (this.live === live) this.onLiveChange()
+      },
+      onStart: () => {
+        if (this.live === live) this.startAudio()
+      },
+      onLensAction: (action: LensAction) => {
+        if (this.live === live) this.onLensAction(action)
+      },
+      onDone: () => {
+        if (this.live === live) this.backToStandby()
+      },
     })
     this.live = live
     live.start()
@@ -110,14 +164,42 @@ export default {
 
   onLiveChange() {
     const live = this.live as LiveSession
-    // The session starts when the socket first opens: start the audio then.
-    if (live.link === 'open' && !this.recorder && !this.replayer && live.phase === 'live') this.startAudio()
-    if (live.phase === 'ended') this.stopAudio()
+    if (live.phase === 'ended') {
+      this.stopAudio()
+      if (!this.endedAt) this.endedAt = Date.now()
+    }
     this.draw(this.lastKey)
+  },
+
+  /** The pitch is over and its socket closed: show "Ended" a moment longer, then standby. */
+  backToStandby() {
+    this.stopAudio()
+    if (!STANDBY) return
+    const wait = Math.max(0, (this.endedAt || Date.now()) + ENDED_HOLD_MS - Date.now())
+    this.recycleTimer = setTimeout(() => {
+      this.startLive()
+      this.draw('')
+    }, wait)
+  },
+
+  /** The phone's Hide (like a temple tap) and Show (the hidden cue comes back). */
+  onLensAction(action: LensAction) {
+    const { view } = this.current()
+    if (action === 'hide') this.taps = hideFocus(this.taps, view).state
+    else if (!this.autoHide.reveal() || this.taps.hidden.cue) this.taps = showHidden(this.taps).state
+    this.draw(`phone ${action}`)
+  },
+
+  watchBattery() {
+    readBatteryPct((pct: number | null) => {
+      this.battery = pct
+    })
+    this.batteryTimer = setTimeout(() => this.watchBattery(), BATTERY_MS)
   },
 
   startAudio() {
     const live = this.live as LiveSession
+    if (this.recorder || this.replayer) return
     if (LIVE.replayUrl) {
       const replayer = new Replayer(clock)
       this.replayer = replayer
@@ -138,17 +220,27 @@ export default {
     if (!this.recorder) live.setMic(false, 'no recorder (full screen only)')
   },
 
+  /** Stop the mic; the next pitch starts a new recorder. */
   stopAudio() {
     if (this.recorder) this.recorder.stop()
     if (this.replayer) this.replayer.stop()
+    this.recorder = null
+    this.replayer = null
   },
 
-  /** What to draw now: the live view, or the current demo frame. */
+  /** The phone's settings for this pitch as the page applies them (before Start: today's look). */
+  look(): LensLook {
+    const live = this.live as LiveSession | null
+    return lensLook(live ? live.settings : null, DEBUG)
+  },
+
+  /** What to draw now: the live view shaped by the settings, or the current demo frame. */
   current(): { view: LensView; phase: DemoPhase; id: string } {
     const live = this.live as LiveSession | null
     if (live) {
       const extra = live.dropped ? ` · ${live.dropped} dropped` : ''
-      return { view: live.view(), phase: live.phase, id: `${live.link} · ${live.sent} sent${extra}` }
+      const view = shapeView(live.view(), this.look(), live.phase === 'live', this.autoHide.hidden)
+      return { view, phase: live.phase, id: `${live.stage} · ${live.link} · ${live.sent} sent${extra}` }
     }
     const frame = DEMO_FRAMES[this.frame]
     return { view: frame.view, phase: frame.phase, id: frame.id }
@@ -158,6 +250,7 @@ export default {
    *  (docs: 0-guide/performance/runtime). */
   draw(lastKey: string) {
     const live = this.live as LiveSession | null
+    const look = this.look()
     if (live) {
       // A different cue or note on the lens: like a new frame, every line shows again.
       const key = live.contentKey()
@@ -165,11 +258,19 @@ export default {
         this.contentKey = key
         this.taps = initialTaps()
       }
+      this.autoHide.track(live.phase === 'live' ? live.cueId() : null, look.autoHideMs)
     }
     const { view, id } = this.current()
     this.lastKey = lastKey
     const hint = DEMO ? 'Tap to hide · double tap to show' : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
-    this.setData({ rows: pageRows(lensLines(view, this.taps.hidden, { flash: this.flash })), frameId: id, lastKey, hint })
+    const lines = lensLines(view, this.taps.hidden, { flash: this.flash, fonts: look.fonts, bright: look.bright })
+    this.setData({
+      rows: pageRows(lines, look.fonts, look.bright),
+      lensCls: lensClass(look),
+      debug: look.debug,
+      debugText: lastKey ? `${id} · key ${lastKey}` : id,
+      hint,
+    })
   },
 
   /** Light the status line up for FLASH_MS, then draw it normally again. */
@@ -195,6 +296,9 @@ export default {
   onUnload() {
     if (this.flashTimer) clearTimeout(this.flashTimer)
     if (this.endHintTimer) clearTimeout(this.endHintTimer)
+    if (this.recycleTimer) clearTimeout(this.recycleTimer)
+    if (this.batteryTimer) clearTimeout(this.batteryTimer)
+    this.autoHide.stop()
     this.stopAudio()
     // Closing Subtext mid-pitch ends it: session_end, then the socket closes.
     if (this.live) (this.live as LiveSession).dispose()
@@ -214,6 +318,11 @@ export default {
           this.draw(this.lastKey)
         }, swipe.armedUntil - now + 50)
         if (swipe.end) (this.live as LiveSession).end()
+        this.draw(code)
+        return true
+      }
+      // controls.tap 'nothing': the tap is still kept from Rokid, but hides nothing.
+      if (code === 'Enter' && phase === 'live' && this.look().tap === 'nothing') {
         this.draw(code)
         return true
       }
@@ -243,10 +352,12 @@ export default {
   },
 
   // Voice wake ("Hi Rokid", "乐奇") or touch wake ("clickAiAssist") while the cue page
-  // is open: keep Rokid's assistant from covering the cues. Still to verify on the
-  // glasses that this works in the full-screen _blank page (aiui-notes Q4).
+  // is open: keep Rokid's assistant from covering the cues. Live: during a pitch, if the
+  // phone's controls.block_wake says so; in standby the wearer can still use Rokid.
   onVoiceWakeup(event: { keyword?: string; preventDefault(): void }) {
-    if (!WAKE_GUARD) return
+    const live = this.live as LiveSession | null
+    const block = live ? live.phase === 'live' && this.look().blockWake : WAKE_GUARD
+    if (!block) return
     event.preventDefault()
     this.draw(`wake ${event.keyword ?? '?'}`)
   },
@@ -259,36 +370,56 @@ export default {
 </script>
 
 <page>
-  <view class="lens" style="{{ lensStyle }}" bindtap="handleTap">
+  <view class="{{ lensCls }}" style="{{ lensStyle }}" bindtap="handleTap">
     <block ink:for="{{ rows }}" ink:key="key">
       <!-- Ink draws a <text> nested in a <text> on top of it, so the sender and
            the note are two texts side by side in a row. -->
       <view ink:if="{{ item.mate }}" class="mate-row {{ item.cls }}">
-        <text class="who">{{ item.sender }} · </text>
-        <text class="line body">{{ item.body }}</text>
+        <text class="who {{ item.size }} {{ item.whoCls }}">{{ item.sender }} · </text>
+        <text class="line body {{ item.size }}">{{ item.body }}</text>
       </view>
       <!-- Status with the hidden marker: the marker is never cut and stays dim. -->
       <view ink:elif="{{ item.marker }}" class="marker-row {{ item.cls }}">
-        <text class="line grow">{{ item.text }}</text>
-        <text class="marker">{{ item.marker }}</text>
+        <text class="line grow {{ item.size }}">{{ item.text }}</text>
+        <text class="marker {{ item.size }} {{ item.markerCls }}">{{ item.marker }}</text>
       </view>
-      <text ink:else class="line {{ item.cls }}">{{ item.text }}</text>
+      <text ink:else class="line {{ item.cls }} {{ item.size }}">{{ item.text }}</text>
     </block>
     <text class="hint" ink:if="{{ hint }}">{{ hint }}</text>
-    <text class="debug" ink:if="{{ debug && lastKey }}">{{ frameId }} · key {{ lastKey }}</text>
+    <text class="debug" ink:if="{{ debug }}">{{ debugText }}</text>
   </view>
 </page>
 
 <style>
 /* Rokid monochrome green: one colour, hierarchy by opacity (100 / 60 / 40 %),
-   black is see-through. (docs: 6-design/visual/monochrome; aiui-notes Q3) */
+   black is see-through. (docs: 6-design/visual/monochrome; aiui-notes Q3)
+   Settings switch classes, never this block: position (pos-*), text size (px*),
+   brightness (op-*); only single-class selectors, so no rule depends on the cascade. */
 .lens {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding: 0 12px 14px;
+  padding: 0 12px;
   background: #000000;
 }
+.pos-bottom {
+  justify-content: flex-end;
+  padding-bottom: 14px;
+}
+.pos-middle { justify-content: center; }
+.pos-top {
+  justify-content: flex-start;
+  padding-top: 14px;
+}
+
+/* Text sizes (lib/lens-settings.ts TEXT_SIZES; lib/fit.ts fits to the same px). */
+.px13 { font-size: 13px; }
+.px15 { font-size: 15px; }
+.px16 { font-size: 16px; }
+.px18 { font-size: 18px; }
+.px20 { font-size: 20px; }
+.px24 { font-size: 24px; }
+.px28 { font-size: 28px; }
+.px32 { font-size: 32px; }
 
 /* One line each, never wrapping. lib/fit.ts already fits the text; the
    ellipsis is a safety net for device fonts wider than the preview's. */
@@ -302,27 +433,23 @@ export default {
 
 .label {
   font-family: sans-serif;
-  font-size: 13px;
   font-weight: 600;
   margin-bottom: 2px;
 }
 
 .cue {
   font-family: monospace;
-  font-size: 24px;
   font-weight: 700;
 }
 
 /* Wider gap before the teammate line: it comes from somewhere else (G2 layout.ts). */
 .mate {
   font-family: sans-serif;
-  font-size: 15px;
   margin-top: 10px;
 }
 
 .status {
   font-family: sans-serif;
-  font-size: 13px;
   margin-top: 10px;
 }
 
@@ -330,8 +457,8 @@ export default {
 .op-60 { color: rgba(64, 255, 94, 0.6); }
 .op-40 { color: rgba(64, 255, 94, 0.4); }
 
-/* Teammate row: the sender keeps its width and stays at 60 % whatever the
-   note's step; the note takes the rest and inherits the row's step. */
+/* Teammate row: the sender keeps its width and stays at 60 % (100 % bright)
+   whatever the note's step; the note takes the rest and inherits the row's step. */
 .mate-row {
   display: flex;
   flex-direction: row;
@@ -339,15 +466,12 @@ export default {
 .who {
   flex-shrink: 0;
   font-family: sans-serif;
-  font-size: 15px;
   white-space: pre;
-  color: rgba(64, 255, 94, 0.6);
 }
 .body {
   flex: 1;
   min-width: 0;
   font-family: sans-serif;
-  font-size: 15px;
 }
 
 /* CHECK: Rokid's highlight card, since there is no red (spec decision 4). */
@@ -373,9 +497,7 @@ export default {
   flex-shrink: 0;
   white-space: pre;
   font-family: sans-serif;
-  font-size: 13px;
   font-weight: 400;
-  color: rgba(64, 255, 94, 0.4);
 }
 
 /* Demo only: how to drive it. Small and dim so the frame still reads as a real lens. */

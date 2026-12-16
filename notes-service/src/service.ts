@@ -16,6 +16,7 @@ import { Poller, type PollState } from './poller.ts'
 import { NotesRelay, RELAY_PATH } from './relay.ts'
 import { Store, type Note } from './store.ts'
 import { PrepLink, type AssistantState } from './prep.ts'
+import { GlassesRelay } from './glasses.ts'
 import { SpeakerBot } from './speaker-bot.ts'
 
 export interface Service {
@@ -28,6 +29,8 @@ export interface Service {
   prep: PrepLink
   /** Section 4: the speaker's conflict cards in Telegram. */
   speaker: SpeakerBot
+  /** Phone app plan §6: Start/End/lens for the Rokid glasses, through the prep link. */
+  glasses: GlassesRelay
   /** Expire notes that waited too long (T8); runs on a timer, callable from tests. */
   expireStale(now?: number): number
   /** The speaker's phone presents this on the HTTP API (never logged). */
@@ -52,6 +55,8 @@ export interface Health {
   assistant: AssistantState
   /** true: the stand-in (fake gateway); false: a real assistant; null: not known yet. */
   assistant_simulated: boolean | null
+  /** Phone app plan §6: Rokid glasses on speech-service (no device details here). */
+  glasses: { connected: boolean }
   error: string | null
 }
 
@@ -79,6 +84,7 @@ export async function startService(
   let sweepForCleanup: ReturnType<typeof setInterval> | undefined
   let prepForCleanup: PrepLink | undefined
   let speakerForCleanup: SpeakerBot | undefined
+  let glassesForCleanup: GlassesRelay | undefined
   try {
     store = new Store(config.dbPath)
     const db = store
@@ -105,6 +111,11 @@ export async function startService(
     // Section 4: the speaker's conflict cards share the correction record with the phone.
     const prepLink = new PrepLink(config.prepUrl ?? null, db, log, undefined, config.prepToken)
     prepForCleanup = prepLink
+    const glasses = new GlassesRelay({ store: db, link: prepLink, log, startTimeoutMs: config.glassesStartMs, endTimeoutMs: config.glassesEndMs, idleGraceMs: config.glassesIdleGraceMs })
+    glassesForCleanup = glasses
+    prepLink.onDeviceStatus = m => glasses.deviceStatus(m)
+    prepLink.onSessionMessage = m => glasses.mirror(m)
+    prepLink.onDisconnect = () => glasses.linkDown()
     let botRef: Bot | null = null
     const speaker = new SpeakerBot({
       store: db,
@@ -196,11 +207,13 @@ export async function startService(
       card_edits_queued: cardUpdater.queued,
       assistant: prepLink.state,
       assistant_simulated: prepLink.state === 'connected' ? prepLink.simulated : null,
+      glasses: { connected: glasses.connected },
       error: poller.lastError,
     })
     prepLink.start()
     const handleApi = phoneApi({
       prep: prepLink,
+      glasses,
       speaker,
       notion: config.notion ?? null,
       speechHttp: config.prepUrl ? config.prepUrl.replace(/^ws(s?):/, 'http$1:').replace(/\/prep$/, '') : null,
@@ -246,6 +259,7 @@ export async function startService(
       cards: cardUpdater,
       prep: prepLink,
       speaker,
+      glasses,
       expireStale,
       ownerToken,
       port,
@@ -254,6 +268,7 @@ export async function startService(
         clearInterval(sweep)
         cardUpdater.stop()
         speaker.stop()
+        glasses.stop()
         prepLink.stop()
         await poller.stop()
         await notesRelay.close()
@@ -266,6 +281,7 @@ export async function startService(
     clearInterval(sweepForCleanup)
     cardsForCleanup?.stop()
     speakerForCleanup?.stop()
+    glassesForCleanup?.stop()
     prepForCleanup?.stop()
     await relayForCleanup?.close()
     server?.close()

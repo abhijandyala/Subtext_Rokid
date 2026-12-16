@@ -2,13 +2,19 @@
 // GitHub import into Studio never holds the token. `npm run live` (tools/make-live.mjs) writes a
 // separate copy of the agent outside the repo with these filled in, reading the token from
 // ~/.subtext-token without printing it. lib/config.test.ts fails if a value is committed here.
+//
+// With a server and token but no talkId, the page waits in standby for the phone's Start
+// (device_start). A talkId makes it start that talk at once instead (aix preview, simulator tests).
 export const LIVE = {
   /** wss://<speech-service domain>, no path. */
   server: '',
   /** SUBTEXT_TOKEN. Sent as Authorization: Bearer on the socket upgrade. */
   token: '',
-  /** The talk the phone app (or tools/make-live.mjs --prep) prepared on the server. */
+  /** Empty: standby, the phone starts each pitch. Set: start this talk (make-live --talk) at once. */
   talkId: '',
   /** Simulator tests only: a URL of raw 16 kHz mono s16le PCM to stream instead of the mic. */
   replayUrl: '',
 }
+
+/** This build, as device_hello reports it to the phone. Bump it when the glasses' behaviour changes. */
+export const AGENT_VERSION = 'rokid-1.1.0'

@@ -1,6 +1,8 @@
 // WebSocket + HTTP front door (contract §2).
 // - WS (any path, e.g. /session): JSON text frames both ways, binary audio frames in.
 // - Prep messages work on the same socket or via POST /v0/messages (handy for the Telegram bot backend).
+// - Device relay (contract §8c): one "glasses" socket (the last to send device_hello) is run by
+//   controller sockets (notes-service), which get device_status and a copy of every live-session message.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,9 +10,11 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { aiEnabled, describeProvider } from './ai/provider'
 import { configuredToken, isAuthorized, redactUrl, refusalReason, UNAUTHORIZED } from './auth'
 import { describeLimits, RateWindow, resolveLimits, type Limits } from './limits'
-import type { AbhiToAdhvik, AdhvikToAbhi } from './contract'
-import { decodeAudioFrame, validateMessage } from './contract'
+import type { AbhiToAdhvik, AdhvikToAbhi, ContractMessage, DeviceHello, DeviceStatus } from './contract'
+import { CONTRACT_VERSION, decodeAudioFrame, validateMessage } from './contract'
+import { msgId } from './ids'
 import { LiveSession } from './live/session'
+import { describeSettings, sessionSettings } from './live/settings'
 import { modelSemanticMatcher } from './live/semantic'
 import { talkKeyterms } from './live/keyterms'
 import { DeepgramTranscriber, type ServiceState, type Transcriber } from './live/transcriber'
@@ -19,8 +23,10 @@ import { interpretCorrection, transcribeClip } from './voice'
 import { cachedExtractor, TalkStore, toConflicts, toPrepResult, type Extractor, type PrepMessage } from './prep/talk-store'
 
 const PREP_TYPES = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed'])
-const INBOUND = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed', 'session_start', 'capture_gap', 'capture_status', 'ui_feedback', 'teammate_note', 'teammate_note_withdrawn', 'teammate_handoff', 'session_end'])
+const INBOUND = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed', 'session_start', 'capture_gap', 'capture_status', 'ui_feedback', 'teammate_note', 'teammate_note_withdrawn', 'teammate_handoff', 'session_end', 'device_hello', 'controller_hello', 'device_start', 'device_end', 'lens_action'])
 const REATTACH_MS = 60_000
+/** device_end: how long the glasses get to send session_end before the server ends the session itself. */
+const DEVICE_END_FALLBACK_MS = 5_000
 /** S7: an ended session (its transcript and review) is dropped from memory after this. A second
  *  End within it gets the same review back; the phone's copy lives in notes-service. */
 const FORGET_MS = 10 * 60_000
@@ -46,6 +52,8 @@ export interface ServerOptions {
   token?: string
   /** Usage limits (tests). Default: from LIMIT_* variables, with public defaults when a token is set. */
   limits?: Partial<Limits>
+  /** device_end fallback (tests). Default 5 s. */
+  deviceEndFallbackMs?: number
 }
 
 interface SessionEntry {
@@ -57,6 +65,8 @@ interface SessionEntry {
   maxTimer?: NodeJS.Timeout
   /** When the last audio frame arrived (or the session started), for the idle limit. */
   lastAudioAt: number
+  /** device_end was forwarded: ends the session if the glasses don't. */
+  endTimer?: NodeJS.Timeout
 }
 
 /** Used when no speech-to-text key is configured: pauses and section cues still work. */
@@ -79,6 +89,10 @@ interface Conn {
   seen: Set<string>
   talks: Set<string>
   session: LiveSession | null
+  /** Sent controller_hello (or a device_* command): gets device_status and the live mirror. */
+  controller: boolean
+  /** From this socket's last device_hello. */
+  device: DeviceStatus['device'] | null
 }
 
 export async function startServer(opts: ServerOptions) {
@@ -90,6 +104,13 @@ export async function startServer(opts: ServerOptions) {
   const talks = new Map<string, TalkStore>()
   const subscribers = new Map<string, Set<Conn>>()
   const sessions = new Map<string, SessionEntry>()
+  // Device relay. One glasses slot: every client shares one token, so owners can't be told apart.
+  let glasses: Conn | null = null
+  /** The session the glasses run (or last ran), for device_status. */
+  let deviceEntry: SessionEntry | null = null
+  const controllers = new Set<Conn>()
+  /** device_start settings by session_id, for a session_start that doesn't carry them itself. */
+  const pendingSettings = new Map<string, Record<string, unknown>>()
 
   const talk = (id: string) => {
     let store = talks.get(id)
@@ -127,8 +148,35 @@ export async function startServer(opts: ServerOptions) {
     if (!subscribers.has(id)) subscribers.set(id, new Set())
     subscribers.get(id)!.add(c)
   }
-  const sendTo = (c: Conn | null, m: AdhvikToAbhi) => {
-    if (c && c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m))
+  const isOpen = (c: Conn | null): c is Conn => !!c && c.ws.readyState === c.ws.OPEN
+  const sendTo = (c: Conn | null, m: ContractMessage) => {
+    if (isOpen(c)) c.ws.send(JSON.stringify(m))
+  }
+
+  const deviceStatus = (extra: Pick<DeviceStatus, 'error' | 'about_session_id'> = {}): DeviceStatus => {
+    const g = isOpen(glasses) ? glasses : null
+    const e = deviceEntry
+    return {
+      v: CONTRACT_VERSION,
+      type: 'device_status',
+      msg_id: msgId(),
+      connected: !!g,
+      ...(g?.device ? { device: g.device } : {}),
+      ...(e ? { session_id: e.session.session_id, talk_id: e.session.talk_id, phase: e.session.ended ? 'ended' : 'live' } : { phase: 'idle' }),
+      ...extra,
+    }
+  }
+  const broadcastStatus = () => {
+    const m = deviceStatus()
+    for (const k of controllers) sendTo(k, m)
+  }
+  const refuse = (c: Conn, error: string, about_session_id: string) => {
+    log(`[device] refused for ${about_session_id}: ${error}`)
+    sendTo(c, deviceStatus({ error, about_session_id }))
+  }
+  const becomeController = (c: Conn) => {
+    c.controller = true
+    controllers.add(c)
   }
 
   for (const file of opts.preload ?? []) {
@@ -143,6 +191,15 @@ export async function startServer(opts: ServerOptions) {
 
   function startSession(c: Conn, m: Extract<AbhiToAdhvik, { type: 'session_start' }>) {
     const existing = sessions.get(m.session_id)
+    if (existing?.session.ended) {
+      // The glasses come back to a pitch that ended without them (the phone's End while their socket
+      // was down, or a limit): give this socket the same review, so they finish and go back to standby.
+      // The session stays ended and its forget timer keeps running.
+      log(`[session] ${m.session_id} reattached after it ended; sending its review again`)
+      const review = existing.session.finalReview
+      if (review) sendTo(c, review)
+      return
+    }
     if (existing) {
       // Reconnect: same session, new socket.
       if (existing.timer) clearTimeout(existing.timer)
@@ -155,20 +212,33 @@ export async function startServer(opts: ServerOptions) {
     const transcriber = opts.makeTranscriber?.() ?? (process.env.DEEPGRAM_API_KEY ? new DeepgramTranscriber(process.env.DEEPGRAM_API_KEY, log, undefined, talkKeyterms(store.prepared, store.talk?.title)) : new NoTranscriber())
     if (limits.maxSessions && liveSessions() >= limits.maxSessions) {
       log(`[limits] refused session ${m.session_id}: ${limits.maxSessions} live sessions already`)
+      // The glasses' Start: tell the phone now, instead of leaving it to its own timeout.
+      if (c === glasses) for (const k of controllers) sendTo(k, deviceStatus({ error: 'server_full', about_session_id: m.session_id }))
       c.ws.close(1013, 'Too many live sessions; try again later')
       return
     }
+    const raw = m.settings ?? pendingSettings.get(m.session_id)
+    pendingSettings.delete(m.session_id)
+    // No settings at all: today's behaviour exactly (not DEFAULT_SETTINGS).
+    const tuned = sessionSettings(raw)
     const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now() }
     entry.session = new LiveSession({
       start: m,
       store,
       transcriber,
-      send: msg => sendTo(entry.conn, msg),
+      ...(tuned ? { pause: tuned.pause, vad: tuned.vad, cues: tuned.cues } : {}),
+      // The glasses' socket, plus a copy for every controller (the phone mirrors the lens from it).
+      send: msg => {
+        sendTo(entry.conn, msg)
+        for (const k of controllers) if (k !== entry.conn) sendTo(k, msg)
+      },
       log: l => log(`[${m.session_id}] ${l}`),
       semantic: useAi && process.env.SEMANTIC !== 'off' ? modelSemanticMatcher(l => log(`[${m.session_id}] ${l}`)) : null,
       onEnded: () => {
         if (entry.timer) clearTimeout(entry.timer)
         if (entry.maxTimer) clearTimeout(entry.maxTimer)
+        if (entry.endTimer) clearTimeout(entry.endTimer)
+        if (deviceEntry === entry) broadcastStatus()
         entry.timer = setTimeout(() => {
           if (sessions.get(m.session_id) === entry) sessions.delete(m.session_id)
           log(`[session] ${m.session_id} forgotten (transcript dropped from memory)`)
@@ -188,6 +258,63 @@ export async function startServer(opts: ServerOptions) {
     }
     void entry.session.start()
     log(`[session] ${m.session_id} started for ${m.talk_id} (mic: ${m.mic_source}, stt: ${transcriber.name}, ai: ${useAi ? describeProvider() : 'off'})`)
+    if (tuned) log(`[session] ${m.session_id} settings ${describeSettings(tuned)}`)
+  }
+
+  // ---- Device relay (contract §8c) -------------------------------------------
+
+  function onDeviceHello(c: Conn, m: DeviceHello) {
+    c.device = {
+      device_id: m.device_id,
+      agent_version: m.agent_version,
+      ...(m.settings_support !== undefined ? { settings_support: m.settings_support } : {}),
+      ...(m.battery !== undefined ? { battery: m.battery } : {}),
+      ...(m.screen ? { screen: m.screen } : {}),
+    }
+    if (glasses !== c) log(`[device] glasses ${m.device_id} (${m.agent_version}) connected`)
+    glasses = c
+    // Back in standby after a pitch: the next status says idle. A hello during a live pitch
+    // (sent every 30 s, and after a reconnect) leaves it alone.
+    if (deviceEntry?.session.ended) deviceEntry = null
+    broadcastStatus()
+  }
+
+  function onDeviceCommand(c: Conn, m: Extract<ContractMessage, { type: 'device_start' | 'device_end' | 'lens_action' }>) {
+    becomeController(c)
+    if (m.type === 'device_start') {
+      if (!isOpen(glasses)) return refuse(c, 'no_glasses', m.session_id)
+      // The glasses socket's own pitch, or (just reconnected, not yet resumed) the one they were running.
+      const running = glasses.session && !glasses.session.ended ? glasses.session : deviceEntry && !deviceEntry.session.ended ? deviceEntry.session : null
+      if (running?.session_id === m.session_id) return sendTo(c, deviceStatus()) // a repeat: already live
+      if (running) return refuse(c, 'busy', m.session_id)
+      if (sessions.has(m.session_id)) return refuse(c, 'session_ended', m.session_id) // an id is never reused
+      pendingSettings.set(m.session_id, m.settings)
+      if (pendingSettings.size > 50) pendingSettings.delete(pendingSettings.keys().next().value as string)
+      log(`[device] start ${m.session_id} (${m.talk_id}) → glasses`)
+      return sendTo(glasses, m)
+    }
+    const entry = sessions.get(m.session_id)
+    if (!entry) return refuse(c, 'unknown_session', m.session_id)
+    if (m.type === 'lens_action') {
+      if (entry.session.ended) return refuse(c, 'unknown_session', m.session_id)
+      if (!isOpen(entry.conn)) return refuse(c, 'no_glasses', m.session_id)
+      return sendTo(entry.conn, m)
+    }
+    // device_end. Already ended: end() sends the same review again (to the controllers too).
+    if (entry.session.ended || !isOpen(entry.conn)) {
+      log(`[device] end ${m.session_id}: ${entry.session.ended ? 'already ended' : 'no glasses socket, ending it here'}`)
+      void entry.session.end()
+      return
+    }
+    log(`[device] end ${m.session_id} → glasses`)
+    sendTo(entry.conn, m)
+    if (entry.endTimer) return
+    entry.endTimer = setTimeout(() => {
+      if (entry.session.ended) return
+      log(`[device] ${m.session_id}: no session_end from the glasses; ending it here`)
+      void entry.session.end()
+    }, opts.deviceEndFallbackMs ?? DEVICE_END_FALLBACK_MS)
+    entry.endTimer.unref?.()
   }
 
   function handleJson(c: Conn, raw: string) {
@@ -207,6 +334,14 @@ export async function startServer(opts: ServerOptions) {
     c.seen.add(m.msg_id)
     if (c.seen.size > 20_000) c.seen.delete(c.seen.values().next().value as string)
 
+    if (m.type === 'device_hello') return onDeviceHello(c, m)
+    if (m.type === 'controller_hello') {
+      becomeController(c)
+      log(`[device] controller connected${m.name ? ` (${m.name})` : ''}`)
+      return sendTo(c, deviceStatus())
+    }
+    if (m.type === 'device_start' || m.type === 'device_end' || m.type === 'lens_action') return onDeviceCommand(c, m)
+
     if (PREP_TYPES.has(m.type)) {
       const pm = m as PrepMessage
       subscribe(c, pm.talk_id)
@@ -216,7 +351,13 @@ export async function startServer(opts: ServerOptions) {
     if (m.type === 'session_start') {
       subscribe(c, m.talk_id)
       for (const pm of prepMessages(m.talk_id)) sendTo(c, pm)
-      return startSession(c, m)
+      startSession(c, m)
+      const e = sessions.get(m.session_id)
+      if (c === glasses && e && e.conn === c && !e.session.ended) {
+        deviceEntry = e
+        broadcastStatus()
+      }
+      return
     }
     const msg = m as AbhiToAdhvik
     const session = 'session_id' in msg ? sessions.get(msg.session_id)?.session : undefined
@@ -360,7 +501,7 @@ export async function startServer(opts: ServerOptions) {
   heartbeat?.unref?.()
 
   wss.on('connection', (ws, req) => {
-    const c: Conn = { ws, alive: true, seen: new Set(), talks: new Set(), session: null }
+    const c: Conn = { ws, alive: true, seen: new Set(), talks: new Set(), session: null, controller: false, device: null }
     conns.set(ws, c)
     ws.on('pong', () => (c.alive = true))
     // e.g. a message over the size limit: ws closes the socket (1009) itself; without a listener it would crash the process.
@@ -369,6 +510,12 @@ export async function startServer(opts: ServerOptions) {
     ws.on('message', (data, isBinary) => (isBinary ? handleBinary(c, data as Buffer) : handleJson(c, String(data))))
     ws.on('close', () => {
       for (const id of c.talks) subscribers.get(id)?.delete(c)
+      controllers.delete(c)
+      if (glasses === c) {
+        glasses = null
+        log('[device] glasses disconnected')
+        broadcastStatus()
+      }
       const s = c.session
       if (!s || s.ended) return
       const entry = sessions.get(s.session_id)
@@ -395,9 +542,10 @@ export async function startServer(opts: ServerOptions) {
     async close() {
       if (idleSweep) clearInterval(idleSweep)
       if (heartbeat) clearInterval(heartbeat)
-      for (const { timer, maxTimer } of sessions.values()) {
+      for (const { timer, maxTimer, endTimer } of sessions.values()) {
         if (timer) clearTimeout(timer)
         if (maxTimer) clearTimeout(maxTimer)
+        if (endTimer) clearTimeout(endTimer)
       }
       for (const client of wss.clients) client.terminate()
       await new Promise<void>(r => wss.close(() => r()))

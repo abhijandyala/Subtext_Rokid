@@ -1,5 +1,6 @@
 // Builds the live copy of the agent (Step 4), outside the repo, with lib/config.ts filled in.
 //
+//   npm run live -- --server wss://<speech-service domain> [--out ~/subtext-rokid-live]
 //   npm run live -- --server wss://<speech-service domain> --talk <talk_id> [--prep <outline.json>]
 //                   [--out ~/subtext-rokid-live] [--replay <file.wav>]
 //   npm run live -- --server wss://<speech-service domain> --selftest [--out ~/subtext-rokid-selftest]
@@ -7,6 +8,8 @@
 // - The token is read from SUBTEXT_TOKEN_FILE (default ~/.subtext-token) and written only into
 //   <out>/lib/config.ts. It's never printed, and <out> must be outside this repo so it can't be
 //   committed. The repo's own lib/config.ts stays empty (demo mode; lib/config.test.ts).
+// - Without --talk the copy waits in standby: the phone page starts each pitch (device_start).
+//   --talk starts that talk as soon as the page opens (aix preview, simulator tests).
 // - --prep posts a talk outline (the speech-service fixture format: { messages: [...] }) to the
 //   server first, so the talk exists there. The phone app does this in real use.
 // - --replay (simulator tests only): converts a recording to raw 16 kHz mono PCM, serves it on
@@ -35,8 +38,8 @@ const prep = home(opt('prep'))
 const replay = home(opt('replay'))
 const selftest = args.includes('--selftest')
 const out = resolve(home(opt('out') ?? (selftest ? '~/subtext-rokid-selftest' : '~/subtext-rokid-live')))
-if (!/^wss?:\/\/[^/]+$/.test(server) || (!talkId && !selftest)) {
-  console.error('usage: npm run live -- --server wss://<domain> (--talk <talk_id> | --selftest) [--prep outline.json] [--out dir] [--replay file.wav]')
+if (!/^wss?:\/\/[^/]+$/.test(server) || ((prep || replay) && !talkId)) {
+  console.error('usage: npm run live -- --server wss://<domain> [--talk <talk_id> [--prep outline.json] [--replay file.wav] | --selftest] [--out dir]')
   process.exit(2)
 }
 if (!relative(REPO, out).startsWith('..')) {
@@ -96,14 +99,25 @@ mkdirSync(out, { recursive: true, mode: 0o700 })
 for (const f of ['app.js', 'app.json', 'AGENTS.md', 'package.json', '.aixignore', 'lib', 'pages', '.aix']) {
   if (existsSync(join(ROKID, f))) cpSync(join(ROKID, f), join(out, f), { recursive: true, filter: src => !src.endsWith('.test.ts') && !src.endsWith('.DS_Store') })
 }
-const config = `// Written by glasses-rokid/tools/make-live.mjs. Holds the token: never commit or share this folder.
-export const LIVE = {
+// The repo's config with only LIVE filled in, so the rest of it (AGENT_VERSION) carries over.
+const repoConfig = readFileSync(join(ROKID, 'lib', 'config.ts'), 'utf8')
+const liveBlock = /export const LIVE = \{[\s\S]*?\n\}\n/
+if (!liveBlock.test(repoConfig)) {
+  console.error('lib/config.ts: no `export const LIVE = { … }` block to fill in.')
+  process.exit(1)
+}
+const config =
+  '// Written by glasses-rokid/tools/make-live.mjs. Holds the token: never commit or share this folder.\n' +
+  repoConfig.replace(
+    liveBlock,
+    () => `export const LIVE = {
   server: ${JSON.stringify(server)},
   token: ${JSON.stringify(token)},
   talkId: ${JSON.stringify(talkId)},
   replayUrl: ${JSON.stringify(replayUrl)},
 }
-`
+`,
+  )
 writeFileSync(join(out, 'lib', 'config.ts'), config, { mode: 0o600 })
 if (selftest) {
   // The agent opens on its first page: make it the self-test.
@@ -112,6 +126,7 @@ if (selftest) {
   writeFileSync(join(out, 'app.json'), JSON.stringify(app, null, 2) + '\n')
 }
 chmodSync(join(out, 'lib', 'config.ts'), 0o600)
-console.log(`${selftest ? 'self-test' : 'live'} copy: ${out} (server ${server}${selftest ? '' : `, talk ${talkId}`}${replayUrl ? ', replaying' : ', glasses mic'}; token from ${tokenFile}, not shown)`)
+const mode = selftest ? '' : talkId ? `, talk ${talkId}` : ', standby (start on the phone)'
+console.log(`${selftest ? 'self-test' : 'live'} copy: ${out} (server ${server}${mode}${replayUrl ? ', replaying' : ', glasses mic'}; token from ${tokenFile}, not shown)`)
 console.log(`preview:   npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ${out} --dev`)
 if (replayUrl) console.log('Ctrl+C stops the replay server.')
