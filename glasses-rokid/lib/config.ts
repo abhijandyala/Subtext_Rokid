@@ -11,4 +11,6 @@ export const LIVE = {
   talkId: '',
   /** Simulator tests only: a URL of raw 16 kHz mono s16le PCM to stream instead of the mic. */
   replayUrl: '',
+  /** Demo build that sends every temple key to the server log (make-live --keylog). No pitch starts. */
+  keyLog: false,
 }

@@ -40,6 +40,7 @@ import { onSwipeKey } from '../../lib/swipe.ts'
 import type { LastArrow } from '../../lib/swipe.ts'
 import { Replayer } from '../../lib/replay.ts'
 import { startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
+import { KeyLog, keyNote } from '../../lib/keylog.ts'
 
 /** Height the cue block is anchored in. 'viewport' (100vh) follows whatever
  *  full-screen container the host gives: 480 × 352 in aix preview (the docs'
@@ -50,7 +51,9 @@ import { startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
  *  height acts like 'viewport'. (Step 2 card 09; aiui-notes Q3, Layout height.) */
 const LENS_HEIGHT: number | 'viewport' = 'viewport'
 /** Live mode when lib/config.ts has a server and a token; otherwise the demo. */
-const LIVE_MODE = LIVE.server !== '' && LIVE.token !== ''
+const LIVE_MODE = LIVE.server !== '' && LIVE.token !== '' && !LIVE.keyLog
+/** Demo build that logs every temple key to the server (make-live --keylog; lib/keylog.ts). */
+const KEY_LOG = !LIVE_MODE && LIVE.keyLog && LIVE.server !== '' && LIVE.token !== ''
 /** Demo mode: swipes step through lib/demo.ts frames and a hint line shows. */
 const DEMO = !LIVE_MODE
 /** Debug line with the frame id (or link state) and the last key. Off for the demo video. */
@@ -92,6 +95,14 @@ export default {
     this.live = null as LiveSession | null
     this.recorder = null as { stop(): void } | null
     this.replayer = null as Replayer | null
+    this.startedAt = Date.now()
+    this.keyLog = null as KeyLog | null
+    if (KEY_LOG) {
+      const log = new KeyLog({ server: LIVE.server, token: LIVE.token, open: wxOpenSocket, setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms) })
+      log.start()
+      log.note(keyNote(0, 'open', `demo key log, frame ${this.frame}`))
+      this.keyLog = log
+    }
     if (LIVE_MODE) this.startLive()
     this.draw('')
   },
@@ -199,6 +210,8 @@ export default {
     if (this.flashTimer) clearTimeout(this.flashTimer)
     if (this.endHintTimer) clearTimeout(this.endHintTimer)
     this.stopAudio()
+    this.logKey('close', `page closed on frame ${this.frame}`)
+    if (this.keyLog) (this.keyLog as KeyLog).stop()
     // Closing Subtext mid-pitch ends it: session_end, then the socket closes.
     if (this.live) (this.live as LiveSession).dispose()
   },
@@ -211,7 +224,9 @@ export default {
     if (arrow.arrow) {
       this.lastArrow = arrow.last
       if (!this.live) {
+        const from = this.frame
         const nav = onNavSwipe(this.frame, DEMO_FRAMES.length, arrow.swipe, DEMO)
+        this.logKey(`key up ${code}`, arrow.swipe ? `swipe ${arrow.swipe}, frame ${from} → ${nav.index}` : 'rest of the same swipe')
         if (nav.changed) {
           this.frame = nav.index
           // A new frame is like a new cue arriving on G2: the lens shows again.
@@ -243,8 +258,20 @@ export default {
     }
     const r = onKey(this.taps, code, now, { view, phase })
     this.taps = r.state
+    this.logKey(`key up ${code}`, `${r.action}${r.consumed ? '' : ', left to Rokid'}`)
     this.draw(code)
     return r.consumed
+  },
+
+  /** Key-log build only: one line to the server log (lib/keylog.ts). */
+  logKey(event: string, what: string) {
+    if (!this.keyLog) return
+    ;(this.keyLog as KeyLog).note(keyNote((Date.now() - (this.startedAt as number)) / 1000, event, what))
+  },
+
+  // Key-log build only: key-down too, since Rokid may close the page before a key-up (the double tap).
+  onKeyDown(event: { code: string; preventDefault(): void }) {
+    this.logKey(`key down ${event.code}`, '')
   },
 
   onKeyUp(event: { code: string; preventDefault(): void }) {
@@ -260,6 +287,7 @@ export default {
   onVoiceWakeup(event: { keyword?: string; preventDefault(): void }) {
     if (!WAKE_GUARD) return
     event.preventDefault()
+    this.logKey(`wake ${event.keyword ?? '?'}`, 'blocked')
     this.draw(`wake ${event.keyword ?? '?'}`)
   },
 
