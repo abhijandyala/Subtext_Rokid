@@ -56,8 +56,10 @@ const LIVE_MODE = LIVE.server !== '' && LIVE.token !== '' && !LIVE.keyLog
 const KEY_LOG = !LIVE_MODE && LIVE.keyLog && LIVE.server !== '' && LIVE.token !== ''
 /** Demo mode: swipes step through lib/demo.ts frames and a hint line shows. */
 const DEMO = !LIVE_MODE
-/** Demo hint; the key-log build adds its commit, so the lens shows which build is running. */
-const HINT = DEMO ? `Tap to hide · swipe for the next frame${KEY_LOG ? ` · ${LIVE.build}` : ''}` : ''
+/** Demo hint; the key-log build adds its commit, so the lens shows which build is running.
+ *  Plain + on purpose: the build with a template literal nested in another one (1.0.8) would not
+ *  install on the glasses, though aix preview ran it. */
+const HINT = DEMO ? 'Tap to hide · swipe for the next frame' + (KEY_LOG ? ' · ' + LIVE.build : '') : ''
 /** Debug line with the frame id (or link state) and the last key. Off for the demo video. */
 const DEBUG = true
 /** Keep "Hi Rokid" / "乐奇" and the touch wake from opening Rokid's assistant over
