@@ -127,7 +127,25 @@ After an update, saying "open Subtext" got Rokid's "Subtext is not installed, pl
 - **`aix check`, `aix preview` and the unit tests all passed the refused packages.** Only the glasses tell. So: change one thing at a time between syncs, and if "not installed" appears, go back to the last package that installed.
 - 1.0.7 (`2f393f0` packed the first time) most likely never reached the glasses: the 22:00 runs still split slow swipes the way 1.0.6 does.
 
-- Not yet on the glasses: slow swipes on the GlobalHook pairing (1.0.14 is installed), and test 2 (the pitch page's controls in a live copy, three times in a row).
+
+### GlobalHook pairing on the glasses (1.0.14 = `2f393f0`, Dec 16, 22:55 UTC)
+
+One run: 2 slow and 2 fast swipes forward, a slow swipe back, a tap, a double tap.
+
+| Gesture | Key-ups (s since open) | Page |
+|---|---|---|
+| Swipe forward | hook 5.35 · Right 6.13 · Down 6.16 | ✅ one swipe, frame 0 → 1 |
+| Swipe forward, slow | hook 6.86 · Right 7.39 · Down **8.85** | ✅ one swipe, frame 1 → 2 (arrows **1.46 s** apart) |
+| Swipe forward | hook 10.21 · Right 10.40 · Down 10.43 | ✅ frame 2 → 3 |
+| Swipe forward | hook 10.89 · Right 11.01 · Down 11.04 | ✅ frame 3 → 4 |
+| Swipe back | hook 13.15 · Left 13.86 · Up 13.88 | ✅ one swipe, frame 4 → 3 |
+| Tap | hook 15.17 · Enter 15.68 | ✅ hide-cue |
+| Double tap | hook 16.84 · hook 17.12 · Backspace 17.38 | ✅ left to Rokid, Subtext closed |
+
+- **The slow swipe's arrows came 1.46 s apart**, past any time window (the first version's 150 ms, the simulators' 800 ms), and it still counted once: the GlobalHook pairing is what holds it together.
+- Five swipes, five moves. "Hi Rokid" was blocked twice in the 22:49 run.
+
+- Not yet on the glasses: test 2 (the pitch page's controls in a live copy: recall on swipe back, end on two swipes forward, three times in a row).
 
 ## Files
 
