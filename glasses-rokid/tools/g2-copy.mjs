@@ -21,6 +21,7 @@ export const G2 = join(ROKID, '..', 'glasses-app', 'src')
 export const FILES = [
   ['contract/events.ts', 'events.ts'],
   ['contract/audio-frame.ts', 'audio-frame.ts'],
+  ['contract/settings.ts', 'settings.ts'],
   ['session/state.ts', 'state.ts'],
   ['session/derive.ts', 'derive.ts'],
   ['session/model.ts', 'model.ts'],

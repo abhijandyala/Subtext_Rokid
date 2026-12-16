@@ -34,6 +34,13 @@ const REQUIRED: Record<MessageType, Spec> = {
   note_spoken: { ...SESSION, note_id: 'string', evidence_utterance_id: 'string' },
   service_status: { ...SESSION, state: 'string' },
   session_review: { ...SESSION, transcript: 'array', gaps: 'array', review: 'object' },
+  // Device relay (Rokid, Dec 16)
+  device_hello: { device_id: 'string', agent_version: 'string' },
+  controller_hello: {},
+  device_start: { talk_id: 'string', ...SESSION, settings: 'object' },
+  device_end: { ...SESSION },
+  lens_action: { ...SESSION, action: 'string' },
+  device_status: { connected: 'boolean' },
 }
 
 const ADHVIK_TYPES = new Set<MessageType>([
