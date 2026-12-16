@@ -190,8 +190,13 @@ export default {
     ;(this.sock as SocketCheck).stop()
   },
 
+  onKeyDown(event: { code: string; preventDefault(): void }) {
+    if ((this.keys as KeyCheck).key(event.code, 'down')) event.preventDefault()
+    this.draw()
+  },
+
   onKeyUp(event: { code: string; preventDefault(): void }) {
-    if ((this.keys as KeyCheck).key(event.code)) event.preventDefault()
+    if ((this.keys as KeyCheck).key(event.code, 'up')) event.preventDefault()
     this.draw()
   },
 

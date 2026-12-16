@@ -216,21 +216,24 @@ test('socket: neither way connects', () => {
   assert.equal(c.line(0), 'SOCK NO no connection: network down')
 })
 
-test('keys: records each gesture, then lets keys through', () => {
+test('keys: logs every event in both phases, then lets keys through', () => {
   const k = new KeyCheck()
-  assert.match(k.line(), /now: Tap$/)
-  assert.equal(k.key('Enter'), true)
-  assert.equal(k.key('Backspace'), true)
-  assert.match(k.line(), /now: Swipe forward \(tap Enter · dbl Backspace\)/)
-  k.key('ArrowDown')
-  k.key('ArrowUp')
+  assert.equal(k.state(), 'waiting')
+  assert.equal(k.line(), 'KEYS · tap, double tap, swipe fwd, swipe back')
+  // One tap on the device: GlobalHook, then Enter.
+  assert.equal(k.key('GlobalHook', 'up'), true)
+  assert.equal(k.key('Enter', 'down'), true)
+  assert.equal(k.key('Enter', 'up'), true)
+  assert.equal(k.state(), 'running')
+  assert.equal(k.line(), 'KEYS … 3: uHook dEnt uEnt')
+  assert.deepEqual(k.ups(), ['GlobalHook', 'Enter'])
+  k.key('Backspace', 'up')
+  k.key('ArrowDown', 'down')
   assert.equal(k.state(), 'pass')
-  assert.equal(k.line(), 'KEYS OK tap Enter · dbl Backspace · fwd Down · back Up')
-  assert.equal(k.key('Backspace'), false)
-
-  const odd = new KeyCheck()
-  for (const c of ['Enter', 'Escape', 'ArrowDown', 'ArrowDown']) odd.key(c)
-  assert.equal(odd.state(), 'warn')
+  assert.equal(k.line(), 'KEYS OK 5: uHook dEnt uEnt uBack dDn')
+  for (let i = 0; i < 20; i++) k.key('X', 'up')
+  assert.equal(k.key('Backspace', 'up'), false)
+  assert.match(k.line(), /^KEYS OK 26: uX uX uX uX uX uBack$/)
 
   assert.match(k.wakeLine(), /say "Hi Rokid"/)
   k.wake = 'Hi Rokid'
@@ -257,7 +260,7 @@ test('summary: running until the hold and the prompts are done', () => {
   made[0].on.onOpen()
   mic.start(0)
   for (let i = 0; i < 10; i++) mic.frame(pcm(FRAME_BYTES, 0.02), i * 250)
-  assert.equal(summaryLine(sock, mic, keys, 5000, 0), 'SELF-TEST · 5 s · follow KEYS')
+  assert.equal(summaryLine(sock, mic, keys, 5000, 0), 'SELF-TEST · 5 s · try the strip')
   for (const c of ['Enter', 'Backspace', 'ArrowDown', 'ArrowUp']) keys.key(c)
   assert.equal(summaryLine(sock, mic, keys, 6000, 0), 'SELF-TEST · 6 s · hold on')
   clock.advance(1000)

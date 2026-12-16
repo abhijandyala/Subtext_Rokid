@@ -393,43 +393,48 @@ export class SocketCheck {
 
 // ---- KEYS and WAKE ---------------------------------------------------------------------------
 
-export const KEY_PROMPTS = ['Tap', 'Double tap', 'Swipe forward', 'Swipe back']
+/** How many key events the probe holds on to Rokid for (preventDefault): enough for a tap, a
+ *  double tap and two swipes with their extra GlobalHooks. After that keys go through, so a
+ *  double tap can close the page again. */
+export const KEY_PROBE_EVENTS = 16
+const KEY_SHORT: Record<string, string> = { Enter: 'Ent', GlobalHook: 'Hook', Backspace: 'Back', ArrowUp: 'Up', ArrowDown: 'Dn', ArrowLeft: 'Lt', ArrowRight: 'Rt' }
 
+/** A probe, not a quiz: the first device run showed one tap sends GlobalHook then Enter, a
+ *  double tap closed the page and swipes sent nothing to onKeyUp. So it records every key
+ *  event in both phases (d = onKeyDown, u = onKeyUp) and shows the latest on the lens. */
 export class KeyCheck {
-  /** event.code per prompt, in KEY_PROMPTS order. */
-  codes: string[] = []
-  /** Every code seen, with the prompt it answered (or 'extra' once done). */
+  /** Every key event, oldest first: 'd Enter', 'u GlobalHook'. */
   log: string[] = []
   wake = ''
 
-  /** Records a key. Returns true while prompts remain, so the page keeps preventing defaults. */
-  key(code: string): boolean {
-    if (this.codes.length < KEY_PROMPTS.length) {
-      this.log.push(`${KEY_PROMPTS[this.codes.length]}=${code}`)
-      this.codes.push(code)
-      return true
-    }
-    this.log.push(`extra=${code}`)
-    return false
+  /** Records one event. True while the probe still holds keys, so the page prevents Rokid's default. */
+  key(code: string, phase: 'down' | 'up' = 'up'): boolean {
+    this.log.push(`${phase === 'down' ? 'd' : 'u'} ${code}`)
+    return this.log.length <= KEY_PROBE_EVENTS
   }
 
+  /** onKeyUp codes seen, in order. */
+  ups(): string[] {
+    return this.log.filter(e => e.startsWith('u ')).map(e => e.slice(2))
+  }
+
+  /** The probe never holds up the summary. */
   done(): boolean {
-    return this.codes.length >= KEY_PROMPTS.length
+    return true
   }
 
-  /** Expected: tap Enter, double tap Backspace, swipes two different arrows. */
+  /** OK once a tap (Enter), a back (Backspace) and a swipe (an arrow) have all reached the page. */
   state(): CheckState {
-    if (!this.done()) return this.codes.length ? 'running' : 'waiting'
-    const [tap, dbl, fwd, back] = this.codes
-    const arrows = /^Arrow/.test(fwd) && /^Arrow/.test(back) && fwd !== back
-    return tap === 'Enter' && dbl === 'Backspace' && arrows ? 'pass' : 'warn'
+    if (!this.log.length) return 'waiting'
+    const codes = this.log.map(e => e.slice(2))
+    const ok = codes.includes('Enter') && codes.includes('Backspace') && codes.some(c => /^Arrow/.test(c))
+    return ok ? 'pass' : 'running'
   }
 
   line(): string {
-    const short = ['tap', 'dbl', 'fwd', 'back']
-    const seen = this.codes.map((c, i) => `${short[i]} ${c.replace(/^Arrow/, '')}`).join(' · ')
-    if (!this.done()) return `KEYS ${MARK[this.state()]} now: ${KEY_PROMPTS[this.codes.length]}${seen ? ` (${seen})` : ''}`
-    return `KEYS ${MARK[this.state()]} ${seen}`
+    if (!this.log.length) return `KEYS ${MARK.waiting} tap, double tap, swipe fwd, swipe back`
+    const last = this.log.slice(-6).map(e => `${e[0]}${KEY_SHORT[e.slice(2)] || e.slice(2)}`).join(' ')
+    return `KEYS ${MARK[this.state()]} ${this.log.length}: ${last}`
   }
 
   wakeLine(): string {
@@ -480,9 +485,9 @@ export function battLine(start: Battery | null, now: Battery | null, elapsedMs: 
 /** The run's verdict line: done once the socket hold is over and every prompt is answered. */
 export function summaryLine(sock: SocketCheck, mic: MicCheck, keys: KeyCheck, now: number, startedAt: number): string {
   const states = [sock.state(), mic.state(), keys.state()]
-  const finished = (sock.stage === 'held' || sock.stage === 'dropped' || sock.stage === 'failed' || !sock.opts.server) && keys.done() && mic.state() !== 'running'
+  const finished = (sock.stage === 'held' || sock.stage === 'dropped' || sock.stage === 'failed' || !sock.opts.server) && mic.state() !== 'running'
   const secs = Math.floor((now - startedAt) / 1000)
-  if (!finished) return `SELF-TEST · ${secs} s · ${keys.done() ? 'hold on' : 'follow KEYS'}`
+  if (!finished) return `SELF-TEST · ${secs} s · ${keys.log.length ? 'hold on' : 'try the strip'}`
   const bad = states.filter(s => s === 'fail').length
   const warn = states.filter(s => s === 'warn').length
   return `SELF-TEST DONE · ${bad ? `${bad} failed` : warn ? `${warn} to check` : 'all OK'} · double tap closes`
