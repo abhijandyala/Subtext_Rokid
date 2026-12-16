@@ -17,7 +17,7 @@
 import { LIVE } from '../../lib/config.ts'
 import { startRecorder, wxRawSocket } from '../../lib/rokid-io.ts'
 import { CHUNK_BYTES, Replayer } from '../../lib/replay.ts'
-import { battLine, HOLD_MS, KeyCheck, MicCheck, netLine, readNet, SocketCheck, summaryLine } from '../../lib/selftest.ts'
+import { battLine, HOLD_MS, KeyCheck, MicCheck, netLine, pageLine, readNet, SocketCheck, summaryLine } from '../../lib/selftest.ts'
 import type { Battery } from '../../lib/selftest.ts'
 
 /** How often the lens redraws (level meter, timers). */
@@ -70,6 +70,8 @@ export default {
   onLoad() {
     this.startedAt = Date.now()
     this.reported = false
+    this.target = ''
+    this.targets = [] as string[]
     this.battStart = null as Battery | null
     this.battNow = null as Battery | null
     this.mic = new MicCheck()
@@ -131,6 +133,7 @@ export default {
     const net = readNet(nav())
     const text = [
       summary,
+      pageLine(this.target, this.screenW(), this.screenH()),
       netLine(net),
       sock.line(now),
       mic.line(),
@@ -143,8 +146,32 @@ export default {
       this.reported = true
       this.stopMic()
       // One line with every result, for the notes (no token or URL in it).
-      console.log(`[selftest] ${JSON.stringify({ net, sock: sock.report(now), mic: mic.report(), keys: keys.log, wake: keys.wake || null, batt: { start: this.battStart, now: this.battNow }, seconds: Math.round((now - this.startedAt) / 1000) })}`)
+      console.log(`[selftest] ${JSON.stringify({ net, sock: sock.report(now), mic: mic.report(), keys: keys.log, wake: keys.wake || null, batt: { start: this.battStart, now: this.battNow }, targets: this.targets, screen: [this.screenW(), this.screenH()], seconds: Math.round((now - this.startedAt) / 1000) })}`)
     }
+  },
+
+  screenW(): number {
+    const g: any = globalThis
+    return g.innerWidth || 0
+  },
+
+  screenH(): number {
+    const g: any = globalThis
+    return g.innerHeight || 0
+  },
+
+  // The host moves the page between the chat card (_current) and full screen (_blank). The mic
+  // only works full screen, so a recorder refused in the card is tried again (docs: Target).
+  onTargetChanged(target: string) {
+    this.target = String(target || '')
+    this.targets.push(this.target)
+    console.log(`[selftest] target ${this.target}`)
+    if (this.target === '_blank' && !this.reported && (this.mic as MicCheck).retry(Date.now())) {
+      if (this.recorder) (this.recorder as { stop(): void }).stop()
+      this.recorder = null
+      this.startMic()
+    }
+    this.draw()
   },
 
   stopMic() {

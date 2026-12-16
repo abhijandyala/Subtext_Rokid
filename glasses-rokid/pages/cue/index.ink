@@ -182,6 +182,15 @@ export default {
     }, FLASH_MS)
   },
 
+  // The host moves the page between the chat card (_current) and full screen (_blank). The mic
+  // only works full screen: if the pitch started in the card and the recorder was refused, start
+  // it again now (docs: Target; Step 6).
+  onTargetChanged(target: string) {
+    console.log(`[live] target ${target}`)
+    const live = this.live as LiveSession | null
+    if (target === '_blank' && live && live.phase === 'live' && live.link === 'open' && !this.recorder && !this.replayer) this.startAudio()
+  },
+
   onUnload() {
     if (this.flashTimer) clearTimeout(this.flashTimer)
     if (this.endHintTimer) clearTimeout(this.endHintTimer)

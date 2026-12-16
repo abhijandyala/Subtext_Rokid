@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { battLine, chunkOrder, dbfs, FRAME_BYTES, KeyCheck, levelBar, MicCheck, netLine, pcmStats, readNet, SocketCheck, summaryLine } from './selftest.ts'
+import { battLine, chunkOrder, dbfs, pageLine, FRAME_BYTES, KeyCheck, levelBar, MicCheck, netLine, pcmStats, readNet, SocketCheck, summaryLine } from './selftest.ts'
 import type { SocketHandlers } from './live.ts'
 import { resetHeaderFallback, wxRawSocket } from './rokid-io.ts'
 
@@ -289,4 +289,18 @@ test('wxRawSocket sends exactly the headers given and never falls back', () => {
   assert.deepEqual(tasks[1].o, { url: 'wss://x/session?token=t' })
   s.close()
   assert.deepEqual(tasks[1].closedWith, { code: 1000, reason: 'self-test done' })
+})
+
+test('page line, and the mic retries once the page is full screen', () => {
+  assert.equal(pageLine('_blank', 480, 352), 'PAGE OK _blank · 480×352')
+  assert.equal(pageLine('_current', 448, 150), 'PAGE !! _current · 448×150 · double tap the card for full screen')
+  assert.equal(pageLine('', 480, 640), 'PAGE · target ? · 480×640')
+  const m = new MicCheck()
+  m.start(0)
+  m.fail('no recorder (full screen only)')
+  assert.equal(m.retry(5000), true)
+  assert.equal(m.state(), 'running')
+  m.frame(pcm(FRAME_BYTES, 0.02), 5250)
+  m.fail('x')
+  assert.equal(m.retry(6000), false, 'never after frames have come')
 })

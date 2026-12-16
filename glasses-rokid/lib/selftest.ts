@@ -130,6 +130,15 @@ export class MicCheck {
     this.startedAt = now
   }
 
+  /** Starts over after a failure with no frames (e.g. the recorder was refused in the chat card,
+   *  and the page has just gone full screen). True if it reset. */
+  retry(now: number): boolean {
+    if (this.frames || !this.failure) return false
+    this.failure = ''
+    this.startedAt = now
+    return true
+  }
+
   /** Call now and then: fails the check when the recorder never delivers a frame, and notes
    *  when frames stop coming mid-run. */
   watch(now: number) {
@@ -477,4 +486,11 @@ export function summaryLine(sock: SocketCheck, mic: MicCheck, keys: KeyCheck, no
   const bad = states.filter(s => s === 'fail').length
   const warn = states.filter(s => s === 'warn').length
   return `SELF-TEST DONE · ${bad ? `${bad} failed` : warn ? `${warn} to check` : 'all OK'} · double tap closes`
+}
+
+/** Where the page runs: its target (_blank is full screen, _current a chat card) and the size the
+ *  runtime reports. The mic needs _blank. */
+export function pageLine(target: string, width: number, height: number): string {
+  const st: CheckState = target === '_blank' ? 'pass' : target ? 'warn' : 'waiting'
+  return `PAGE ${MARK[st]} ${target || 'target ?'} · ${width}×${height}${target && target !== '_blank' ? ' · double tap the card for full screen' : ''}`
 }
