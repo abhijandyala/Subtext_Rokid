@@ -126,7 +126,7 @@ export function timeLeft(limitS: number | null | undefined, ms: number): { text:
 // ── before the first Start: what's recorded ──────────────────────────────────
 
 /** What is recorded and where it goes: shown before the first Start of each talk. */
-export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk) {
+export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk, from: 'material' | 'outline' | 'start' = 'start') {
   const msg = note('')
   const start = primaryButton('Start now', async () => {
     start.disabled = true
@@ -146,7 +146,7 @@ export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk)
   render(
     main,
     page(
-      topBar({ back: `#/talk/${encodeURIComponent(talk.talk_id)}/start`, backLabel: 'Start' }),
+      topBar({ back: `#/talk/${encodeURIComponent(talk.talk_id)}/${from}`, backLabel: { material: 'Deck', outline: 'What it learned', start: 'Start' }[from] }),
       glassesHero({ size: 'large' }),
       sheet(
         screenTitle('Before you start'),
@@ -285,11 +285,14 @@ function pastTalks(sessions: SessionSummary[]) {
   return list(
     sessions.map(x => {
       const started = new Date(x.started_at)
-      const dur = x.ended_at ? clock(new Date(x.ended_at).getTime() - started.getTime()) : 'running'
+      // Live for hours means it was never ended; ended over 10 minutes ago without a review means none is coming.
+      const abandoned = !x.ended_at && Date.now() - started.getTime() > 6 * 3_600_000
+      const late = abandoned || (!!x.ended_at && Date.now() - new Date(x.ended_at).getTime() > 10 * 60_000)
+      const dur = x.ended_at ? clock(new Date(x.ended_at).getTime() - started.getTime()) : abandoned ? 'never ended' : 'running'
       return row({
         href: `#/review/${encodeURIComponent(x.session_id)}`,
         title: started.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-        sub: [dur, x.notes ? `${x.notes} note${x.notes === 1 ? '' : 's'}` : null, x.review ? 'review ready' : 'no review yet'].filter(Boolean).join(' · '),
+        sub: [dur, x.notes ? `${x.notes} note${x.notes === 1 ? '' : 's'}` : null, x.review ? 'review ready' : late ? 'no review' : 'no review yet'].filter(Boolean).join(' · '),
       })
     }),
   )

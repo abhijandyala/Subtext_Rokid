@@ -61,6 +61,10 @@ const MORE = [
   ['conflicts', 'Facts that disagree'],
 ] as const
 type Tab = (typeof TABS)[number][0] | (typeof MORE)[number][0]
+/** The three steps; screens opened from one of them go back to it (`?from=`). */
+const STEPS = ['material', 'outline', 'start'] as const
+type Step = (typeof STEPS)[number]
+const STEP_NAME: Record<Step, string> = { material: 'Deck', outline: 'What it learned', start: 'Start' }
 const ALL_TABS: readonly Tab[] = [...TABS.map(t => t[0]), ...MORE.map(t => t[0])]
 
 export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
@@ -120,10 +124,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         recordOpened(parts[1])
         const c = ctx(parts[1])
         if (parts[2] === 'paste') return await pasteScreen(main, c, parts[3] === 'note' ? 'note' : parts[3] === 'replace' && parts[4] ? { replace: parts[4] } : 'text')
-        if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'))
+        if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'), q.get('from'))
         if (parts[2] === 'add' && SAMPLES.includes(parts[3] as SampleKind)) return await addSample(main, c, parts[3] as SampleKind, parts[4] ?? null)
-        if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]))
-        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'))
+        if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]), STEPS.find(t => t === q.get('from')) ?? 'start')
+        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'), q.get('from'))
       }
       if (parts[0] === 'settings' && opts.rehearse) return await defaultsScreen()
       if (parts[0] === 'new') return newTalkScreen(main, { api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
@@ -180,7 +184,8 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     render(
       main,
       page(
-        topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
+        // Already connected (opened from the home ⋯ menu): back to your pitches. Not yet: nowhere to go back to.
+        topBar({ back: api ? '#/' : undefined, backLabel: 'Pitches', actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
         // The glasses held up in front of the laptop they're connecting to (its screen shows Subtext).
         glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: 'connect' }),
         sheet(
@@ -380,7 +385,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     start: (noticeShown?: boolean) => startTalk(live(), opts.glassesTalkId, noticeShown),
   }
 
-  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null) {
+  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null, fromParam: string | null = null) {
     if (refreshTimer) clearTimeout(refreshTimer)
     ensureHomeStyles()
     const [talk, prep, sources] = await Promise.all([api!.talk(talkId), api!.prep(talkId), api!.sources(talkId)])
@@ -389,6 +394,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     // The pitch is a path, Deck → What it learned → Start (a stepper, not tabs). Team, facts that disagree,
     // what's recorded and delete are behind ⋯; the glasses' settings (Rokid, a plain browser) behind ⚙.
     const onPath = tab === 'material' || tab === 'outline' || tab === 'start'
+    // Where ⚙ and ⋯ were opened from, so their back arrow returns there.
+    const from = STEPS.find(t => t === fromParam) ?? null
+    const fromHere = onPath ? `?from=${tab}` : from ? `?from=${from}` : ''
+    const offBack: Step = from ?? (tab === 'conflicts' ? 'outline' : points > 0 ? 'start' : 'material')
     const stepState = (id: Tab, done: boolean) => (id === tab ? 'current' : done ? 'done' : 'todo') as 'current' | 'done' | 'todo'
     const facts = prep.unresolved
     const steps = stepper(
@@ -402,9 +411,9 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const showFacts = facts > 0 || prep.conflicts.length > 0 || tab === 'conflicts'
     const menu = overflowMenu(
       [
-        { label: 'Team and timing', href: `${path}/team` },
-        showFacts && { label: 'Facts that disagree', href: `${path}/conflicts`, badge: facts || null },
-        { label: 'What’s recorded', href: `${path}/before-start` },
+        { label: 'Team and timing', href: `${path}/team${fromHere}` },
+        showFacts && { label: 'Facts that disagree', href: `${path}/conflicts${fromHere}`, badge: facts || null },
+        { label: 'What’s recorded', href: `${path}/before-start${fromHere}` },
         { label: 'Delete this pitch', danger: true, onclick: () => confirmDelete(talk) },
       ],
       { label: 'More for this pitch' },
@@ -415,10 +424,11 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const screen = page(
       topBar({
         // On the steps, back is the step before (Start → What it learned → Deck → your pitches).
-        // Facts that disagree comes from What it learned, so back goes there; team and settings back to the pitch.
-        back: tab === 'conflicts' ? `${path}/outline` : !onPath ? `${path}/${points > 0 ? 'start' : 'material'}` : tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/',
-        backLabel: tab === 'conflicts' ? 'What it learned' : !onPath ? talk.title : tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches',
-        actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings`), menu],
+        // A step's back is the step before. Settings, team and facts (opened from ⚙ or ⋯) go back to the step they
+        // were opened from; facts default to What it learned, the others to Start (or Deck before there are points).
+        back: onPath ? (tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/') : `${path}/${offBack}`,
+        backLabel: onPath ? (tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches') : STEP_NAME[offBack],
+        actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings${fromHere}`), menu],
       }),
       h(
         'div',
@@ -444,7 +454,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     }
     // Done (not on Start, whose button is the next step): save what's pending, then move on. From the deck
     // and from what it learned, once there are points, the next step is Start.
-    const toStart = (tab === 'outline' || tab === 'material' || tab === 'settings') && points > 0
+    const toStart = (tab === 'outline' || tab === 'material') && points > 0
     // Not on Start (its button is the next step), nor on an empty Deck (Upload is that screen's one action).
     if (tab !== 'start' && !(tab === 'material' && sources.length === 0))
       screen.appendChild(
@@ -455,7 +465,8 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
               if (problem) return problem
             }
             if (openEdits(body)) return 'Finish or cancel the change you’re making first.'
-            go(toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`)
+            // Settings, team and facts return to the step they were opened from; never to the pitch list.
+            go(!onPath ? `${path}/${offBack}` : toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`)
             return null
           },
           toStart ? 'Looks right: go to Start' : 'Done',
@@ -527,7 +538,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       setManual({ name: 'Paste into a text box', result: text ? 'yes' : 'no', detail: `${text.length} characters` })
     })
     const screen = page(
-      topBar({ back: api ? '#/' : '#/setup' }),
+      topBar({ back: api ? '#/' : '#/setup', backLabel: api ? 'Pitches' : 'Connect to your laptop' }),
       sheet(screenTitle('Phone check'), status, rows, field('Try a paste', paste), actions(primaryButton('Try picking a PDF', () => fileIn.click())), fileIn),
     )
     screen.classList.add('hm-dense')

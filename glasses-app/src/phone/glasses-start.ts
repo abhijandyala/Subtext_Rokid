@@ -64,13 +64,13 @@ export function talkMeta(c: PrepContext, settings?: SubtextSettings | null): str
 export function unsettledFlag(c: PrepContext): HTMLElement | null {
   const n = c.prep.unresolved
   if (n <= 0) return null
-  return h('a', { class: 'st-flag', href: `#/talk/${encodeURIComponent(c.talk.talk_id)}/conflicts` }, pill(`${plural(n, 'fact')} to settle`, 'warn'), icon('ChevronRight', 14))
+  return h('a', { class: 'st-flag', href: `#/talk/${encodeURIComponent(c.talk.talk_id)}/conflicts?from=start` }, pill(`${plural(n, 'fact')} to settle`, 'warn'), icon('ChevronRight', 14))
 }
 
 /** The one safety line: the mic records; what's recorded is a tap away. Start goes straight to the glasses
  *  (no Before you start screen), so this is the only reminder to tell the room: keep it. */
 export function privacyFoot(talk: Talk): HTMLElement {
-  return h('p', { class: 'st-foot' }, 'The mic records. Tell the room. ', h('a', { href: `#/talk/${encodeURIComponent(talk.talk_id)}/before-start` }, 'What’s recorded'))
+  return h('p', { class: 'st-foot' }, 'The mic records. Tell the room. ', h('a', { href: `#/talk/${encodeURIComponent(talk.talk_id)}/before-start?from=start` }, 'What’s recorded'))
 }
 
 /** A full-width green link (the screen's one main action, when it goes somewhere). */

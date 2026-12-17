@@ -43,7 +43,8 @@ type Point = NonNullable<PrepView['prep']>['sections'][number]['points'][number]
 
 const talkPath = (c: PrepContext) => `#/talk/${encodeURIComponent(c.talk.talk_id)}`
 const sourceName = (c: PrepContext, id: string) => c.sources.find(s => s.source_id === id)?.name ?? 'a removed source'
-const sourceLink = (c: PrepContext, r: SourceRefView) => `${talkPath(c)}/source/${encodeURIComponent(r.source_id)}?at=${encodeURIComponent(r.ref)}`
+/** A slide link that comes back here: `from` is this screen, so the file screen's back and Done return to it. */
+const sourceLink = (c: PrepContext, r: SourceRefView) => `${talkPath(c)}/source/${encodeURIComponent(r.source_id)}?at=${encodeURIComponent(r.ref)}&from=${encodeURIComponent(location.hash.split('?')[0])}`
 const quote = (s?: string) => (s ? `“${s}”` : '')
 /** "Slide 4" when the pitch has one file, else "Deck.pdf · slide 4": the file name only when it tells you something. */
 const refLabel = (c: PrepContext, r: SourceRefView) => (c.sources.length > 1 ? `${sourceName(c, r.source_id)} · ${r.ref}` : `${r.ref.charAt(0).toUpperCase()}${r.ref.slice(1)}`)
@@ -201,7 +202,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
     ...open.map(x =>
       h(
         'a',
-        { class: 'dl-att-row', href: `${talkPath(c)}/conflicts` },
+        { class: 'dl-att-row', href: `${talkPath(c)}/conflicts?from=outline` },
         h('span', { class: 'dl-att-text' }, h('strong', null, x.subject), h('span', null, x.options.map(o => o.value).join(' · '))),
         h('span', { class: 'dl-att-go' }, 'Fix'),
       ),

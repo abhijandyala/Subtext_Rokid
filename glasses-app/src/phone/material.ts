@@ -294,7 +294,7 @@ export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: '
   render(
     main,
     page(
-      topBar({ back: replacing ? `${talkPath(c)}/source/${encodeURIComponent(replacing.source_id)}` : `${talkPath(c)}/material` }),
+      topBar({ back: replacing ? `${talkPath(c)}/source/${encodeURIComponent(replacing.source_id)}` : `${talkPath(c)}/material`, backLabel: replacing ? replacing.name : 'Deck' }),
       glassesHero({ size: 'large' }),
       sheet(
         screenTitle(replacing ? 'New version' : 'Paste or type text'),
@@ -309,7 +309,7 @@ export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: '
 
 /** P3: a page that is only a picture can be filled in by typing (or pasting) its words. Saving makes a
  *  new version of the source with that page readable; the file itself isn't touched. */
-function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTMLElement) {
+function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTMLElement, from: string | null = null) {
   const box = h('div', { class: 'dl-type' })
   const closed = () => (box.classList.remove('ph-editing'), render(box, buttonRow(smallButton('Type its text', open, 'ghost'))))
   function open() {
@@ -325,7 +325,7 @@ function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTML
           try {
             const units = s.units.map(x => (x.ref === u.ref ? { ...x, text: value.slice(0, 20_000), readable: true } : x))
             await c.api.putSource(c.talkId, { source_id: s.source_id, name: s.name, format: s.format as 'pdf' | 'text' | 'pptx' | 'docx', units })
-            c.go(`${talkPath(c)}/source/${encodeURIComponent(s.source_id)}?read=${encodeURIComponent(`${u.ref} typed in · version ${s.revision + 1}`)}&at=${encodeURIComponent(u.ref)}`)
+            c.go(`${talkPath(c)}/source/${encodeURIComponent(s.source_id)}?read=${encodeURIComponent(`${u.ref} typed in · version ${s.revision + 1}`)}&at=${encodeURIComponent(u.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`)
           } catch (err) {
             status.textContent = err instanceof ApiError ? err.message : 'Couldn’t save it.'
           }
@@ -340,15 +340,19 @@ function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTML
 }
 
 /** One source: every part as it was read (a slide's picture, its text folded under it); rename, replace, remove. */
-export async function sourceScreen(main: HTMLElement, c: MaterialContext, sourceId: string, flash: string | null, at: string | null = null) {
+export async function sourceScreen(main: HTMLElement, c: MaterialContext, sourceId: string, flash: string | null, at: string | null = null, from: string | null = null) {
   ensureDeckStyles()
-  const back = `${talkPath(c)}/material`
+  // Opened from a slide link (What it learned, Facts that disagree, the review): back and Done return there.
+  const deck = `${talkPath(c)}/material`
+  const origin = from && /^#\/(talk|review)\/[^?]+$/.test(from) && from !== deck ? from : null
+  const back = origin ?? deck
+  const backLabel = !origin ? 'Deck' : origin.endsWith('/conflicts') ? 'Facts that disagree' : origin.endsWith('/outline') ? 'What it learned' : origin.startsWith('#/review/') ? 'Review' : 'Back'
   let s: SourceDetail
   try {
     s = await c.api.source(c.talkId, sourceId)
   } catch (err) {
     if (err instanceof ApiError && err.status === 404)
-      return render(main, page(topBar({ back, backLabel: 'Deck' }), glassesHero({ size: 'large' }), sheet(emptyState({ title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: back } }))))
+      return render(main, page(topBar({ back, backLabel }), glassesHero({ size: 'large' }), sheet(emptyState({ title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: deck } }))))
     throw err
   }
   // `flash` is set right after saving (the summary itself is in the line under the name). Then the sheet
@@ -385,7 +389,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
     }
     try {
       await c.api.removeSource(c.talkId, s.source_id)
-      c.go(`${back}?flash=${encodeURIComponent(`Removed “${s.name}”.`)}`)
+      c.go(`${deck}?flash=${encodeURIComponent(`Removed “${s.name}”.`)}`)
     } catch (err) {
       removeMsg.textContent = err instanceof ApiError ? err.message : 'Couldn’t remove it.'
     }
@@ -394,7 +398,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
     const typed = name.value.trim()
     if (typed && typed !== s.name) await c.api.renameSource(c.talkId, s.source_id, typed)
     if (openEdits(main)) return 'Save or close the page text you’re typing first.'
-    c.go(`${back}?flash=${encodeURIComponent(`Saved “${typed && typed !== s.name ? typed : s.name}”.`)}`)
+    c.go(origin ?? `${deck}?flash=${encodeURIComponent(`Saved “${typed && typed !== s.name ? typed : s.name}”.`)}`)
     return null
   })
   const file = s.format === 'pdf' || s.format === 'pptx' || s.format === 'docx'
@@ -406,7 +410,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
     page(
       topBar({
         back,
-        backLabel: 'Deck',
+        backLabel,
         actions: [
           overflowMenu([
             file
@@ -449,7 +453,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
                     ? h('details', { class: 'ph-ai-text' }, h('summary', null, 'Text'), h('p', { class: 'ph-unit-text' }, u.text))
                     : h('p', { class: 'ph-unit-text' }, u.text)
                   : st === 'image_only'
-                    ? typeIn(c, s, u, status)
+                    ? typeIn(c, s, u, status, origin)
                     : null,
               )
             }),

@@ -77,7 +77,7 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
     h(
       'p',
       { class: 'rv-meta' },
-      [talk?.title, started?.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), notes?.session.state === 'live' ? 'still running' : o.length && started && ended ? clock(ended.getTime() - started.getTime()) : null].filter(Boolean).join(' · '),
+      [talk?.title, started?.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), notes?.session.state === 'live' && !(started && Date.now() - started.getTime() > 6 * 3_600_000) ? 'still running' : o.length && started && ended ? clock(ended.getTime() - started.getTime()) : null].filter(Boolean).join(' · '),
       extra,
     )
   // What the ⋯ menu's actions say (copied, saved, can't delete), and the delete confirmation.
@@ -86,6 +86,21 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
   const confirm = h('div', { class: 'rv-confirm' })
   const menu = (rv: SessionReview | null) => overflowMenu(menuItems(c, sessionId, rv, notes, notion, { flash, manual, confirm }))
 
+  // Ended a while ago and still no review: none is coming (the assistant wasn't running then). Say so, don't wait.
+  // A pitch left 'live' for hours was never ended (the laptop or glasses went away mid-pitch): no review either.
+  const abandoned = notes?.session.state === 'live' && !!started && Date.now() - started.getTime() > 6 * 3_600_000
+  const neverCame = abandoned || (notes?.session.state === 'ended' && !!ended && Date.now() - ended.getTime() > 10 * 60_000)
+  if ((r.pending || !r.review) && neverCame) {
+    render(
+      main,
+      page(
+        back({ back: '#/live', backLabel: 'Past pitches', actions: [menu(null)] }),
+        glassesHero({ size: 'large' }),
+        sheet(screenTitle('No review'), oneLiner(abandoned ? 'This pitch was never ended, so there’s no review.' : 'This pitch ended without one.'), meta({ length: true }), flash, confirm, notesFold(notes)),
+      ),
+    )
+    return
+  }
   if (r.pending || !r.review) {
     render(
       main,
@@ -112,7 +127,7 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
   const settings = c.metrics && talkId ? normalizeSettings((await c.api.talkSettings(talkId).catch(() => null))?.settings) : null
   const metrics = settings ? reviewMetrics(rv, settings) : null
   const momentLink = (ms?: number) => (ms === undefined ? null : h('a', { class: 'ph-time', href: `#/review/${encodeURIComponent(sessionId)}?at=${ms}` }, clock(ms)))
-  const sourceLink = (s: SourceRefView) => (talkId ? h('a', { class: 'ph-source', href: `#/talk/${encodeURIComponent(talkId)}/source/${encodeURIComponent(s.source_id)}?at=${encodeURIComponent(s.ref)}` }, s.ref) : h('span', { class: 'ph-source' }, s.ref))
+  const sourceLink = (s: SourceRefView) => (talkId ? h('a', { class: 'ph-source', href: `#/talk/${encodeURIComponent(talkId)}/source/${encodeURIComponent(s.source_id)}?at=${encodeURIComponent(s.ref)}&from=${encodeURIComponent(`#/review/${encodeURIComponent(sessionId)}`)}` }, s.ref) : h('span', { class: 'ph-source' }, s.ref))
   const items = (title: string, list: ReviewItem[]) =>
     fold(
       title,
