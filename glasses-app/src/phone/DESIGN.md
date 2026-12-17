@@ -101,8 +101,12 @@ aria-label) and the › chevrons on rows and links. Add a Lucide name to `icons.
   the fill). It fades in once the face
   has loaded. This is the only place Unbounded is used; everything else stays Inter.
 - One WebGL context is shared by all heroes; heroes removed from the DOM are cleaned up automatically.
-  Reduced motion → still 3/4 view. The turn starts at that 3/4 view, swings to the front, lingers there and
-  hurries through side and back views. Until its first 3D frame a hero shows only its glow, then the canvas
+  Reduced motion → still 3/4 view. The glasses don't spin continuously: they hold at one 3/4 view, turn,
+  and hold at the other (`turnAt` in hero.ts: across the front one way, round the back the next). Large
+  heroes that turn alone (no hand, laptop or wordmark) show the hologram while they hold: a green sheet of
+  outlined icons and "Next point" out in front of the lenses, riding with the glasses, off during each turn.
+  `glasses-lab.html?a=<radians>` freezes one large hero at an angle for a close look (`&h=0` hologram off,
+  `&zoom=2&sx=&sy=` magnified, `?live=1` the real motion). Until its first 3D frame a hero shows only its glow, then the canvas
   fades in; the SVG drawing is a fallback only (no WebGL / three.js failed, or no frame after 6.5 s, 30 s on
   the design canvas). A lost context keeps each hero's last frame (or its drawing) and
   the renderer is rebuilt a moment later. Don't create heroes in loops of rows

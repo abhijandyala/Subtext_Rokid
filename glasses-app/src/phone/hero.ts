@@ -87,7 +87,6 @@ interface Hero {
   io: IntersectionObserver | null
 }
 
-const TURN_MS = 9000
 const BOB_MS = 3600 // one slow float up and down
 const BOB_AMP = 0.42 // model units (cm): about 5 px each way on a large hero
 /** No 3D frame after this long (a slow phone, a busy design canvas): show the drawing until it comes. */
@@ -115,8 +114,10 @@ export function heroSnapshots(on = true): void {
 
 /** Lab only (glasses-lab.html, not shipped): hold the still view at this angle instead of the three-quarter one. */
 let labAngle: number | null = null
-export function heroLabAngle(a: number | null): void {
+let labHolo = 1
+export function heroLabAngle(a: number | null, holo = 1): void {
   labAngle = a
+  labHolo = holo
 }
 
 const reducedMotion = () => {
@@ -296,23 +297,32 @@ function draw(e: Engine, h: Hero, now: number | null): boolean | 'unsized' {
   r.setScissor(0, 0, pw, ph)
   r.setScissorTest(true)
   const lap = h.scene === 'laptop' ? laptopFor(e) : null
+  let lit = 0 // how far on the hologram is, 0 to 1
   if (e.laptop) e.laptop.show(lap ? h.laptopScreen : null)
   if (lap) laptopPose(e, h.pose, pw / ph, now)
   else if (h.pose === 'held') holdPose(e, pw / ph, now)
   else {
-    frame(e, pw / ph, h.holo && h.display)
-    e.pivot.position.set(0, 0, 0)
-    e.pivot.rotation.set(0, now === null ? (labAngle ?? STILL_ANGLE) : turnAngle(now), 0)
+    const holo = h.holo && h.display
+    frame(e, pw / ph, holo)
+    const at = now === null ? { angle: labAngle ?? STILL_ANGLE, holo: labHolo } : turnAt(now)
+    // With the hologram out in front, the glasses turn about a point nearer their front, so the pair of
+    // them (frame and hologram) stays in the middle of the view.
+    // (Only as far as the held views need: edge-on, the arms would swing out of the picture.)
+    e.pivot.position.set(holo ? -HOLO.lead * 0.64 * Math.tanh(Math.sin(at.angle) / 0.5) : 0, 0, 0)
+    e.pivot.rotation.set(0, at.angle, 0)
     if (e.hand.rig) e.hand.rig.visible = false
+    lit = holo ? at.holo : 0
   }
   e.heldLights.forEach((l, i) => (l.visible = lap ? i === 0 : h.pose === 'held'))
   e.hud.opacity = h.display ? 1 : 0.15
-  // The hologram: only where there's room, and only while the display is on. It drifts a little when moving.
-  e.holo.visible = h.holo && h.display
+  // The hologram: only where there's room, only while the display is on, and only while the glasses hold
+  // still. It comes on rising a little into place, and drifts while it's lit.
+  e.holo.visible = lit > 0.01
   if (e.holo.visible) {
     const t = now === null ? 0 : now / 1000
-    e.holo.position.y = HOLO.at[1] + 0.14 * Math.sin(t * 0.9)
-    ;(e.holo.material as import('three').MeshBasicMaterial).opacity = now === null ? 0.92 : 0.86 + 0.08 * Math.sin(t * 2.3)
+    e.holo.position.y = HOLO.at[1] - 0.35 * (1 - lit) + (now === null ? 0 : 0.08 * Math.sin(t * 0.9))
+    e.holo.scale.setScalar(0.94 + 0.06 * lit)
+    ;(e.holo.material as import('three').MeshBasicMaterial).opacity = lit * (now === null ? 0.95 : 0.9 + 0.06 * Math.sin(t * 2.3))
   }
   r.render(e.scene, e.camera)
   // A lost context draws nothing: keep the hero's last frame (or its drawing) rather than copy in a blank.
@@ -325,26 +335,46 @@ function draw(e: Engine, h: Hero, now: number | null): boolean | 'unsized' {
 }
 
 /**
- * The turn: it starts at the three-quarter view when the glasses first appear, swings round to the front,
- * lingers there and hurries through the side profiles (edge-on they read as a thin bent stick) and the back.
- * One shared angle, so a screen redrawn by a poll carries on where the last left off; it resets once no hero
- * is left.
+ * The motion. The glasses don't spin on and on: they hold at one three-quarter view with the hologram lit in
+ * front of them, the hologram goes off, they turn, and they hold at the other three-quarter view with it lit
+ * again. Always turning the same way: the first turn swings across the front, the second goes round the
+ * back, so over one cycle you see the whole frame.
+ *
+ * One shared clock, so a screen redrawn by a poll carries on where the last left off; it resets once no
+ * hero is left.
  */
-let turn: { at: number; angle: number } | null = null
-function turnAngle(now: number): number {
-  turn ??= { at: now, angle: STILL_ANGLE }
+const OTHER_ANGLE = -0.66
+const HOLD_MS = 5200
+const TURNS = [
+  { from: STILL_ANGLE, to: OTHER_ANGLE, ms: 2300 }, // across the front
+  { from: OTHER_ANGLE, to: STILL_ANGLE - 2 * Math.PI, ms: 4200 }, // round the back
+]
+const HOLO_ON_MS = 650
+const HOLO_OFF_MS = 420
+let turn: { at: number; t: number } | null = null
+function turnAt(now: number): { angle: number; holo: number } {
+  turn ??= { at: now, t: 0 }
   // Capped, so a pause (a hidden page, a dropped frame) doesn't jump the glasses round.
-  const dt = Math.min(100, Math.max(0, now - turn.at))
+  turn.t += Math.min(100, Math.max(0, now - turn.at))
   turn.at = now
-  const s = Math.sin(turn.angle)
-  const c = Math.cos(turn.angle)
-  // Relative speed: 0.55 facing the camera, about 1.85 edge-on, 1.45 from behind. 0.78 (the mean of its
-  // inverse) keeps one full turn at TURN_MS.
-  const speed = 0.55 + 1.3 * s * s + 0.9 * Math.max(0, -c)
-  // Turning this way, the start (the "Subtext" temple's three-quarter view) swings to face the camera first.
-  turn.angle -= ((dt * 2 * Math.PI) / TURN_MS) * 0.78 * speed
-  if (turn.angle < -Math.PI) turn.angle += 2 * Math.PI
-  return turn.angle
+  const cycle = TURNS.reduce((sum, m) => sum + HOLD_MS + m.ms, 0)
+  let t = turn.t % cycle
+  for (const m of TURNS) {
+    if (t < HOLD_MS) {
+      // Holding: the hologram comes on, stays, and goes off just before the turn. A slow sway keeps it alive.
+      const holo = Math.min(smooth(0, HOLO_ON_MS, t), 1 - smooth(HOLD_MS - HOLO_OFF_MS, HOLD_MS, t))
+      const settle = Math.sin((t / HOLD_MS) * Math.PI)
+      return { angle: m.from + 0.035 * settle * Math.sign(m.from), holo }
+    }
+    t -= HOLD_MS
+    if (t < m.ms) {
+      const k = t / m.ms
+      const ease = k * k * k * (k * (6 * k - 15) + 10)
+      return { angle: m.from + (m.to - m.from) * ease, holo: 0 }
+    }
+    t -= m.ms
+  }
+  return { angle: STILL_ANGLE, holo: 0 }
 }
 
 /** Fit the turning glasses (SWEEP_R in plan, HALF_H tall) in the view at every angle, a little from above. */
@@ -588,7 +618,7 @@ async function build(release: () => void): Promise<Engine> {
   pivot.add(model)
   scene.add(pivot)
   const holo = hologram(T, renderer.capabilities.getMaxAnisotropy())
-  scene.add(holo)
+  pivot.add(holo)
 
   const camera = new T.PerspectiveCamera(28, 1.6, 1, 200)
 
@@ -712,15 +742,15 @@ const DEPTH = 0.46 // the front's thickness, face to face
 const EDGE = 0.14 // every edge of the front is rounded by this radius
 const WRAP = 0.011 // face-form wrap: the front curves back by WRAP * x^2
 /** The temple at the hinge: as tall as the endpiece it carries on from, its top edge level with the front's. */
-const TEMPLE_H = 1.04
-const TEMPLE_W = 0.6
+const TEMPLE_H = 1.24
+const TEMPLE_W = 0.76
 const ARM_Y = TOP - TEMPLE_H / 2 // the temple's centre line where it meets the front
 /** Where along the temple curve the hinge seam is (about 1.3 cm behind the front). */
 const HINGE_T = 0.085
 /** Where along each temple (0 hinge .. 1 ear tip) the grip anchors sit: the straight part behind the hinge. */
 export const RIGHT_TEMPLE_GRIP_T = 0.5
 /** The temple's thickness (across, x) and height (y) at the grip, in model units (about cm). */
-export const TEMPLE_GRIP_SIZE = { width: 0.57, height: 0.92 }
+export const TEMPLE_GRIP_SIZE = { width: 0.74, height: 1.16 }
 /** Model z of the glasses' middle (front ~+0.4, ear tips ~-14.6): the model sits this far forward in the pivot. */
 const MODEL_CENTER_Z = 7.0
 /** Radius the turning glasses sweep in plan (x/z) about the pivot, and their half-height, for framing. */
@@ -862,6 +892,7 @@ function loopOf(points: P2[], step: number): Loop {
 /** The front's outline. Right half (+x) from the top of the bridge round to its underside, then mirrored. */
 function frontOutline(): P2[] {
   const W = HALF_W
+  const E = TOP - TEMPLE_H // the endpiece's underside
   const half = trace(
     [0, 1.72],
     [
@@ -869,10 +900,10 @@ function frontOutline(): P2[] {
       [[2.4, 2.5], [4.6, 2.46], [5.8, 2.4]], // the brow, barely arched
       [W - 0.25, TOP],
       [[W - 0.11, TOP], [W, TOP - 0.11], [W, TOP - 0.25]], // the endpiece's top outer corner
-      [W, 1.5],
-      [[W, 1.4], [W - 0.08, 1.32], [W - 0.18, 1.32]], // and its lower one
-      [W - 0.35, 1.32],
-      [[6.62, 1.32], [6.49, 1.13], [6.43, 0.75]], // a fillet down into the rim
+      [W, E + 0.18],
+      [[W, E + 0.08], [W - 0.08, E], [W - 0.18, E]], // and its lower one
+      [W - 0.35, E],
+      [[6.62, E], [6.49, E - 0.19], [6.43, E - 0.57]], // a fillet down into the rim
       [6.28, -0.2],
       [[6.16, -1.45], [5.25, BOTTOM], [3.95, BOTTOM]], // the round lower outer corner
       [2.85, BOTTOM],
@@ -994,7 +1025,6 @@ function glassesModel(T: Three, anisotropy: number) {
   // Glossy black front, satin temples, a little bright metal at the camera, the pads' arms and the display engine.
   const frameMat = new T.MeshPhysicalMaterial({ color: 0x101212, roughness: 0.22, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, specularIntensity: 0.85 })
   const templeMat = new T.MeshPhysicalMaterial({ color: 0x0f1111, roughness: 0.36, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18, specularIntensity: 0.7 })
-  const metalMat = new T.MeshStandardMaterial({ color: 0xc4c9c6, metalness: 1, roughness: 0.2 })
   // Lenses in two layers: a whisper of tint (normal blending), then the reflections alone, added on top
   // (a black base with additive blending leaves only the clear-coat and coating sheen). Clear glass on a
   // black page is mostly reflection, and this keeps it at full strength.
@@ -1052,11 +1082,15 @@ function glassesModel(T: Three, anisotropy: number) {
   // then the long temple to the ear.
   for (const side of [-1, 1]) {
     const path = templeCurve(T, side)
-    const housing = sweepBar(T, path, 0, HINGE_T, 8, templeSection, 0.13, 0.1, 0.035)
-    const temple = sweepBar(T, path, HINGE_T + 0.004, 1, 160, templeSection, 0.13, 0.035, 0.2)
+    const housing = sweepBar(T, path, 0, HINGE_T, 8, templeSection, 0.15, 0.1, 0.035)
+    const temple = sweepBar(T, path, HINGE_T + 0.004, 1, 160, templeSection, 0.15, 0.035, 0.2)
     g.add(named(new T.Mesh(housing, frameMat), side < 0 ? 'hinge-right' : 'hinge-left'))
     g.add(named(new T.Mesh(temple, templeMat), side < 0 ? 'temple-right' : 'temple-left'))
     g.add(gripAnchor(T, path, side))
+    // The hinge's knuckle, under the seam.
+    const at = path.getPointAt(HINGE_T)
+    const knuckle = new T.Mesh(sweepBar(T, new T.LineCurve3(new T.Vector3(at.x, at.y - TEMPLE_H / 2 - 0.02, at.z + 0.3), new T.Vector3(at.x, at.y - TEMPLE_H / 2 - 0.02, at.z - 0.42)), 0, 1, 2, () => [TEMPLE_W * 0.62, 0.24, 0], 0.08, 0.08, 0.08), frameMat)
+    g.add(knuckle)
   }
 
   // The display engine: a small ribbed metal block inside the right endpiece, seen through the lens.
@@ -1075,22 +1109,59 @@ function glassesModel(T: Three, anisotropy: number) {
   }
   g.add(engine)
 
-  // Nose pads: clear, soft, on thin metal arms from the rims.
+  // Nose pads: clear silicone ovals, each with its dark mounting clip showing through, on a wire arm that
+  // loops down and back from the rim beside the nose.
   const pads = new T.Group()
   pads.name = 'nose-pads'
-  const padMat = new T.MeshPhysicalMaterial({ color: 0xe6ece9, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.36, depthWrite: false, envMapIntensity: 1.8 })
-  const padGeo = new T.SphereGeometry(1, 40, 24)
+  const padMat = new T.MeshPhysicalMaterial({ color: 0xeef3f1, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 2.4 })
+  // The same shape seen from inside: its far wall, a little whiter, gives the pad a visible thickness.
+  const padBackMat = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.2, clearcoat: 1, transparent: true, opacity: 0.14, depthWrite: false, side: T.BackSide, envMapIntensity: 1.4 })
+  const clipMat = new T.MeshStandardMaterial({ color: 0x1b1e1d, metalness: 0.9, roughness: 0.4 })
+  const wireMat = new T.MeshStandardMaterial({ color: 0x3c4140, metalness: 1, roughness: 0.3 })
+  const rimMat = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.42, depthWrite: false, envMapIntensity: 2.2 })
+  const padGeo = new T.SphereGeometry(1, 48, 32)
   for (const side of [-1, 1]) {
-    const pad = new T.Mesh(padGeo, padMat)
-    pad.scale.set(0.25, 0.5, 0.1)
-    pad.position.set(side * 0.98, -0.85, -0.95)
-    pad.rotation.set(0.15, side * 0.7, side * -0.3)
-    pads.add(pad, rod(T, [side * 0.72, 0.1, -0.2], [side * 0.9, -0.3, -0.7], 0.028, metalMat), rod(T, [side * 0.9, -0.3, -0.7], [side * 0.97, -0.75, -0.9], 0.028, metalMat))
+    const pad = new T.Group()
+    pad.position.set(side * 1.02, -0.88, -1.0)
+    pad.rotation.set(0.18, side * 0.72, side * -0.32)
+    const shell = new T.Mesh(padGeo, padMat)
+    const back = new T.Mesh(padGeo, padBackMat)
+    // A teardrop: fuller below, flat in depth.
+    for (const m of [shell, back]) m.scale.set(0.3, 0.55, 0.12)
+    shell.renderOrder = 2
+    back.renderOrder = 1
+    // The clip moulded inside the pad: a small plate with a slot, and the box the wire sits in.
+    const plate = new T.Mesh(new T.BoxGeometry(0.2, 0.36, 0.035), clipMat)
+    plate.position.set(0, 0.02, 0)
+    const box = new T.Mesh(new T.BoxGeometry(0.13, 0.17, 0.11), clipMat)
+    box.position.set(0, 0.06, -0.07)
+    const slot = new T.Mesh(new T.BoxGeometry(0.07, 0.2, 0.04), new T.MeshStandardMaterial({ color: 0x8b9290, metalness: 1, roughness: 0.3 }))
+    slot.position.set(0, 0.0, 0.012)
+    // The pad's thick edge, which is what catches the light on a clear pad.
+    const rim = new T.Mesh(new T.TorusGeometry(1, 0.1, 12, 64), rimMat)
+    rim.scale.set(0.28, 0.53, 0.5)
+    rim.renderOrder = 2
+    pad.add(back, plate, box, slot, rim, shell)
+    // The wire: out of the rim, back, down in a loop and into the clip.
+    const s2 = (v: number) => side * v
+    const wire = new T.CatmullRomCurve3(
+      [
+        new T.Vector3(s2(0.6), 0.12, -0.18),
+        new T.Vector3(s2(0.66), 0.14, -0.5),
+        new T.Vector3(s2(0.8), -0.02, -0.82),
+        new T.Vector3(s2(0.97), -0.3, -1.0),
+        new T.Vector3(s2(1.08), -0.62, -1.12),
+        new T.Vector3(s2(1.06), -0.8, -1.08),
+      ],
+      false,
+      'centripetal',
+    )
+    pads.add(pad, new T.Mesh(new T.TubeGeometry(wire, 48, 0.032, 12, false), wireMat))
   }
   g.add(pads)
 
   // The camera, in the face of the right endpiece.
-  g.add(cameraModule(T, -(HALF_W - 0.43), TOP - TEMPLE_H / 2 - 0.01))
+  g.add(cameraModule(T, -(HALF_W - 0.47), TOP - TEMPLE_H / 2))
 
   // "Subtext" printed on the outside of the right temple, just behind the hinge, reading toward the front.
   g.add(templeLabel(T, anisotropy))
@@ -1123,10 +1194,10 @@ function templeCurve(T: Three, side: number) {
 
 /** A temple's cross-section along it (0 hinge .. 1 tip): width (x), height (y), and how far its centre rises. */
 function templeSection(t: number): [number, number, number] {
-  const slim = smooth(0.12, 0.62, t) // a slow taper along the electronics
-  const thin = smooth(0.58, 0.86, t) // then down to the ear piece
-  const h = TEMPLE_H - 0.16 * slim - 0.4 * thin
-  const w = TEMPLE_W - 0.04 * slim - 0.2 * thin
+  const slim = smooth(0.1, 0.66, t) // barely a taper along the electronics
+  const thin = smooth(0.64, 0.9, t) // then down to the ear piece
+  const h = TEMPLE_H - 0.1 * slim - 0.52 * thin
+  const w = TEMPLE_W - 0.03 * slim - 0.3 * thin
   // Keep the top edge level as the temple slims (the slimming happens underneath).
   return [w, h, (TEMPLE_H - h) / 2]
 }
@@ -1240,47 +1311,28 @@ function gripAnchor(T: Three, path: import('three').Curve<import('three').Vector
   return a
 }
 
-/** A thin rod between two points. */
-function rod(T: Three, a: [number, number, number], b: [number, number, number], r: number, mat: import('three').Material) {
-  const va = new T.Vector3(...a)
-  const vb = new T.Vector3(...b)
-  const m = new T.Mesh(new T.CylinderGeometry(r, r, va.distanceTo(vb), 12), mat)
-  m.position.copy(va).add(vb).multiplyScalar(0.5)
-  m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), vb.clone().sub(va).normalize())
-  return m
-}
-
-/** The camera: a gunmetal ring, black glass, a coated lens element; a small privacy light beside it. */
+/** The camera: flush with the endpiece's face. A thin dark ring, a flat pearl-grey window, a small lens in its middle. */
 function cameraModule(T: Three, x: number, y: number) {
   const cam = new T.Group()
   cam.name = 'camera'
-  const faceZ = DEPTH / 2
-  cam.position.set(x, y, wrapZ(x) + faceZ - 0.01)
+  cam.position.set(x, y, wrapZ(x) + DEPTH / 2)
   cam.rotation.y = wrapAngle(x)
-  const disc = (r: number, d: number, mat: import('three').Material, z: number) => {
-    const m = new T.Mesh(new T.CylinderGeometry(r, r, d, 48), mat)
-    m.rotation.x = Math.PI / 2
+  const disc = (r: number, mat: import('three').Material, z: number) => {
+    const m = new T.Mesh(new T.CircleGeometry(r, 72), mat)
     m.position.z = z
     return m
   }
-  const ring = new T.MeshStandardMaterial({ color: 0xd2d6d4, metalness: 1, roughness: 0.18 })
-  const inner = new T.MeshStandardMaterial({ color: 0x3a3f3d, metalness: 1, roughness: 0.35 })
-  const glass = new T.MeshPhysicalMaterial({ color: 0x020304, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 1.6 })
-  const element = new T.MeshPhysicalMaterial({ color: 0x0d1424, roughness: 0.05, metalness: 0.3, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 500] })
-  // A torus for the bezel: a rounded metal lip catches a ring of light, where a flat disc reads as a sticker.
-  const bezel = new T.Mesh(new T.TorusGeometry(0.29, 0.05, 24, 72), ring)
-  bezel.position.z = 0.04
-  const dome = new T.Mesh(new T.SphereGeometry(0.25, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), glass)
+  const ring = new T.MeshStandardMaterial({ color: 0x343938, metalness: 1, roughness: 0.38 })
+  // The window: pearly grey, very slightly domed, so the light falls across it as a soft gradient.
+  const pearl = new T.MeshPhysicalMaterial({ color: 0xbcc4c8, metalness: 0.7, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.5 })
+  const inner = new T.MeshPhysicalMaterial({ color: 0xa9b2b7, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.4 })
+  const glass = new T.MeshPhysicalMaterial({ color: 0x56606a, roughness: 0.05, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.8, iridescenceIOR: 1.5, iridescenceThicknessRange: [250, 480] })
+  const R = 0.4
+  const dome = new T.Mesh(new T.SphereGeometry(R - 0.03, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2), pearl)
   dome.rotation.x = Math.PI / 2
-  dome.scale.set(1, 0.36, 1)
-  dome.position.z = 0.02
-  const lens = new T.Mesh(new T.SphereGeometry(0.1, 32, 16), element)
-  lens.scale.z = 0.5
-  lens.position.z = 0.06
-  const led = disc(0.035, 0.03, new T.MeshStandardMaterial({ color: 0x9aa39e, roughness: 0.4, emissive: 0x1a1f1c }), 0.02)
-  led.position.set(0.52, -0.3, 0)
-  led.visible = false
-  cam.add(disc(0.29, 0.05, inner, 0.0), bezel, dome, lens, led)
+  dome.scale.set(1, 0.07, 1) // proud of the face by a hair
+  dome.position.z = 0.004
+  cam.add(disc(R, ring, 0.003), dome, disc(0.19, inner, 0.031), disc(0.045, glass, 0.033))
   return cam
 }
 
@@ -1380,16 +1432,19 @@ function hudTexture(T: Three, anisotropy: number) {
 }
 
 // -- the hologram ---------------------------------------------------------------------
-// What the glasses show, floating in the air beside them like the display art in Rokid's photos: a row of
-// outlined icons rising in an arc (the one in use larger, with a filled badge), a title, a line of small
-// print and a clock, all in the display's green. One drawn texture on a tilted plane that stands still
-// in the scene (behind the glasses, so the frame passes in front of it and the lenses show it through).
+// What the glasses show, thrown out into the air in front of them like the display art in Rokid's photos: a
+// row of outlined icons rising in an arc (the one in use larger, with a filled badge), a title, a line of
+// small print and a clock, all in the display's green. One drawn texture on a plane that rides with the
+// glasses, ahead of the lenses and above them, square to the way they face.
 
 const HOLO = {
-  size: [11.4, 6.33] as [number, number],
-  at: [5.3, 4.0, -4.5] as [number, number, number],
-  /** Turned so its far side recedes, leaning back a little, its lines climbing to the right. */
-  turn: [-0.1, -0.5, 0.1] as [number, number, number],
+  size: [9.0, 5.0] as [number, number],
+  /** In the turning group's space: well ahead of the front (which is at z = MODEL_CENTER_Z), a little above it. */
+  at: [0, 5.0, 12.4] as [number, number, number],
+  /** Leaning back a touch, toward the wearer. */
+  turn: [-0.08, 0, 0] as [number, number, number],
+  /** How far forward of the glasses' middle they turn about while the hologram is in use. */
+  lead: 5.4,
 }
 
 function hologram(T: Three, anisotropy: number) {
