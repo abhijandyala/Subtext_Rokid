@@ -415,15 +415,15 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const screen = page(
       topBar({
         // On the steps, back is the step before (Start → What it learned → Deck → your pitches).
-        back: !onPath ? `${path}/${points > 0 ? 'start' : 'material'}` : tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/',
-        backLabel: !onPath ? talk.title : tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches',
+        // Facts that disagree comes from What it learned, so back goes there; team and settings back to the pitch.
+        back: tab === 'conflicts' ? `${path}/outline` : !onPath ? `${path}/${points > 0 ? 'start' : 'material'}` : tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/',
+        backLabel: tab === 'conflicts' ? 'What it learned' : !onPath ? talk.title : tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches',
         actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings`), menu],
       }),
       h(
         'div',
         { class: 'hm-pitch-head' },
         onPath ? h('h1', { class: 'hm-pitch-title' }, talk.title) : [h('p', { class: 'hm-pitch-kicker' }, talk.title), h('h1', { class: 'hm-pitch-title' }, offTitle)],
-        prep.simulated && pill('Simulated AI', 'warn'),
         onPath && steps,
       ),
       flash && tab !== 'material' && h('div', { class: 'hm-flash' }, note(flash, 'ok')),

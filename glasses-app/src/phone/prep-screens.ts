@@ -10,7 +10,7 @@ import { icon } from './icons'
 import { collapse, expand, turn } from './motion'
 import { canRecord, recordClip, toBase64 } from './voice'
 import { notionButton } from './review'
-import { note, pill, textButton } from './ui'
+import { note, pill } from './ui'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
 
 export interface PrepContext {
@@ -45,6 +45,8 @@ const talkPath = (c: PrepContext) => `#/talk/${encodeURIComponent(c.talk.talk_id
 const sourceName = (c: PrepContext, id: string) => c.sources.find(s => s.source_id === id)?.name ?? 'a removed source'
 const sourceLink = (c: PrepContext, r: SourceRefView) => `${talkPath(c)}/source/${encodeURIComponent(r.source_id)}?at=${encodeURIComponent(r.ref)}`
 const quote = (s?: string) => (s ? `“${s}”` : '')
+/** "Slide 4" when the pitch has one file, else "Deck.pdf · slide 4": the file name only when it tells you something. */
+const refLabel = (c: PrepContext, r: SourceRefView) => (c.sources.length > 1 ? `${sourceName(c, r.source_id)} · ${r.ref}` : `${r.ref.charAt(0).toUpperCase()}${r.ref.slice(1)}`)
 const clockAgo = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
   return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -144,7 +146,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
             'div',
             { class: 'dl-point-body' },
             pt.details.length > 0 && h('div', { class: 'ph-chips' }, pt.details.map(x => h('span', { class: 'ph-chip' }, x))),
-            pt.sources.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
+            pt.sources.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, refLabel(c, r))),
             editor ?? buttonRow(smallButton('Edit', () => draw('fix'), 'ghost'), smallButton('Remove', () => draw('drop'))),
           ),
       )
@@ -208,7 +210,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
       h(
         'a',
         { class: 'dl-att-row', href: sourceLink(c, r) },
-        h('span', { class: 'dl-att-text' }, h('strong', null, `${r.ref[0].toUpperCase()}${r.ref.slice(1)} can’t be read`), h('span', null, sourceName(c, r.source_id))),
+        h('span', { class: 'dl-att-text' }, h('strong', null, `${refLabel(c, r)} can’t be read`), c.sources.length > 1 ? null : h('span', null, 'Pictures only: type what it says')),
         h('span', { class: 'dl-att-go' }, 'Type it'),
       ),
     ),
@@ -424,7 +426,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
           confirm: {
             body: p.resolution === 'use_option' ? { resolution: 'use_option', option_index: p.option_index } : p.resolution === 'custom_value' ? { resolution: 'custom_value', value: p.value } : { resolution: 'exclude' },
             question: `${said} ${p.resolution === 'exclude' ? `Don’t use “${subject}”?` : `Use ${o ? o.value : p.value}?`}`,
-            detail: o ? `From ${nameOf(o.source.source_id)} · ${o.source.ref}.` : p.resolution === 'custom_value' ? 'Your value wins over every file.' : 'Neither value is used.',
+            detail: o ? `From ${refLabel(c, o.source)}.` : p.resolution === 'custom_value' ? 'Your value wins over every file.' : 'Neither value is used.',
           },
         })
       } catch (err) {
@@ -458,17 +460,17 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
             h(
               'div',
               { class: 'ph-option' },
-              h('div', { class: 'dl-opt-text' }, h('span', { class: 'ph-value' }, o.value), h('a', { class: 'dl-src', href: sourceLink(c, o.source), title: o.source.excerpt ? quote(o.source.excerpt) : undefined }, `${nameOf(o.source.source_id)} · ${o.source.ref}`)),
-              smallButton('Use', () => draw({ confirm: { body: { resolution: 'use_option', option_index: i }, question: `Use ${o.value} for “${subject}”?`, detail: `From ${nameOf(o.source.source_id)} · ${o.source.ref}. The other value isn’t used.` } }), 'ghost', { aria: `Use ${o.value}` }),
+              h('div', { class: 'dl-opt-text' }, h('span', { class: 'ph-value' }, o.value), h('a', { class: 'dl-src', href: sourceLink(c, o.source), title: o.source.excerpt ? quote(o.source.excerpt) : undefined }, refLabel(c, o.source))),
+              smallButton('Use', () => draw({ confirm: { body: { resolution: 'use_option', option_index: i }, question: `Use ${o.value} for “${subject}”?`, detail: `From ${refLabel(c, o.source)}. The other value isn’t used.` } }), 'go', { aria: `Use ${o.value}` }),
             ),
           ),
           h(
             'div',
             { class: 'dl-more' },
-            textButton('Other value', () => draw('other')),
-            textButton('Say it', () => void sayIt()),
-            textButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } })),
-            k.decision && textButton('Cancel', () => draw('view')),
+            smallButton('Type a value', () => draw('other')),
+            smallButton('Say it', () => void sayIt()),
+            smallButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } })),
+            k.decision && smallButton('Cancel', () => draw('view')),
           ),
         )
       let main: Node
@@ -476,7 +478,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
         const d = k.decision
         const o = d.resolution === 'use_option' ? k.options[d.option_index ?? -1] : undefined
         const value = d.resolution === 'exclude' ? 'Not used' : d.resolution === 'custom_value' ? d.value : o ? o.value : describeDecision(d, k, nameOf)
-        const from = d.resolution === 'custom_value' ? 'Your value' : o ? `${nameOf(o.source.source_id)} · ${o.source.ref}` : null
+        const from = d.resolution === 'custom_value' ? 'Your value' : o ? refLabel(c, o.source) : null
         main = h(
           'div',
           { class: 'dl-decided' },

@@ -183,7 +183,9 @@ const CSS = `
   .dl-point-head[aria-expanded=true] .dl-chev { transform: rotate(90deg); }
   .dl-point-body { display: grid; gap: 10px; padding: 0 0 16px; }
   .dl-point-body .ph-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .dl-point-body .ph-chip { padding: 3px 8px; border-radius: 8px; background: var(--surface-2, #151917); }
+  .dl-point-body .ph-chip { padding: 3px 9px; border-radius: 8px; background: rgba(255,255,255,0.05); font-family: inherit; font-size: 12.5px; color: var(--muted, #8b938d); }
+  .dl-card .dl-point-body { padding-bottom: 14px; }
+  .dl-card .dl-point-head .dl-chev { display: none; }
   #phone a.dl-src { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted, #8b938d); text-decoration: none; }
   #phone a.dl-src::after { content: '›'; color: var(--faint, #5d655f); }
   .dl-edit { display: grid; gap: 10px; }
@@ -205,6 +207,9 @@ const CSS = `
   .dl-opts { display: grid; gap: 0; }
   .dl-opt-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .dl-opt-text .ph-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+  .dl-fact .dl-more { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line, rgba(255,255,255,0.08)); }
+  #phone .dl-fact .dl-more .dl-btn { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  #phone .dl-fact .ph-option .dl-btn { min-height: 36px; padding: 0 18px; }
   .dl-more { display: flex; flex-wrap: wrap; gap: 0 2px; margin: -4px -10px -6px; }
   #phone .dl-more .ui-textbtn { min-height: 36px; font-size: 13px; }
   .dl-grid { display: grid; gap: 8px; }

@@ -552,7 +552,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · another value',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
-    after: d => click(d, '.dl-fact button', 'Other value').then(() => {}),
+    after: d => click(d, '.dl-fact button', 'Type a value').then(() => {}),
   },
   {
     id: 'conflicts-voice-recording',
