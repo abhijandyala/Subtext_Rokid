@@ -207,8 +207,9 @@ const CSS = `
   .dl-opts { display: grid; gap: 0; }
   .dl-opt-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .dl-opt-text .ph-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
-  .dl-fact .dl-more { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line, rgba(255,255,255,0.08)); }
-  #phone .dl-fact .dl-more .dl-btn { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  .dl-fact .dl-more { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line, rgba(255,255,255,0.08)); }
+  /* The one way out besides Use: slim, so it never competes with it. */
+  #phone .dl-fact .dl-more .dl-btn { min-height: 28px; padding: 0 12px; font-size: 12.5px; font-weight: 500; }
   #phone .dl-fact .ph-option .dl-btn { min-height: 36px; padding: 0 18px; }
   .dl-more { display: flex; flex-wrap: wrap; gap: 0 2px; margin: -4px -10px -6px; }
   #phone .dl-more .ui-textbtn { min-height: 36px; font-size: 13px; }

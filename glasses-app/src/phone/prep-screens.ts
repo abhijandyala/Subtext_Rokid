@@ -8,7 +8,6 @@ import { ApiError, type Correction, type PhoneApi, type PrepView, type SourceRef
 import { h, render } from './dom'
 import { icon } from './icons'
 import { collapse, expand, turn } from './motion'
-import { canRecord, recordClip, toBase64 } from './voice'
 import { notionButton } from './review'
 import { note, pill } from './ui'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
@@ -408,51 +407,8 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
   const card = (k: Conflict) => {
     const box = h('li', { class: 'dl-fact' })
     const subject = k.subject.toLowerCase()
-    // P13: say the value ("thirty", "make it thirty one", "don't use it"). It's heard by the speech
-    // service, read back here, and saved only on Confirm, like a tapped choice.
-    const voiceMsg = h('p', { class: 'dl-sub', role: 'status' })
-    const heard = async (blob: Blob) => {
-      voiceMsg.textContent = 'Listening…'
-      try {
-        const r = await c.api.call<{ heard: string; proposal: null | { resolution: 'use_option' | 'custom_value' | 'exclude'; option_index?: number; value?: string } }>(
-          'POST',
-          `/talks/${encodeURIComponent(c.talk.talk_id)}/conflicts/${encodeURIComponent(k.conflict_id)}/voice`,
-          { audio_base64: await toBase64(blob), mime: blob.type },
-        )
-        const said = r.heard ? `You said “${r.heard.replace(/[.!?]+$/, '')}”.` : 'Nothing was heard.'
-        const p = r.proposal
-        if (!p) return void (voiceMsg.textContent = `${said} Try again, or tap a value.`)
-        const o = p.resolution === 'use_option' ? k.options[p.option_index ?? -1] : undefined
-        draw({
-          confirm: {
-            body: p.resolution === 'use_option' ? { resolution: 'use_option', option_index: p.option_index } : p.resolution === 'custom_value' ? { resolution: 'custom_value', value: p.value } : { resolution: 'exclude' },
-            question: `${said} ${p.resolution === 'exclude' ? `Don’t use “${subject}”?` : `Use ${o ? o.value : p.value}?`}`,
-            detail: o ? `From ${refLabel(c, o.source)}.` : p.resolution === 'custom_value' ? 'Your value wins over every file.' : 'Neither value is used.',
-          },
-        })
-      } catch (err) {
-        voiceMsg.textContent = err instanceof ApiError ? err.message : 'Couldn’t send the recording.'
-      }
-    }
-    const sayIt = async () => {
-      if (!canRecord()) {
-        // No recording here: pick a recording instead (a phone's voice-memo app works).
-        const pick = h('input', { type: 'file', accept: 'audio/*', capture: 'user', class: 'ph-hidden' })
-        pick.addEventListener('change', () => pick.files?.[0] && void heard(pick.files[0]))
-        box.appendChild(pick)
-        return pick.click()
-      }
-      try {
-        const rec = await recordClip()
-        voiceMsg.textContent = ''
-        render(voiceMsg, h('span', { class: 'dl-btnrow' }, 'Say the value… ', smallButton('Done', () => rec.stop(), 'go')))
-        void heard(await rec.done)
-      } catch {
-        voiceMsg.textContent = 'No microphone here. Tap a value instead.'
-      }
-    }
     const draw = (mode: 'view' | 'choose' | 'other' | { confirm: { body: Record<string, unknown>; question: string; detail: string } }) => {
-      // The values side by side: tap Use on one. Typing or saying another, or dropping the fact, are quieter.
+      // The values side by side: tap Use on one. Typing another is the one quieter way out.
       const choose = () =>
         h(
           'div',
@@ -469,8 +425,6 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
             'div',
             { class: 'dl-more' },
             smallButton('Type a value', () => draw('other')),
-            smallButton('Say it', () => void sayIt()),
-            smallButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } })),
             k.decision && smallButton('Cancel', () => draw('view')),
           ),
         )
@@ -526,8 +480,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
         )
       }
       const notice = notices.get(k.conflict_id)
-      if (typeof mode === 'object') voiceMsg.textContent = ''
-      render(box, h('div', { class: 'dl-fact-head' }, h('h2', null, k.subject)), notice && note(notice, 'warn'), main, voiceMsg)
+      render(box, h('div', { class: 'dl-fact-head' }, h('h2', null, k.subject)), notice && note(notice, 'warn'), main)
     }
     draw('view')
     return box

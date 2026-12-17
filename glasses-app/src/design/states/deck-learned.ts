@@ -139,30 +139,6 @@ async function scriptDocx(): Promise<string> {
   return zip.generateAsync({ type: 'base64' })
 }
 
-/** A stand-in microphone for "Say it" (voice.ts): getUserMedia and MediaRecorder answer without a real mic.
- *  `finish` false: the clip never ends, so "Recording…" stays. true: a clip ends at once and goes to the
- *  laptop, whose voice route (mock.ts) heard "twelve hundred". */
-const fakeMic = (finish: boolean): Edit => () => {
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) } })
-  class FakeRecorder {
-    state: 'inactive' | 'recording' = 'inactive'
-    mimeType = 'audio/webm'
-    ondataavailable: ((e: { data: Blob }) => void) | null = null
-    onstop: (() => void) | null = null
-    start() {
-      this.state = 'recording'
-      if (finish) setTimeout(() => this.stop(), 50)
-    }
-    stop() {
-      if (!finish || this.state !== 'recording') return
-      this.state = 'inactive'
-      this.ondataavailable?.({ data: new Blob(['clip'], { type: 'audio/webm' }) })
-      this.onstop?.()
-    }
-  }
-  ;(window as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeRecorder
-}
-
 // ── what it learned, conflicts ──────────────────────────────────────────────
 
 const deckRef = (n: number, excerpt: string) => ({ source_id: DECK, revision: 1, ref: `slide ${n}`, excerpt })
@@ -553,27 +529,6 @@ export const states: DesignState[] = [
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
     after: d => click(d, '.dl-fact button', 'Type a value').then(() => {}),
-  },
-  {
-    id: 'conflicts-voice-recording',
-    group: 'deck-learned',
-    title: 'Facts that disagree · saying a value',
-    route: `${P}/conflicts`,
-    api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(false)),
-    after: d => click(d, '.dl-fact button', 'Say it').then(() => {}),
-    note: 'After “Say it”: recording until Done (it stops by itself after 6 s). The microphone is a stand-in here.',
-  },
-  {
-    id: 'conflicts-voice-readback',
-    group: 'deck-learned',
-    title: 'Facts that disagree · what you said',
-    route: `${P}/conflicts`,
-    api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(true)),
-    after: async d => {
-      await click(d, '.dl-fact button', 'Say it')
-      await waitFor(d, '.ph-readback', 'You said')
-    },
-    note: 'The laptop heard “twelve hundred” and proposes the deck’s 1,200: read back, saved only on Confirm.',
   },
   {
     id: 'conflicts-stale',

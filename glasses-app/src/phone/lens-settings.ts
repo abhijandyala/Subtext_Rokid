@@ -1,7 +1,7 @@
 // The lens as the settings shape it, for the phone's previews (the Settings tab's sample and the glasses
 // mirror). Pure: what each line says, and the classes for size, position and brightness. The glasses
 // apply the same rules themselves (glasses-rokid); this only has to look like them.
-import type { SubtextSettings } from '../contract/settings'
+import type { CueType, SubtextSettings } from '../contract/settings'
 import type { LensView } from '../lens/view'
 import type { LensLines } from './look'
 
@@ -48,4 +48,22 @@ export const SAMPLE_VIEW: Pick<LensView, 'label' | 'cue' | 'mate' | 'status'> = 
   cue: 'Traction · 1,200 orders a week',
   mate: { sender: 'Maya', text: 'mention the pilot' },
   status: 'Listening',
+}
+
+/** One sample cue per main cue type, in the order the Settings sample prefers them. */
+const SAMPLES: Array<[CueType, string, string]> = [
+  ['next', SAMPLE_VIEW.label!, SAMPLE_VIEW.cue!],
+  ['answer', 'ANSWER · SLIDE 6', 'Payback · 5 weeks a campus'],
+  ['check', 'CHECK · SLIDE 4', '1,200 orders a week · not 1,500'],
+  ['back_to', 'BACK TO · SLIDE 3', 'Why students skip lunch'],
+  ['finish', 'FINISH · SLIDE 4', '4,100 students signed up'],
+  ['skipped', 'SKIPPED · SLIDE 5', 'Pilot · two campuses'],
+  ['your_answer', 'YOUR ANSWER', 'Unit costs · you said later'],
+]
+
+/** The sample for these settings: a cue of the first type that is switched on (NEXT while it is), so
+ *  switching a type off shows on the sample. No main type on: no cue at all, as on the glasses. */
+export function sampleView(s: SubtextSettings): Pick<LensView, 'label' | 'cue' | 'mate' | 'status'> {
+  const on = SAMPLES.find(([t]) => s.cues.types[t])
+  return { ...SAMPLE_VIEW, label: on ? on[1] : null, cue: on ? on[2] : null }
 }

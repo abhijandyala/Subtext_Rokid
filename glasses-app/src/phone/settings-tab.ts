@@ -5,11 +5,11 @@
 // debounced); Lock for pitch day makes the rows read-only. The rules live in settings-model.ts; this
 // only draws them. The same screen, in 'defaults' mode, is the phone-level Settings (#/settings): the
 // defaults for new pitches (GET/PUT /settings/default), without the pitch-only lock and "Save as my default".
-import { PRESETS, normalizeSettings, type PresetName, type SubtextSettings } from '../contract/settings'
+import { CUE_TYPES, PRESETS, normalizeSettings, type PresetName, type SubtextSettings } from '../contract/settings'
 import { ApiError, type PhoneApi, type SettingsDoc } from './api'
 import { h, render } from './dom'
 import { icon } from './icons'
-import { lensClasses, linesFor, SAMPLE_VIEW } from './lens-settings'
+import { lensClasses, linesFor, sampleView } from './lens-settings'
 import { lensPreview } from './look'
 import { fadeAway, fadeIn, MOTION, motionOn, toastIn, toastOut } from './motion'
 import type { PrepContext } from './prep-screens'
@@ -187,20 +187,36 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
     return pending ? pending : null
   })
 
-  const change = (next: SubtextSettings, sample = true) => {
+  /** `sample`: play the sample cue again. `wait`: play the silence before it too (a preset, or the wait itself). */
+  const change = (next: SubtextSettings, sample = true, wait = false) => {
     if (next === s) return
+    const waited = wait || next.cues.wait_ms !== s.cues.wait_ms
     s = next
     queueSave()
-    draw(sample)
+    draw(sample, sample && waited)
   }
 
   // ── drawing ────────────────────────────────────────────────────────────────
-  function drawPreview(type: boolean) {
-    // No caption: the preset is highlighted below and the lock is its own switch. Only the save state (when
-    // there is one) sits on the preview's corner.
-    const box = lensPreview(linesFor(SAMPLE_VIEW, s), { size: 'compact', type })
+  let previewRun = 0
+  function drawPreview(type: boolean, wait = false) {
+    // No caption while there's a cue: the preset is highlighted below and the lock is its own switch. Only
+    // the save state (when there is one) sits on the preview's corner.
+    const run = ++previewRun
+    const view = sampleView(s)
+    const show = (typed: boolean) => {
+      const box = lensPreview(linesFor(view, s), { size: 'compact', type: typed, caption: view.cue === null ? 'No cue type is on' : undefined })
+      box.className += ` ${lensClasses(s)}`
+      // The debug line, where the glasses draw it (session and last key).
+      if (s.lens.debug) box.querySelector('.lens-glass')?.append(h('div', { class: 'ph-sx-debug' }, 's-4f2a · key Enter'))
+      render(preview, box, saveState)
+    }
+    if (!wait || view.cue === null || !motionOn()) return show(type)
+    // The wait, played: an empty lens while the silence counts, then the cue.
+    const box = lensPreview({ label: null, cue: null, mate: null, status: '' }, { size: 'compact' })
     box.className += ` ${lensClasses(s)}`
+    box.querySelector('.lens-glass')?.append(h('div', { class: 'ph-sx-pause', style: `--wait: ${s.cues.wait_ms}ms` }, h('span', null, `You pause · ${s.cues.wait_ms / 1000} s`), h('i')))
     render(preview, box, saveState)
+    setTimeout(() => run === previewRun && show(true), s.cues.wait_ms)
   }
 
   /** Short choices draw as a segmented control (full width, under the label); long ones as a menu. */
@@ -280,14 +296,45 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       const v = getAt(s, key)
       return (row && optionsFor(row, v).find(o => o.value === v)?.label) ?? String(v)
     }
-    if (g === 'lens') return `${opt('lens.text_size')} · ${opt('lens.position')} · ${opt('lens.lines')}`
+    if (g === 'lens') return `${opt('lens.text_size')} · ${opt('lens.position')} · ${s.lens.auto_hide_s ? `cue hides after ${s.lens.auto_hide_s} s` : 'cue stays'}`
     if (g === 'cues') {
       const on = Object.values(s.cues.types).filter(Boolean).length
       return `${opt('cues.wait_ms')} wait · ${on} of ${Object.keys(s.cues.types).length} cues`
     }
-    if (g === 'timing') return `Time cues: ${opt('timing.time_cues').toLowerCase()}`
+    if (g === 'timing') return `Time cues: ${opt('timing.time_cues').toLowerCase()}${warnings().length ? ` · warns at ${warnings().join(', ')}` : ''}`
     if (g === 'controls') return `Tap ${opt('controls.tap').toLowerCase()}`
     return `${s.review.pace_min_wpm}–${s.review.pace_max_wpm} words a minute`
+  }
+
+  /** The fixed time warnings that are on. */
+  const warnings = () => [s.timing.warn_60 && '1:00', s.timing.warn_30 && '0:30', s.timing.warn_0 && '0:00'].filter((w): w is string => !!w)
+
+  /** What these settings do, at a glance, so the presets read apart: three timings as meters, the ten cue
+   *  types (the ones that are off struck through), and the time cues. It follows every change, not only presets. */
+  function glanceEl() {
+    const meter = (label: string, value: string, frac: number) =>
+      h('div', { class: 'ph-sx-meter' }, h('span', { class: 'ph-sx-meter-val' }, value), h('span', { class: 'ph-sx-meter-label' }, label), h('i', { style: `--f: ${Math.min(1, Math.max(0.04, frac)).toFixed(3)}` }))
+    const hide = s.lens.auto_hide_s
+    const gap = s.cues.min_gap_s
+    const time = s.timing.time_cues === 'off' || !s.cues.types.time ? 'No time cues' : s.timing.time_cues === 'end' ? 'Time cues near the end only' : 'Time cues when behind or near the end'
+    const on = CUE_TYPES.filter(t => s.cues.types[t]).length
+    return h(
+      'div',
+      { class: 'ph-sx-glance', role: 'group', 'aria-label': 'What these settings do' },
+      h(
+        'div',
+        { class: 'ph-sx-meters' },
+        meter('silence first', `${s.cues.wait_ms / 1000} s`, s.cues.wait_ms / 3000),
+        meter('on the lens', hide ? `${hide} s` : 'Stays', hide ? hide / 15 : 1),
+        meter('between cues', gap ? `${gap} s` : 'No gap', gap / 20),
+      ),
+      h(
+        'div',
+        { class: 'ph-sx-tags', 'aria-label': `${on} of ${CUE_TYPES.length} cue types on` },
+        CUE_TYPES.map(t => h('span', { class: `ph-sx-tag${s.cues.types[t] ? ' on' : ''}` }, t === 'notes' ? 'NOTES' : (ROWS.find(r => r.key === `cues.types.${t}`)?.label ?? t))),
+      ),
+      h('p', { class: 'ph-sx-time' }, `${time}${warnings().length ? ` · warns at ${warnings().join(', ')}` : ' · no fixed warnings'}`),
+    )
   }
 
   function groupEl(g: Group, label: string) {
@@ -378,8 +425,8 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
     setTimeout(() => toast.firstChild === shown && hide(), 8000)
   }
 
-  function draw(sample: boolean) {
-    drawPreview(sample)
+  function draw(sample: boolean, wait = false) {
+    drawPreview(sample, wait)
     const active = activePreset(s)
     const n = Object.keys(PRESETS).length
     const resetBtn = textButton(
@@ -399,11 +446,12 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
         (Object.keys(PRESETS) as PresetName[]).map(name => {
           const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(active === name), class: `ph-preset${active === name ? ' on' : ''}` }, PRESETS[name].label)
           b.disabled = s.locked
-          b.addEventListener('click', () => change(applyPreset(s, name)))
+          b.addEventListener('click', () => change(applyPreset(s, name), true, true))
           return b
         }),
       ),
       h('p', { class: 'ph-sx-blurb' }, active === 'custom' ? `Custom · ${plural(changes(s).length, 'change')} from ${PRESETS[basePreset(s)].label}` : PRESETS[active].blurb),
+      glanceEl(),
       h('div', { class: 'ph-sx-list' }, !defaults && lockEl(), GROUPS.map(g => groupEl(g.id, g.label))),
       h(
         'div',
@@ -467,6 +515,26 @@ const CSS = `
     font-size: 15px; font-weight: 550; white-space: nowrap; }
   #phone .ph-sx-presets button.ph-preset.on { background: var(--hud, #4dff88); color: #000; }
   .ph-sx-blurb { margin: -4px 4px 0; font-size: 14px; line-height: 1.4; color: var(--muted, #8b938d); text-align: center; }
+
+  /* At a glance: three timings, the cue types, the time cues. */
+  .ph-sx-glance { display: grid; gap: 12px; padding: 14px 14px 12px; border-radius: 18px; background: var(--surface-2, #151917); }
+  .ph-sx-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ph-sx-meter { display: grid; gap: 2px; min-width: 0; }
+  .ph-sx-meter-val { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ph-sx-meter-label { font-size: 11.5px; line-height: 1.25; color: var(--muted, #8b938d); }
+  .ph-sx-meter i { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: rgba(255,255,255,0.08); position: relative; overflow: hidden; }
+  .ph-sx-meter i::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--f) * 100%); border-radius: 2px; background: var(--hud, #4dff88); }
+  .ph-sx-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ph-sx-tag { padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.07); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; white-space: nowrap;
+    color: var(--faint, #5d655f); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.25); }
+  .ph-sx-tag.on { color: var(--hud, #4dff88); border-color: rgba(77,255,136,0.32); text-decoration: none; }
+  .ph-sx-time { margin: 0; font-size: 12.5px; line-height: 1.35; color: var(--muted, #8b938d); }
+  /* The preview while the wait plays, and the debug line. */
+  .ph-sx-pause { display: grid; gap: 8px; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; letter-spacing: 0.04em; color: var(--hud, #4dff88); opacity: .7; }
+  .ph-sx-pause i { display: block; height: 2px; border-radius: 1px; background: rgba(77,255,136,0.18); position: relative; overflow: hidden; }
+  .ph-sx-pause i::after { content: ''; position: absolute; inset: 0; background: var(--hud, #4dff88); transform-origin: left; animation: ph-sx-wait var(--wait) linear both; }
+  @keyframes ph-sx-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .ph-sx-debug { position: absolute; top: 10px; left: 16px; font-family: var(--mono, ui-monospace, monospace); font-size: 10px; letter-spacing: 0.04em; color: var(--hud, #4dff88); opacity: .5; }
 
   /* Rows: the lock, then the groups. Hairlines between. */
   .ph-sx-list { display: grid; }

@@ -206,6 +206,12 @@ everything that enters, `cubic-bezier(.2,.8,.2,1)`, one for exits, `cubic-bezier
 11. Settings: ⚙ inside a pitch changes that pitch (`settingsTab`); `#/settings` (Home's Settings button
    and ⋯ menu) is the same screen on the defaults for new pitches (`defaultSettingsTab`, GET/PUT
    /settings/default), without the pitch-day lock and "Save as my default".
+   Under the presets sits the glance card (`glanceEl`): three meters (silence first, on the lens, between
+   cues), the ten cue types as tags (off ones struck through) and the time-cue line, so Calm, Standard and
+   Coach me read apart and any single change shows there too. Picking a preset, or changing the wait, plays
+   the wait on the sample lens ("You pause · 2 s", then the cue). The sample is a cue of the first type that
+   is on (`sampleView`), and the debug line shows on it when Debug is on. `settings-audit.test.ts` flips
+   every row in `ROWS` and fails if the glasses, the speech service and the review all come out the same.
 9. Keep every function reachable and working: behaviour, API calls, validation, hold-to-end, undo,
    locks. Buttons stay buttons; icon buttons have aria-labels.
 10. Mobile-first at 393×852, no horizontal scroll.

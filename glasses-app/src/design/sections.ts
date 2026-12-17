@@ -44,7 +44,7 @@ export const SECTIONS: Section[] = [
   {
     group: 'deck-learned',
     title: 'Facts that disagree',
-    ids: ['conflicts-unresolved', 'conflicts-checking', 'conflicts-none', 'conflicts-confirm', 'conflicts-other-value', 'conflicts-voice-recording', 'conflicts-voice-readback', 'conflicts-stale', 'conflicts-resolved'],
+    ids: ['conflicts-unresolved', 'conflicts-checking', 'conflicts-none', 'conflicts-confirm', 'conflicts-other-value', 'conflicts-stale', 'conflicts-resolved'],
   },
   { group: 'deck-learned', title: 'Team, timing and teammate notes', ids: ['team-full', 'team-new', 'team-add-presenter', 'team-saved', 'team-invite', 'team-speaker-link', 'team-old-service', 'team-delete-armed'] },
   { group: 'deck-learned', title: 'What’s recorded', ids: ['before-start'] },
