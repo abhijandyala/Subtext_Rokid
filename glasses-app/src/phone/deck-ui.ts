@@ -17,10 +17,12 @@ export function ensureDeckStyles(): void {
   document.head.appendChild(style)
 }
 
-/** A compact pill button for inline steps (Check, Confirm, Use, Save): 'go' green, 'ghost' outlined, 'danger' red. */
+/** A compact pill button for inline steps (Check, Confirm, Use, Save): 'go' green, 'ghost' outlined, 'danger' red.
+ *  Text only; `icon` is for an icon-only button (label null, with `aria`), e.g. the × that removes a new presenter. */
 export function smallButton(label: Kid, onclick?: Click, kind: 'go' | 'ghost' | 'danger' = 'ghost', opts: { icon?: IconName; aria?: string } = {}): HTMLButtonElement {
   ensureDeckStyles()
-  return h('button', { type: 'button', class: `dl-btn ${kind}`, onclick, 'aria-label': opts.aria }, opts.icon && icon(opts.icon, 15), label)
+  const iconOnly = label === null || label === undefined || label === ''
+  return h('button', { type: 'button', class: `dl-btn ${kind}`, onclick, 'aria-label': opts.aria }, iconOnly && opts.icon ? icon(opts.icon, 15) : label)
 }
 
 /** A row of compact buttons. */
@@ -38,19 +40,19 @@ export function sectionLabel(text: Kid, trailing?: Kid): HTMLDivElement {
 /** A tab with nothing to show yet (no deck, reading, all agree): the glasses, then the empty state in the sheet. */
 export function heroEmpty(o: EmptyStateOptions, ...after: Kid[]): HTMLDivElement {
   ensureDeckStyles()
-  return h('div', { class: 'dl-tab dl-front' }, glassesHero({ size: 'large' }), sheet(emptyState({ ...o, icon: undefined }), after))
+  return h('div', { class: 'dl-tab dl-front' }, glassesHero({ size: 'large' }), sheet(emptyState(o), after))
 }
 
-/** A small file thumbnail for a list row: the cover picture, or an icon tile. */
-export function thumb(src: string | null | undefined, alt: string, fallback: IconName = 'FileText'): HTMLElement {
+/** A small file thumbnail for a list row: the cover picture, or a plain tile with a short format name (PDF, TXT). */
+export function thumb(src: string | null | undefined, alt: string, fallback = ''): HTMLElement {
   ensureDeckStyles()
-  return src ? h('img', { class: 'dl-thumb', src, alt }) : h('span', { class: 'dl-thumb tile', 'aria-hidden': 'true' }, icon(fallback, 18))
+  return src ? h('img', { class: 'dl-thumb', src, alt }) : h('span', { class: 'dl-thumb tile', 'aria-hidden': 'true' }, fallback)
 }
 
 /** A plain link that reads like a quiet action ("Go to Deck"). */
-export function quietLink(label: Kid, href: string, ic?: IconName): HTMLAnchorElement {
+export function quietLink(label: Kid, href: string): HTMLAnchorElement {
   ensureDeckStyles()
-  return h('a', { class: 'dl-link', href }, ic && icon(ic, 16), label)
+  return h('a', { class: 'dl-link', href }, label)
 }
 
 const CSS = `
@@ -78,16 +80,13 @@ const CSS = `
   .dl-btnrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
   .dl-thumb { flex: none; width: 56px; height: 34px; border-radius: 7px; object-fit: cover; background: #fff; display: block; }
-  .dl-thumb.tile { display: grid; place-items: center; background: var(--surface-2, #151917); color: var(--muted, #8b938d); }
-  .dl-thumb.tile .ph-ic { vertical-align: 0; }
+  .dl-thumb.tile { display: grid; place-items: center; background: var(--surface-2, #151917); color: var(--muted, #8b938d); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
   #phone a.dl-link { display: inline-flex; align-items: center; gap: 6px; color: var(--hud-soft, #b6ffcf); font-size: 14px; font-weight: 500; text-decoration: none; }
-  #phone a.dl-link .ph-ic { vertical-align: 0; }
 
   /* Deck: the three ways to add, as one quiet row */
   .dl-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  #phone .dl-add > button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 72px; padding: 12px 4px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.07);
+  #phone .dl-add > button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 52px; padding: 10px 4px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.07);
     background: var(--surface-2, #151917); color: var(--text, #f2f5f3); font: inherit; font-size: 13px; font-weight: 500; box-shadow: none; cursor: pointer; width: auto; }
-  #phone .dl-add > button .ph-ic { color: var(--hud, #4dff88); vertical-align: 0; }
   .dl-quiet-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 6px; }
   .dl-quiet-row .ui-info { display: inline-flex; flex-direction: column; align-items: center; }
   .dl-quiet-row .ui-info[open] { flex-basis: 100%; }
@@ -179,7 +178,6 @@ const CSS = `
   #phone .dl-person > button.dl-btn { width: 46px; height: 46px; padding: 0; flex: none; }
   #phone label.dl-wear { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 46px; padding: 0 12px; box-sizing: border-box; border-radius: 14px;
     border: 1px solid rgba(255,255,255,0.1); color: var(--muted, #8b938d); font-size: 13px; font-weight: 500; cursor: pointer; }
-  .dl-wear .ph-ic { vertical-align: 0; }
   #phone .dl-wear input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
   #phone label.dl-wear:has(input:checked) { color: #000; background: var(--hud, #4dff88); border-color: transparent; }
   .dl-wear:has(input:focus-visible) { outline: 2px solid var(--hud, #4dff88); outline-offset: 2px; }

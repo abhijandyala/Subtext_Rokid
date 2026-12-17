@@ -5,7 +5,6 @@
 // Saving sends one PUT /talks/:id; notes-service relays it to the assistant as talk_upsert.
 import { ApiError, type Presenter } from './api'
 import { h, render } from './dom'
-import { icon } from './icons'
 import type { PrepContext } from './prep-screens'
 import { copyText } from './review'
 import { list, note, pill, row, textButton } from './ui'
@@ -59,7 +58,6 @@ function planCard(c: PrepContext): HTMLElement {
           'label',
           { class: 'dl-wear', title: 'Wears the glasses' },
           h('input', { type: 'radio', name: 'wearer', checked: p.presenter_id === wearer, 'aria-label': `${p.name || 'This presenter'} wears the glasses`, onchange: () => ((wearer = p.presenter_id), touch(), draw()) }),
-          icon('Glasses', 16),
           'Glasses',
         ),
         p.isNew && smallButton(null, () => (people.splice(i, 1), touch(), draw()), 'ghost', { icon: 'X', aria: 'Remove' }),
@@ -113,7 +111,7 @@ function planCard(c: PrepContext): HTMLElement {
     render(
       box,
       sectionLabel('Presenters'),
-      h('div', { class: 'dl-group' }, rows, buttonRow(textButton('Add a presenter', () => (people.push({ presenter_id: newPresenterId(), name: '', wears_glasses: false, isNew: true }), touch(), draw()), { icon: 'Plus' }))),
+      h('div', { class: 'dl-group' }, rows, buttonRow(textButton('Add a presenter', () => (people.push({ presenter_id: newPresenterId(), name: '', wears_glasses: false, isNew: true }), touch(), draw())))),
       h(
         'div',
         { class: 'dl-switch-row' },
@@ -124,7 +122,7 @@ function planCard(c: PrepContext): HTMLElement {
       ),
       sections.length > 0 && sectionLabel('Sections', limitOn && sum),
       sections.length > 0 && h('div', { class: 'dl-group' }, sectionRows),
-      buttonRow(smallButton('Save team and timing', () => void save(), 'ghost', { icon: 'Check' })),
+      buttonRow(smallButton('Save team and timing', () => void save(), 'ghost')),
       msg,
     )
   }
@@ -234,14 +232,14 @@ async function teammatesCard(c: PrepContext): Promise<HTMLElement> {
             h('a', { href: invite.url, target: '_blank', rel: 'noopener' }, invite.url),
             h('p', { class: 'dl-sub' }, 'One use · 15 minutes · they press Join'),
             buttonRow(
-              smallButton('Copy link', async () => (msg.textContent = (await copyText(invite!.url)) ? 'Link copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost', { icon: 'Copy' }),
-              typeof navigator.share === 'function' && smallButton('Share', () => void navigator.share({ title: 'Join my talk on Telegram', url: invite!.url }).catch(() => {}), 'ghost', { icon: 'Share2' }),
+              smallButton('Copy link', async () => (msg.textContent = (await copyText(invite!.url)) ? 'Link copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost'),
+              typeof navigator.share === 'function' && smallButton('Share', () => void navigator.share({ title: 'Join my talk on Telegram', url: invite!.url }).catch(() => {}), 'ghost'),
               smallButton('Done', () => ((invite = null), (adding = false), void draw())),
             ),
           )
         : adding || !mates.length
-          ? h('div', { class: 'dl-invite-form' }, recipient, name, buttonRow(smallButton('Invite a teammate', () => void makeInvite(), 'ghost', { icon: 'Users' })))
-          : buttonRow(textButton('Invite a teammate', () => ((adding = true), void draw()), { icon: 'Plus' })),
+          ? h('div', { class: 'dl-invite-form' }, recipient, name, buttonRow(smallButton('Invite a teammate', () => void makeInvite(), 'ghost')))
+          : buttonRow(textButton('Invite a teammate', () => ((adding = true), void draw()))),
       msg,
     )
     // While an invite is showing, look for the teammate joining.
@@ -310,7 +308,7 @@ async function speakerTelegram(c: PrepContext): Promise<HTMLElement> {
             { class: 'dl-invite' },
             h('a', { href: inv.url, target: '_blank', rel: 'noopener' }, inv.url),
             h('p', { class: 'dl-sub' }, 'Open it in Telegram and press Link · one use · 15 minutes'),
-            buttonRow(smallButton('Copy link', async () => (msg.textContent = (await copyText(inv.url)) ? 'Copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost', { icon: 'Copy' }), smallButton('Done', () => void draw())),
+            buttonRow(smallButton('Copy link', async () => (msg.textContent = (await copyText(inv.url)) ? 'Copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost'), smallButton('Done', () => void draw())),
           ),
           msg,
         )

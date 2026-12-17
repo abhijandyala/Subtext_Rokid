@@ -83,10 +83,9 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
         'div',
         { class: 'ph-sx-error' },
         emptyState({
-          icon: api ? 'CircleAlert' : 'WifiOff',
           title: api ? 'Couldn’t load settings' : 'Laptop offline',
           line: api ? (err as ApiError).message : 'Check the laptop is on and on this Wi-Fi.',
-          action: h('button', { type: 'button', class: 'ph-sx-ghost', onclick: () => c.refresh() }, icon('RefreshCw', 16), 'Try again'),
+          action: h('button', { type: 'button', class: 'ph-sx-ghost', onclick: () => c.refresh() }, 'Try again'),
         }),
       ),
     )
@@ -158,7 +157,7 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
     const box = lensPreview(linesFor(SAMPLE_VIEW, s), { size: 'compact', type, caption: presetLabel(s) })
     box.className += ` ${lensClasses(s)}`
     const caption = box.querySelector('.lens-caption')
-    if (caption) caption.append(s.locked ? h('span', { class: 'ph-sx-locked', title: 'Locked for pitch day' }, icon('Lock', 12)) : '', saveState)
+    if (caption) caption.append(s.locked ? h('span', { class: 'ph-sx-locked', title: 'Locked for pitch day' }, 'Locked') : '', saveState)
     render(preview, box)
   }
 
@@ -267,7 +266,7 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
         { class: 'ph-sx-body' },
         g === 'timing' && !c.talk.time_limit_s && note('These need a time limit. Set one under Team.'),
         rows.map((r, i) => [i === firstType && h('p', { class: 'ph-sx-subhead' }, 'Cue types'), itemEl(r)]),
-        n > 0 && !s.locked && textButton(`Reset ${label.toLowerCase()} to preset`, () => change(resetGroup(s, g)), { icon: 'RotateCcw' }),
+        n > 0 && !s.locked && textButton(`Reset ${label.toLowerCase()} to preset`, () => change(resetGroup(s, g))),
       ),
     )
     d.open = open.has(g)
@@ -289,7 +288,6 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
       h(
         'label',
         { class: `ph-sx-lock${s.locked ? ' on' : ''}` },
-        h('span', { class: 'ph-sx-lock-icon' }, icon(s.locked ? 'Lock' : 'LockOpen', 18)),
         h('span', { class: 'ph-sx-sum-text' }, h('span', { class: 'ph-sx-sum-title' }, 'Lock for pitch day'), s.locked && h('span', { class: 'ph-sx-sum-sub' }, 'Read-only')),
         box,
       ),
@@ -316,7 +314,7 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
       addEventListener('hashchange', () => toast.remove(), { once: true })
     }
     toast.classList.toggle('danger', danger)
-    render(toast, h('span', null, text), undo && h('button', { onclick: () => ((toast.hidden = true), undo()) }, icon('Undo2', 14), 'Undo'))
+    render(toast, h('span', null, text), undo && h('button', { onclick: () => ((toast.hidden = true), undo()) }, 'Undo'))
     toast.hidden = false
     const shown = toast.firstChild
     setTimeout(() => toast.firstChild === shown && (toast.hidden = true), 8000)
@@ -333,7 +331,6 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
         change(resetAll(s))
         showToast(`Reset to ${presetLabel(s)}.`, () => change(before))
       },
-      { icon: 'RotateCcw' },
     )
     resetBtn.disabled = s.locked
     render(
@@ -387,7 +384,7 @@ const CSS = `
   #phone .ph-sx-preview .lens { border-radius: 22px; }
   #phone .ph-sx-preview .lens-caption { padding: 10px 16px; }
   .ph-sx-save { margin-left: auto; }
-  .ph-sx-locked { display: inline-grid; color: var(--text, #f2f5f3); }
+  .ph-sx-locked { color: var(--text, #f2f5f3); font-weight: 500; }
 
   /* The sheet: black surface, rounded top. Inside a design-system sheet already, it goes flat. */
   .ph-sx-sheet { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); background: var(--sheet, #0c0f0e); border-radius: 28px 28px 0 0;
@@ -410,9 +407,6 @@ const CSS = `
   .ph-sx-list > * + * { box-shadow: inset 0 1px 0 var(--line, rgba(255,255,255,0.08)); }
   #phone .ph-sx-lock, .ph-sx-group > summary { display: flex; align-items: center; gap: 14px; min-height: 62px; padding: 10px 2px; box-sizing: border-box; cursor: pointer; }
   #phone .ph-sx-lock { color: var(--text, #f2f5f3); font-size: 15px; }
-  .ph-sx-lock-icon { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.06); color: var(--muted, #8b938d); }
-  .ph-sx-lock-icon .ph-ic { vertical-align: 0; }
-  .ph-sx-lock.on .ph-sx-lock-icon { background: rgba(77,255,136,0.14); color: var(--hud, #4dff88); }
   .ph-sx-sum-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .ph-sx-sum-title { font-size: 16px; font-weight: 550; letter-spacing: -0.01em; }
   .ph-sx-sum-sub { font-size: 13px; color: var(--muted, #8b938d); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -466,5 +460,4 @@ const CSS = `
   .ph-sx-error { padding: 40px 0 10px; }
   #phone button.ph-sx-ghost { min-height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); background: none; box-shadow: none;
     color: var(--text, #f2f5f3); font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
-  #phone button.ph-sx-ghost .ph-ic { vertical-align: 0; }
 `

@@ -17,6 +17,7 @@ import { startTab } from './start-tab'
 import { doneBar, openEdits } from './done'
 import type { LensMirror } from './g2-lens'
 import { setupSteps } from './setup-steps'
+import { lastOpened, openedHere, openedLabel, readOpened, recordOpened, sortByOpened } from './opened'
 import { createSamplePitch, newTalkScreen, SAMPLE_PITCH_TITLE } from './new-talk'
 import { icon } from './icons'
 import { FONT_FACE } from './look'
@@ -99,6 +100,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     if (parts[0] === 'setup' || !api) return setupScreen()
     try {
       if (parts[0] === 'talk' && parts[1]) {
+        recordOpened(parts[1])
         const c = ctx(parts[1])
         if (parts[2] === 'paste') return await pasteScreen(main, c, parts[3] === 'note' ? 'note' : parts[3] === 'replace' && parts[4] ? { replace: parts[4] } : 'text')
         if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'))
@@ -122,20 +124,20 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     return notice && location.hash === noticeHash ? note(notice, 'ok') : null
   }
 
-  /** A screen that couldn't load: icon, a short title, one line, Retry (and a way back to setup). */
+  /** A screen that couldn't load: a short title, one line, Retry (and a way back to setup). */
   function errorCard(err: unknown) {
     const status = err instanceof ApiError ? err.status : -1
-    const [title, line, ic]: [string, string, 'WifiOff' | 'Lock' | 'CircleAlert'] =
+    const [title, line]: [string, string] =
       status === 0
-        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.', 'WifiOff']
+        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.']
         : status === 401
-          ? ['Setup link expired', 'Run npm run phone-setup again on the laptop.', 'Lock']
-          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.', 'CircleAlert']
+          ? ['Setup link expired', 'Run npm run phone-setup again on the laptop.']
+          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.']
     return page(
       topBar(),
       glassesHero({ status: 'warn', statusLabel: title }),
       sheet(
-        emptyState({ icon: ic, title, line, action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
+        emptyState({ title, line, action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
         status === 401 ? null : actions(textButton('Laptop connection', () => go('#/setup'))),
       ),
     )
@@ -154,8 +156,8 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     render(
       main,
       page(
-        topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe', icon: 'Info' }])] }),
-        glassesHero({ size: 'large' }),
+        topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
+        glassesHero({ size: 'large', pose: 'held' }),
         sheet(
           linkProblem && note(linkProblem, link.error ? 'danger' : 'ok'),
           screenTitle('Connect to your laptop'),
@@ -195,24 +197,26 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       const t = all.find(x => x.talk_id === 'talk-demo') ?? all[all.length - 1]
       opts.useTalk?.(t.talk_id, t.wearer_presenter_id)
     }
-    // The glasses' talk first, then the newest.
-    const talks = all.sort((a, b) => Number(b.talk_id === opts.glassesTalkId) - Number(a.talk_id === opts.glassesTalkId) || b.created_at.localeCompare(a.created_at))
+    // The one this phone opened last first (never opened here: when it was made).
+    const opened = readOpened()
+    const talks = sortByOpened(all, opened)
     const [preps, glassesView] = await Promise.all([Promise.all(talks.map(t => api!.prep(t.talk_id).catch(() => null))), opts.rehearse ? api!.glasses().catch(() => null) : Promise.resolve(undefined)])
     // Making the sample pitch reports here (one line in the sheet).
     const sampleStatus = h('p', { class: 'ui-note', role: 'status' })
     const status = glassesStatus(glassesView)
     const menu = overflowMenu([
-      talks.length > 0 && { label: 'Past pitches', href: '#/live', icon: 'RotateCcw' },
+      talks.length > 0 && { label: 'Past pitches', href: '#/live' },
       opts.rehearse && sampleItem(talks, sampleStatus),
-      { label: 'Phone check', href: '#/probe', icon: 'Info' },
-      { label: 'Laptop connection', href: '#/setup', icon: 'Laptop' },
-      opts.dev && { label: 'Live', href: '#/live', icon: 'Play' },
+      { label: 'Phone check', href: '#/probe' },
+      { label: 'Laptop connection', href: '#/setup' },
+      opts.dev && { label: 'Live', href: '#/live' },
     ])
     render(
       main,
       page(
         topBar({ actions: [menu] }),
-        glassesHero({ size: 'large' }),
+        // Glasses that aren't connected show their display dimmed (the cue isn't live).
+        glassesHero({ size: 'large', display: status?.lit !== false }),
         status && h('div', { class: 'hm-status' }, status.el, status.hint && info(status.hint, 'How to connect')),
         sheet(
           noticeCard(),
@@ -220,14 +224,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
           talks.length
             ? [
                 screenTitle('Your pitches'),
-                list(...talks.map((t, i) => talkCard(t, preps[i]))),
-                actions(primaryButton('New pitch', () => go('#/new'), { icon: 'Plus' })),
+                list(...talks.map((t, i) => talkCard(t, preps[i], lastOpened(t, opened), openedHere(t, opened)))),
+                actions(primaryButton('New pitch', () => go('#/new'))),
               ]
             : [
                 screenTitle('Never lose your place'),
                 oneLiner('Pause, and your glasses show your next point.'),
                 actions(
-                  primaryButton('Upload your deck', () => go('#/new'), { icon: 'Upload' }),
+                  primaryButton('Upload your deck', () => go('#/new')),
                   opts.rehearse && SAMPLES.includes('sample-pitch') && textButton('Try the sample pitch', () => void createSamplePitch(newTalkCtx(), sampleStatus)),
                 ),
               ],
@@ -240,65 +244,53 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   const newTalkCtx = () => ({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
 
   /** The glasses' state (GET /glasses) as one short pill under the hero; a running pitch links to Live. */
-  function glassesStatus(v: GlassesView | null | undefined): { el: HTMLElement; hint?: string } | null {
+  /** The glasses' state on Home: a pill (and a hint), and whether their display is lit (lit: false dims the hero's cue). */
+  function glassesStatus(v: GlassesView | null | undefined): { el: HTMLElement; hint?: string; lit: boolean } | null {
     // A rehearsal running on this device comes first: it's what Live shows.
-    if (opts.session?.running()) return { el: h('a', { class: 'hm-pill-link', href: '#/live' }, pill('Pitch running', 'ok'), icon('ChevronRight', 14)) }
+    if (opts.session?.running()) return { el: h('a', { class: 'hm-pill-link', href: '#/live' }, pill('Pitch running', 'ok'), icon('ChevronRight', 14)), lit: true }
     if (v === undefined) return null
     const run = v?.run && (v.run.state === 'starting' || v.run.state === 'live' || v.run.state === 'ending') ? v.run : null
-    if (run) return { el: h('a', { class: 'hm-pill-link', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, pill('Live on glasses', 'ok'), icon('ChevronRight', 14)) }
-    if (!v) return { el: pill('Laptop offline', 'warn') }
-    if (v.link !== 'connected') return { el: pill('Cue server offline', 'warn') }
-    if (!v.connected) return { el: pill('Glasses not connected', 'off'), hint: 'Say “Hi Rokid, open Subtext” on the glasses.' }
+    if (run) return { el: h('a', { class: 'hm-pill-link', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, pill('Live on glasses', 'ok'), icon('ChevronRight', 14)), lit: true }
+    if (!v) return { el: pill('Laptop offline', 'warn'), lit: false }
+    if (v.link !== 'connected') return { el: pill('Cue server offline', 'warn'), lit: false }
+    if (!v.connected) return { el: pill('Glasses not connected', 'off'), hint: 'Say “Hi Rokid, open Subtext” on the glasses.', lit: false }
     const battery = typeof v.device?.battery === 'number' ? ` · ${Math.round(v.device.battery)}%` : ''
-    return { el: pill(`Glasses ready${battery}`, 'ok') }
+    return { el: pill(`Glasses ready${battery}`, 'ok'), lit: true }
   }
 
   /** The sample pitch, in the ⋯ menu: opens it, or makes it first (reporting in `status`). */
   function sampleItem(talks: Talk[], status: HTMLElement): MenuItem | null {
     if (!SAMPLES.includes('sample-pitch')) return null
     const sample = talks.find(t => t.title === SAMPLE_PITCH_TITLE)
-    if (sample) return { label: 'Sample pitch', href: `#/talk/${encodeURIComponent(sample.talk_id)}/start`, icon: 'Play' }
-    return { label: 'Try the sample pitch', icon: 'Play', onclick: () => void createSamplePitch(newTalkCtx(), status) }
+    if (sample) return { label: 'Sample pitch', href: `#/talk/${encodeURIComponent(sample.talk_id)}/start` }
+    return { label: 'Try the sample pitch', onclick: () => void createSamplePitch(newTalkCtx(), status) }
   }
 
-  /** A pitch on the home screen: one row. Its title, what's next in a few words, a tap to it. */
-  function talkCard(t: Talk, p: PrepView | null) {
+  /**
+   * A pitch on the home screen: one row, its name and when this phone last opened it ("Added …" if it never
+   * has: then openedAt is when it was made). A tap goes to its next step.
+   */
+  function talkCard(t: Talk, p: PrepView | null, openedAt: number, wasOpened: boolean) {
     const path = `#/talk/${encodeURIComponent(t.talk_id)}`
-    const onGlasses = t.talk_id === opts.glassesTalkId
-    const steps = setupSteps(t, p, onGlasses)
-    const next = steps.find(s => s.state !== 'done' && s.state !== 'optional')
-    const ready = !next || next.href === `${path}/start`
-    const facts = steps.find(s => s.state === 'optional') ? (p?.unresolved ?? 0) : 0
-    const sub = ready
-      ? h('span', { class: 'hm-ready' }, facts ? `Ready · ${facts} fact${facts === 1 ? '' : 's'} to pick` : 'Ready to start')
-      : next.state === 'waiting'
-        ? next.detail
-        : next.href.endsWith('/material')
-          ? 'Add your deck'
-          : 'Check what it learned'
-    return row({
-      title: t.title,
-      sub,
-      href: next?.href ?? `${path}/start`,
-      leading: h('span', { class: `hm-lead${onGlasses ? ' on' : ''}`, title: onGlasses ? 'On the glasses' : undefined }, icon(onGlasses ? 'Glasses' : 'FileText', 20), onGlasses && h('span', { class: 'ph-hidden' }, 'On glasses')),
-    })
+    const next = setupSteps(t, p, t.talk_id === opts.glassesTalkId).find(s => s.state !== 'done' && s.state !== 'optional')
+    return row({ title: t.title, sub: openedLabel(openedAt, new Date(), wasOpened ? 'Opened' : 'Added'), href: next?.href ?? `${path}/start` })
   }
 
   /** Delete the talk and everything kept for it: on the Team screen, two taps (like End). */
   function deleteCard(t: Talk) {
     const msg = h('p', { class: 'ui-note danger', role: 'status' })
     const hint = h('p', { class: 'hm-delete-hint', hidden: true }, 'Its deck, sessions and reviews go too. This can’t be undone.')
-    const btn = h('button', { type: 'button', class: 'danger hm-delete-btn' }, icon('Trash2', 16), 'Delete this pitch')
+    const btn = h('button', { type: 'button', class: 'danger hm-delete-btn' }, 'Delete this pitch')
     let armed = false
     btn.addEventListener('click', async () => {
       if (!armed) {
         armed = true
         hint.hidden = false
-        btn.replaceChildren(icon('Trash2', 16), `Tap again to delete “${t.title}”`)
-        setTimeout(() => ((armed = false), (hint.hidden = true), btn.replaceChildren(icon('Trash2', 16), 'Delete this pitch')), 5000)
+        btn.replaceChildren(`Tap again to delete “${t.title}”`)
+        setTimeout(() => ((armed = false), (hint.hidden = true), btn.replaceChildren('Delete this pitch')), 5000)
         return
       }
-      await deleteTalk(t, btn, msg, () => btn.replaceChildren(icon('Trash2', 16), 'Delete this pitch'))
+      await deleteTalk(t, btn, msg, () => btn.replaceChildren('Delete this pitch'))
     })
     return h('div', { class: 'hm-delete' }, btn, hint, msg)
   }
@@ -325,14 +317,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     ensureHomeStyles()
     const host = document.getElementById('phone') ?? document.body
     const msg = h('p', { class: 'ui-note danger', role: 'status' })
-    const btn = h('button', { type: 'button', class: 'danger hm-confirm-btn' }, icon('Trash2', 18), 'Delete this pitch')
+    const btn = h('button', { type: 'button', class: 'danger hm-confirm-btn' }, 'Delete this pitch')
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     const close = () => {
       layer.remove()
       removeEventListener('hashchange', close)
       document.removeEventListener('keydown', onKey)
     }
-    btn.addEventListener('click', () => void deleteTalk(t, btn, msg, () => btn.replaceChildren(icon('Trash2', 18), 'Delete this pitch')))
+    btn.addEventListener('click', () => void deleteTalk(t, btn, msg, () => btn.replaceChildren('Delete this pitch')))
     const layer = h(
       'div',
       { class: 'ui-menu-layer' },
@@ -400,10 +392,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const showFacts = facts > 0 || prep.conflicts.length > 0 || tab === 'conflicts'
     const menu = overflowMenu(
       [
-        { label: 'Team and timing', href: `${path}/team`, icon: 'Users' },
-        showFacts && { label: 'Facts that disagree', href: `${path}/conflicts`, icon: 'CircleAlert', badge: facts || null },
-        { label: 'What’s recorded', href: `${path}/before-start`, icon: 'Info' },
-        { label: 'Delete this pitch', icon: 'Trash2', danger: true, onclick: () => confirmDelete(talk) },
+        { label: 'Team and timing', href: `${path}/team` },
+        showFacts && { label: 'Facts that disagree', href: `${path}/conflicts`, badge: facts || null },
+        { label: 'What’s recorded', href: `${path}/before-start` },
+        { label: 'Delete this pitch', danger: true, onclick: () => confirmDelete(talk) },
       ],
       { label: 'More for this pitch' },
     )
@@ -507,7 +499,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     })
     const screen = page(
       topBar({ back: api ? '#/' : '#/setup' }),
-      sheet(screenTitle('Phone check'), status, rows, field('Try a paste', paste), actions(primaryButton('Try picking a PDF', () => fileIn.click(), { icon: 'FileText' })), fileIn),
+      sheet(screenTitle('Phone check'), status, rows, field('Try a paste', paste), actions(primaryButton('Try picking a PDF', () => fileIn.click())), fileIn),
     )
     screen.classList.add('hm-dense')
     render(main, screen)
@@ -810,10 +802,6 @@ function ensureHomeStyles() {
     #phone a.hm-pill-link { display: inline-flex; align-items: center; gap: 2px; color: var(--hud); text-decoration: none; }
     .hm-status .ui-info { position: relative; }
     .hm-status .ui-info p { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); width: max-content; max-width: 260px; z-index: 2; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); text-align: center; }
-    .hm-lead { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(255,255,255,0.05); color: var(--muted); }
-    .hm-lead.on { background: rgba(77,255,136,0.1); color: var(--hud); }
-    .hm-lead .ph-ic { vertical-align: 0; }
-    .hm-ready { color: var(--hud); }
     /* The pitch shell: back, ⚙, ⋯; the title; the stepper; then the step's own content. */
     .hm-pitch-head { display: grid; gap: 10px; padding: 2px 20px 14px; }
     #phone .hm-pitch-head h1.hm-pitch-title { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; overflow-wrap: anywhere; }

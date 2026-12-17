@@ -229,7 +229,7 @@ export const states: DesignState[] = [
     group: 'home',
     title: 'Your pitches · glasses ready',
     route: '#/',
-    note: 'Four pitches as rows (title, next step in a few words). Glasses at 78 %: a pill under the hero.',
+    note: 'Four pitches as rows: the name and when this phone last opened it (today, yesterday, a date), newest first. Glasses at 78 %: a pill under the hero.',
   },
   {
     id: 'home-with-sample',
@@ -237,7 +237,7 @@ export const states: DesignState[] = [
     title: 'Your pitches · with the sample',
     route: '#/',
     api: w => withSamplePitch(w),
-    note: 'A pitch titled as the sample turns the ⋯ menu’s “Try the sample pitch” into “Sample pitch”.',
+    note: 'A pitch titled as the sample turns the ⋯ menu’s “Try the sample pitch” into “Sample pitch”. Never opened here, it says “Added today” and sorts by when it was made (8 min ago).',
   },
   {
     id: 'home-flash',
@@ -252,11 +252,12 @@ export const states: DesignState[] = [
     title: 'Your pitches · pitch deleted',
     route: `#/talk/${CAMPUS}/team`,
     after: async d => {
-      const btn = await waitFor(d, 'button.danger', 'Delete this pitch')
+      const btn = await waitFor(d, 'button.danger', 'Delete this pitch', 15_000)
       btn.click()
       await sleep(60)
       btn.click()
-      await waitFor(d, '.ui-note', 'Deleted')
+      // Long wait: under the whole canvas's load (every frame drawing at once) the delete can take a while.
+      await waitFor(d, '.ui-note', 'Deleted', 15_000)
     },
     note: 'Team → Delete this pitch, tapped twice, lands here. Campus Crate is gone, so the glasses move to another pitch.',
   },

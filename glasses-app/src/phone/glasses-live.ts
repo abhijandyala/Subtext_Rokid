@@ -8,7 +8,6 @@ import { h, render } from './dom'
 import { startProblem } from './glasses-start'
 import { deviceLine, elapsedMs, endPressed, GlassesMirror, NEW_TRACK, trackLive, type LiveScreen, type LiveTrack } from './glasses-state'
 import { glassesHero } from './hero'
-import { icon } from './icons'
 import { lensClasses, linesFor } from './lens-settings'
 import { clock, clockRow, ensureLiveStyles, stage, statusChip, timeLeft } from './live'
 import { lensPreview } from './look'
@@ -27,7 +26,7 @@ export interface GlassesLiveContext {
 function holdButton(label: string, onConfirm: () => void) {
   const fill = h('span', { class: 'ph-hold-fill', 'aria-hidden': 'true' })
   const text = h('span', null, label)
-  const b = h('button', { type: 'button', class: 'danger lv-end ph-hold' }, fill, icon('Square', 16), text)
+  const b = h('button', { type: 'button', class: 'danger lv-end ph-hold' }, fill, text)
   let t: ReturnType<typeof setTimeout> | null = null
   let armed = false
   const cancel = () => {
@@ -189,15 +188,15 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
         case 'idle':
           show({
             middle: hero(last?.connected ? 'ok' : 'off'),
-            sheet: [screenTitle('Nothing running'), actions(primaryButton('Start', () => c.go(startPath), { icon: 'Play' }), textButton('Past pitches', () => c.go('#/live')))],
+            sheet: [screenTitle('Nothing running'), actions(primaryButton('Start', () => c.go(startPath)), textButton('Past pitches', () => c.go('#/live')))],
           })
           break
         case 'starting':
           show({ middle: hero('warn'), sheet: [screenTitle('Starting…'), oneLiner('Waiting for the glasses’ mic.'), msg] })
           break
         case 'start_failed': {
-          const again = primaryButton('Try again', () => void retryStart(again), { icon: 'RefreshCw' })
-          show({ middle: hero('warn'), sheet: [emptyState({ icon: 'CircleAlert', title: 'Didn’t start', line: s.error }), msg, actions(again)] })
+          const again = primaryButton('Try again', () => void retryStart(again))
+          show({ middle: hero('warn'), sheet: [emptyState({ title: 'Didn’t start', line: s.error }), msg, actions(again)] })
           break
         }
         case 'live':
@@ -220,10 +219,10 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
           show({
             middle: hero('warn'),
             sheet: [
-              emptyState({ icon: 'Clock', title: 'Review not ready', line: 'Long pitches take a little longer.' }),
+              emptyState({ title: 'Review not ready', line: 'Long pitches take a little longer.' }),
               msg,
               actions(
-                primaryButton('Check again', () => ((track = { ...track, endingSince: Date.now() }), (shownKey = ''), void poll()), { icon: 'RefreshCw' }),
+                primaryButton('Check again', () => ((track = { ...track, endingSince: Date.now() }), (shownKey = ''), void poll())),
                 textButton('Past pitches', () => c.go('#/live')),
               ),
             ],
@@ -259,7 +258,7 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
       // glasses keep turning and the sheet doesn't slide in again twice a second).
       if (!screen && !offlineShown) {
         offlineShown = true
-        show({ middle: hero('warn'), sheet: [emptyState({ icon: 'WifiOff', title: 'Laptop offline', line: 'Retrying…' })] })
+        show({ middle: hero('warn'), sheet: [emptyState({ title: 'Laptop offline', line: 'Retrying…' })] })
       }
     } finally {
       busy = false

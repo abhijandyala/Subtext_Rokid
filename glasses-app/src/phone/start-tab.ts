@@ -16,7 +16,7 @@ export function startTab(body: HTMLElement, c: PrepContext, rehearse: boolean) {
   msg.classList.add('st-msg', 'ph-start-msg')
 
   if (c.talk.talk_id !== g.talkId) {
-    const use = primaryButton('Use this talk', () => void ((msg.textContent = g.useHere?.(c.talk) ?? ''), msg.textContent || c.refresh()), { icon: 'Glasses', disabled: !g.useHere })
+    const use = primaryButton('Use this talk', () => void ((msg.textContent = g.useHere?.(c.talk) ?? ''), msg.textContent || c.refresh()), { disabled: !g.useHere })
     ui.setStatus(pill('Another talk picked', 'off'))
     ui.setSheet(screenTitle('Use this talk'), oneLiner('The glasses run another talk.'), msg, actions(use))
     return

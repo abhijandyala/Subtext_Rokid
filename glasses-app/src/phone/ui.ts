@@ -75,16 +75,16 @@ export function field(label: string, input: HTMLInputElement | HTMLTextAreaEleme
   return el
 }
 
-/** The screen's one main action: a full-width green pill. Keeps the `primary` class (design hooks use it). */
-export function primaryButton(label: Kid, onclick?: Click, opts: { icon?: IconName; disabled?: boolean } = {}): HTMLButtonElement {
+/** The screen's one main action: a full-width green pill, text only. Keeps the `primary` class (design hooks use it). */
+export function primaryButton(label: Kid, onclick?: Click, opts: { disabled?: boolean } = {}): HTMLButtonElement {
   ensureUiStyles()
-  return h('button', { type: 'button', class: 'primary ui-primary', onclick, disabled: opts.disabled }, opts.icon && icon(opts.icon, 18), label)
+  return h('button', { type: 'button', class: 'primary ui-primary', onclick, disabled: opts.disabled }, label)
 }
 
 /** A quiet secondary action: text only (e.g. "Forget this laptop"). danger: red, for destructive ones. */
-export function textButton(label: Kid, onclick?: Click, opts: { danger?: boolean; icon?: IconName } = {}): HTMLButtonElement {
+export function textButton(label: Kid, onclick?: Click, opts: { danger?: boolean } = {}): HTMLButtonElement {
   ensureUiStyles()
-  return h('button', { type: 'button', class: `ui-textbtn${opts.danger ? ' danger' : ''}`, onclick }, opts.icon && icon(opts.icon, 16), label)
+  return h('button', { type: 'button', class: `ui-textbtn${opts.danger ? ' danger' : ''}`, onclick }, label)
 }
 
 /** A round icon-only button with an aria-label. `action`: a click handler, or an href (renders a link). */
@@ -122,7 +122,6 @@ export interface MenuItem {
   onclick?: () => void
   /** Red, for destructive items. */
   danger?: boolean
-  icon?: IconName
   /** A small count after the label (e.g. facts that disagree). */
   badge?: string | number | null
 }
@@ -153,7 +152,7 @@ function openMenu(btn: HTMLButtonElement, items: MenuItem[], label: string) {
     if (btn.isConnected) btn.focus()
   }
   const entry = (it: MenuItem) => {
-    const body = [it.icon && icon(it.icon, 20), h('span', { class: 'ui-menu-label' }, it.label), it.badge ? h('span', { class: 'ui-badge' }, String(it.badge)) : null]
+    const body = [h('span', { class: 'ui-menu-label' }, it.label), it.badge ? h('span', { class: 'ui-badge' }, String(it.badge)) : null]
     const cls = `ui-menu-item${it.danger ? ' danger' : ''}`
     if (it.href) return h('a', { class: cls, role: 'menuitem', href: it.href, onclick: () => setTimeout(close, 0) }, body)
     return h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => (close(), it.onclick?.()) }, body)
@@ -173,7 +172,7 @@ export interface RowOptions {
   sub?: Kid
   href?: string
   onclick?: Click
-  /** Before the text (an icon, a small hero). */
+  /** Before the text: a picture that is content (a page thumbnail), never a decorative icon. */
   leading?: Kid
   /** After the text; default a chevron when the row goes somewhere. Pass null for nothing. */
   trailing?: Kid
@@ -235,7 +234,6 @@ export function stepper(steps: Step[], ariaLabel = 'Steps'): HTMLElement {
 }
 
 export interface EmptyStateOptions {
-  icon?: IconName
   /** 2 to 4 words ("Laptop offline"). */
   title: string
   /** One line: what to do ("Check the laptop is on this Wi-Fi."). */
@@ -244,7 +242,7 @@ export interface EmptyStateOptions {
   action?: HTMLElement | { label: string; onclick?: Click; href?: string } | null
 }
 
-/** Errors and empty lists: icon, a short title, one line, one action. */
+/** Errors and empty lists: a short title, one line, one action. */
 export function emptyState(o: EmptyStateOptions): HTMLDivElement {
   ensureUiStyles()
   const a = o.action
@@ -252,7 +250,6 @@ export function emptyState(o: EmptyStateOptions): HTMLDivElement {
   return h(
     'div',
     { class: 'ui-empty' },
-    o.icon && h('span', { class: 'ui-empty-icon' }, icon(o.icon, 24)),
     h('p', { class: 'ui-empty-title' }, o.title),
     o.line !== undefined && o.line !== null ? h('p', { class: 'ui-empty-line' }, o.line) : null,
     action && h('div', { class: 'ui-empty-action' }, action),
@@ -292,6 +289,8 @@ const CSS = `
   .ui-screen { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top); }
   #phone .ph-main > .ui-screen { animation: none; }
   .ui-screen > .ui-hero--large { margin: auto auto 0; }
+  /* The held glasses fill the space between the top bar and the sheet, the hand and glasses in its middle. */
+  .ui-screen > .ui-hero--held { flex: 1 1 auto; margin: 0; }
   .ui-screen > .ui-hero--large + .ui-sheet { margin-top: auto; }
   .ui-sheet { margin-top: auto; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; background: var(--sheet, #0c0f0e);
     border-radius: 28px 28px 0 0; border-top: 1px solid rgba(255,255,255,0.07); padding: 26px 20px calc(22px + env(safe-area-inset-bottom));
@@ -340,7 +339,7 @@ const CSS = `
     background: #111413; border-radius: 24px 24px 0 0; border-top: 1px solid rgba(255,255,255,0.08); padding: 10px 10px calc(12px + env(safe-area-inset-bottom));
     animation: ui-sheet-in .3s cubic-bezier(.2,.75,.2,1) both; font-family: 'Inter Variable', -apple-system, system-ui, sans-serif; }
   .ui-menu::before { content: ''; justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); margin: 0 0 8px; }
-  #phone .ui-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 0; border-radius: 14px; background: none; box-shadow: none;
+  #phone .ui-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 14px; border: 0; border-radius: 14px; background: none; box-shadow: none;
     color: var(--text, #f2f5f3); font: inherit; font-size: 16px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; justify-content: flex-start; }
   #phone .ui-menu-item:active, #phone .ui-menu-item:focus-visible { background: rgba(255,255,255,0.06); outline: none; }
   #phone .ui-menu-item.danger { color: var(--danger, #ff8f85); }
@@ -373,8 +372,6 @@ const CSS = `
   /* Empty and error states */
   .ui-empty { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 20px 8px 6px; }
   .ui-sheet > .ui-empty { padding-left: 0; padding-right: 0; }
-  .ui-empty-icon { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; background: rgba(255,255,255,0.06); color: var(--muted, #8b938d); }
-  .ui-empty-icon .ph-ic { vertical-align: 0; }
   .ui-empty-title { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; color: var(--text, #f2f5f3); }
   .ui-empty-line { margin: 0; font-size: 14px; color: var(--muted, #8b938d); max-width: 32ch; }
   .ui-empty-action { margin-top: 14px; width: 100%; display: grid; justify-items: center; }
@@ -397,8 +394,13 @@ const CSS = `
   .ui-hero { position: relative; flex: none; }
   .ui-hero--large { width: 100%; height: 220px; }
   .ui-hero--small { display: inline-block; width: 96px; height: 64px; vertical-align: middle; }
+  .ui-hero--held { height: auto; min-height: clamp(220px, 36vh, 300px); }
+  /* The held pose's arm runs off the canvas: fade it out at the bottom and left instead of a hard cut. */
+  .ui-hero--held .ui-hero-canvas { -webkit-mask-image: linear-gradient(#000 70%, transparent 98%), linear-gradient(to right, transparent 1%, #000 20%); -webkit-mask-composite: source-in; mask-image: linear-gradient(#000 70%, transparent 98%), linear-gradient(to right, transparent 1%, #000 20%); mask-composite: intersect; }
   .ui-hero-canvas, .ui-hero-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .ui-hero-canvas { opacity: 0; transition: opacity .5s ease; }
+  /* Until the first 3D frame only the glow shows, then the canvas fades in. The drawing (--flat) is a fallback
+     only: no WebGL, or no 3D frame after several seconds; if the 3D then arrives, the two cross-fade. */
+  .ui-hero-canvas { opacity: 0; transition: opacity .3s ease; }
   .ui-hero-svg { opacity: 0; transition: opacity .3s ease; }
   .ui-hero--large .ui-hero-svg { inset: 18% 14%; width: 72%; height: 64%; }
   .ui-hero--flat .ui-hero-svg { opacity: 1; }
@@ -408,6 +410,10 @@ const CSS = `
   .ui-hero-glow { position: absolute; left: 50%; bottom: 8%; width: 64%; height: 24%; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
     background: radial-gradient(closest-side, rgba(77,255,136,0.24), rgba(77,255,136,0.07) 55%, transparent); filter: blur(8px); }
   .ui-hero--small .ui-hero-glow { bottom: 2%; filter: blur(4px); }
+  /* Held up in the air there's no floor: the glow is a soft light behind the glasses instead. */
+  .ui-hero--held .ui-hero-glow { bottom: auto; top: 50%; left: 64%; width: 62%; height: 40%; transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, rgba(77,255,136,0.13), rgba(77,255,136,0.045) 60%, transparent); filter: blur(22px); opacity: 0; transition: opacity .3s ease; }
+  .ui-hero--held.ui-hero--3d .ui-hero-glow { opacity: 1; }
   .ui-hero-status { position: absolute; left: 50%; bottom: 4%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--hud, #4dff88); box-shadow: 0 0 10px rgba(77,255,136,0.9); }
   .ui-hero-status.warn { background: var(--warn, #f3c969); box-shadow: 0 0 10px rgba(243,201,105,0.7); }
   .ui-hero-status.off { background: #5d655f; box-shadow: none; }

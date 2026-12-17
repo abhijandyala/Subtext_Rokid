@@ -6,7 +6,6 @@ import { ApiError, type PhoneApi, type SourceDetail, type SourceSummary, type So
 import { h, render } from './dom'
 import { toBase64 } from './voice'
 import { doneBar, openEdits } from './done'
-import { icon } from './icons'
 import { actions, emptyState, field, fieldMessage, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, textButton, topBar } from './ui'
 import { glassesHero } from './hero'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton, thumb } from './deck-ui'
@@ -57,10 +56,10 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
     render(
       body,
       heroEmpty(
-        { title: 'Add your deck', line: 'PDF, PowerPoint or Word.', action: primaryButton('Upload your deck', () => pick.open(), { icon: 'Upload' }) },
+        { title: 'Add your deck', line: 'PDF, PowerPoint or Word.', action: primaryButton('Upload your deck', () => pick.open()) },
         pick.input,
         status,
-        h('div', { class: 'dl-quiet-row' }, textButton('Paste text', paste, { icon: 'ClipboardPaste' }), textButton('Add a note', addNote, { icon: 'PenLine' })),
+        h('div', { class: 'dl-quiet-row' }, textButton('Paste text', paste), textButton('Add a note', addNote)),
         h('div', { class: 'dl-quiet-row' }, quietLink('No deck handy? Use the sample pitch', `${talkPath(c)}/add/sample-pitch`)),
         formats,
       ),
@@ -77,9 +76,9 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
       h(
         'div',
         { class: 'dl-add' },
-        h('button', { type: 'button', onclick: () => pick.open() }, icon('Upload', 20), 'Upload'),
-        h('button', { type: 'button', onclick: paste }, icon('ClipboardPaste', 20), 'Paste text'),
-        h('button', { type: 'button', onclick: addNote }, icon('PenLine', 20), 'Add a note'),
+        h('button', { type: 'button', onclick: () => pick.open() }, 'Upload'),
+        h('button', { type: 'button', onclick: paste }, 'Paste text'),
+        h('button', { type: 'button', onclick: addNote }, 'Add a note'),
       ),
       pick.input,
       formats,
@@ -151,12 +150,14 @@ function pagePicture(c: MaterialContext, s: SourceDetail, idx: number, u: Source
 
 const FORMAT_NAME: Record<string, string> = { pdf: 'PDF', pptx: 'PowerPoint', docx: 'Word', text: 'Text' }
 const formatName = (f: string) => FORMAT_NAME[f] ?? f.toUpperCase()
+/** On a file's tile when it has no cover picture. */
+const SHORT_FORMAT: Record<string, string> = { pdf: 'PDF', pptx: 'PPT', docx: 'DOC', text: 'TXT' }
 
-/** One file in the Deck tab: its cover (or an icon), its name, one line of what was read. */
+/** One file in the Deck tab: its cover (or a plain tile), its name, one line of what was read. */
 function sourceRow(c: MaterialContext, s: SourceSummary) {
   return row({
     href: `${talkPath(c)}/source/${encodeURIComponent(s.source_id)}`,
-    leading: thumb(s.cover, `${s.name}: first page`, s.format === 'text' ? 'ClipboardPaste' : 'FileText'),
+    leading: thumb(s.cover, `${s.name}: first page`, SHORT_FORMAT[s.format] ?? s.format.slice(0, 4).toUpperCase()),
     title: s.name,
     sub: [
       `${formatName(s.format)} · ${s.units} part${s.units === 1 ? '' : 's'}${s.revision > 1 ? ` · v${s.revision}` : ''}`,
@@ -313,7 +314,7 @@ export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: '
  *  new version of the source with that page readable; the file itself isn't touched. */
 function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTMLElement) {
   const box = h('div', { class: 'dl-type' })
-  const closed = () => (box.classList.remove('ph-editing'), render(box, buttonRow(smallButton('Type its text', open, 'ghost', { icon: 'PenLine' }))))
+  const closed = () => (box.classList.remove('ph-editing'), render(box, buttonRow(smallButton('Type its text', open, 'ghost'))))
   function open() {
     box.classList.add('ph-editing')
     const text = h('textarea', { rows: 4, placeholder: 'What the page says', 'aria-label': `Text of ${u.ref}` })
@@ -350,7 +351,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
     s = await c.api.source(c.talkId, sourceId)
   } catch (err) {
     if (err instanceof ApiError && err.status === 404)
-      return render(main, page(topBar({ back, backLabel: 'Deck' }), glassesHero({ size: 'large' }), sheet(emptyState({ icon: 'FileText', title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: back } }))))
+      return render(main, page(topBar({ back, backLabel: 'Deck' }), glassesHero({ size: 'large' }), sheet(emptyState({ title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: back } }))))
     throw err
   }
   // `flash` is set right after saving (the summary itself is in the line under the name).
@@ -409,9 +410,9 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
         actions: [
           overflowMenu([
             file
-              ? { label: `Replace with a new ${s.format === 'pdf' ? 'PDF' : s.format === 'pptx' ? 'PowerPoint' : 'Word file'}`, icon: 'Upload', onclick: () => pick.open() }
-              : { label: 'Edit as a new version', icon: 'PenLine', href: `${talkPath(c)}/paste/replace/${encodeURIComponent(s.source_id)}` },
-            { label: 'Rename', icon: 'PenLine', onclick: () => (name.focus(), name.select()) },
+              ? { label: `Replace with a new ${s.format === 'pdf' ? 'PDF' : s.format === 'pptx' ? 'PowerPoint' : 'Word file'}`, onclick: () => pick.open() }
+              : { label: 'Edit as a new version', href: `${talkPath(c)}/paste/replace/${encodeURIComponent(s.source_id)}` },
+            { label: 'Rename', onclick: () => (name.focus(), name.select()) },
           ]),
         ],
       }),

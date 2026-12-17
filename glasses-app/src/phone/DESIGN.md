@@ -37,33 +37,64 @@ textButton('Forget this laptop', onclick, { danger? })   // quiet secondary
 actions(primary, textButton...)      // stacks them
 iconButton('Settings', 'Settings', href | onclick)       // round, aria-label required
 topBar({ back?: '#/', actions?: [iconButton(...), overflowMenu([...])] })  // no brand, no status text
-overflowMenu([{ label, href | onclick, danger?, icon?, badge? }])  // the ⋯ menu: everything that isn't this screen's job
-list(row({ title, sub, href | onclick, leading?, trailing? }), ...)  // clean rows: title, one muted line, chevron
+overflowMenu([{ label, href | onclick, danger?, badge? }])  // the ⋯ menu: everything that isn't this screen's job (text items)
+list(row({ title, sub, href | onclick, leading?, trailing? }), ...)  // clean rows: title, one muted line, chevron (leading: a real picture only, e.g. a page thumbnail)
 stepper([{ label, href, state: 'done'|'current'|'todo', badge? }])   // the pitch path: Deck → What it learned → Start
-emptyState({ icon, title, line, action })  // errors and empty lists: icon, 2–4 words, one line, one action
+emptyState({ title, line, action })  // errors and empty lists: 2–4 words, one line, one action
 pill('Offline', 'ok'|'warn'|'off'|'danger'|'neutral')  // status is a pill or a dot, never a sentence
 note('Saved.', tone)                 // a one-line flash / link error (role status/alert)
 info('The mic records. Tell the room.')    // (i) that folds out one extra line
-glassesHero({ size: 'large'|'small', status?: 'ok'|'warn'|'off', statusLabel?, spin? })
+glassesHero({ size: 'large'|'small', status?: 'ok'|'warn'|'off', statusLabel?, spin?, pose?: 'held', display? })
 ```
 
-All blocks inject their CSS once (`#ph-ui-style`). Icons: add a Lucide name to `icons.ts` if missing.
+All blocks inject their CSS once (`#ph-ui-style`).
+
+**No decorative icons.** Text carries the meaning: no icon tiles before rows, no icons inside text buttons
+(Start, New pitch, Delete...), menu items or empty states, and no emoji in copy. Icons are only for controls
+that are an icon and nothing else (back chevron, ⚙, ⋯, eye/hide on Live, the (i) of `info()`, an × with an
+aria-label) and the › chevrons on rows and links. Add a Lucide name to `icons.ts` if one of those needs it.
 
 ### The hero
 - `large` (220 px tall, full width): front-door screens: Connect, Home, New pitch, Start, Ready/standby,
   Review summary top, Live when no cue. Place it right after `topBar()` inside `page()`; it floats in the
   space above the sheet.
-- `small` (96×64): dense screens (Deck list, What it learned, Facts, Team, Settings, Review details), e.g.
-  as `row({ leading: glassesHero({ size: 'small', spin: false }) })` or beside the title. Or none.
+- `small` (96×64): dense screens (Deck list, What it learned, Facts, Team, Settings, Review details), beside
+  the title. Or none.
 - `status` puts a dot under the glasses (green ok, amber warn, grey off). Use it instead of a status line.
+- `display: false` dims the green cue in the lens (glasses that aren't connected; Home passes it from the
+  glasses pill). It defaults to off when `status` is `'off'`.
+- `pose: 'held'` (Connect only): a hand pinches the right temple behind "Subtext" (thumb under, index
+  over, the other fingers curled in) and the glasses bob slowly instead of turning; the hero fills the space
+  between the top bar and the sheet with the hand and glasses in its middle, a cool rim light along the top
+  of the frame and a green light behind them (no floor glow: they're in the air), and the arm fades out at
+  the left. The hand is the W3C generic hand glTF (`@webxr-input-profiles/assets`, MIT), fetched only when
+  a held hero draws; `hero.ts` shortens and thickens its fingers, poses it, smooths it, flushes the skin at
+  the fingertips and knuckles, adds joint creases and gives it nails; its material adds a pore-scale bump,
+  uneven shine and a warm red edge (`skinDetail()`). The far lens stays well inside the right edge (the
+  hand runs off the left). Snapshots and reduced motion show it still.
 - One WebGL context is shared by all heroes; heroes removed from the DOM are cleaned up automatically.
-  Reduced motion → still 3/4 view. No WebGL → an SVG drawing. Don't create heroes in loops of rows
+  Reduced motion → still 3/4 view. The turn starts at that 3/4 view, swings to the front, lingers there and
+  hurries through side and back views. Until its first 3D frame a hero shows only its glow, then the canvas
+  fades in; the SVG drawing is a fallback only (no WebGL / three.js failed, or no frame after 6.5 s, 30 s on
+  the design canvas). A lost context keeps each hero's last frame (or its drawing) and
+  the renderer is rebuilt a moment later. Don't create heroes in loops of rows
   with `spin: true`; small ones should usually be `spin: false`.
 - Don't re-render a screen that holds a hero on every poll: swap only the parts that changed (see
   `startLayout()` in `glasses-start.ts`: `setStatus` / `setSheet`). A hero made while the model is already
   loaded shows at once (no fade), so a full redraw doesn't blink, but it still restarts the sheet's slide-in.
+- The model is built in code (`glassesModel()` in `hero.ts`, no model files): a wrapped, fully rounded
+  acetate front (extruded, creased normals), swept temples with a squircle section that are thick at the
+  hinge and slim toward the ear, nose pads, hinge barrels, a camera on the wearer's right top corner, two-layer
+  lenses (smoked tint + additive reflections, coating sheen) and a faint green waveguide cue in the right
+  lens. Lit by a baked studio environment (softbox + strip lights) plus key/rim lights so the black frame
+  reads on the black page. It renders at the hero's CSS size x devicePixelRatio (cap 3; snapshots at least 2x).
+- Posing it (e.g. a hand holding it): the Group's parts are named (`front`, `lens-right`, `temple-right`,
+  `label`, …) and `grip-right` / `grip-left` are empty anchors on the temples' outer faces
+  (`RIGHT_TEMPLE_GRIP_T` along them, `TEMPLE_GRIP_SIZE` thick): parent the hand to `grip-right`.
 - Design canvas: `frame.ts` calls `heroSnapshots()` when framed, so each frame draws its glasses once and
-  hands the WebGL context back (browsers keep ~16 alive per page). `frame.html?state=…` opened alone turns.
+  hands the WebGL context back (browsers keep ~16 alive per page). Frames take turns: at most 4 hold a
+  context at once (slots shared on the top window), only while a hero in view needs drawing, so frames out
+  of view show just the glow (the drawing after 30 s) until you pan to them. `frame.html?state=…` opened alone turns.
 
 ### Inside a pitch (the shell in `talkScreen`)
 Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes in `.hm-body` under it.
@@ -91,6 +122,9 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
 6. One primary per screen (`primaryButton`, in the sheet). Secondary = `textButton` or icons. Never a
    stack of three big buttons.
 7. Lists: `list(row(...))`. No cards inside cards, no checklists with an explanation under each item.
+   Home's pitches: each row is the name and "Opened today / yesterday / Dec 14" (this phone's last open,
+   `opened.ts`, localStorage `phone.opened`; never opened here: "Added today …", from when it was made),
+   newest first; the glasses' state stays the pill under the hero.
 8. Errors / empty: `emptyState`, e.g. "Laptop offline · Check the laptop is on and on this Wi-Fi · Try again"
    (see `errorCard` in `phone.ts`).
 9. Keep every function reachable and working: behaviour, API calls, validation, hold-to-end, undo,
@@ -101,7 +135,7 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
 
 ```ts
 render(main, page(
-  topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe', icon: 'Info' }])] }),
+  topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
   glassesHero({ size: 'large' }),
   sheet(
     linkProblem && note(linkProblem, 'danger'),

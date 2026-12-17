@@ -66,7 +66,7 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
   onGlasses.disabled = running || !c.useTalk
   const status = h('p', { class: 'ui-note', role: 'status' })
   const fileIn = h('input', { type: 'file', accept: '.pdf,application/pdf,.pptx,.docx', class: 'ph-hidden' })
-  const upload = primaryButton('Upload your deck', undefined, { icon: 'Upload' })
+  const upload = primaryButton('Upload your deck', undefined)
   const sample = textButton('Try the sample pitch')
   const later = textButton('Add the deck later')
   const buttons = [upload, sample, later]

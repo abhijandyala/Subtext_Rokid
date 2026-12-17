@@ -3,6 +3,7 @@
 // its content height so the iframe can show the whole page.
 import { saveConnection, type Connection } from '../phone/connection'
 import { heroSnapshots } from '../phone/hero'
+import { OPENED_KEY } from '../phone/opened'
 import { mountPhone, type PhoneOptions } from '../phone/phone'
 import { fakeSession } from './helpers'
 import { installMock, SERVICE } from './mock'
@@ -108,6 +109,7 @@ async function boot() {
   if (typeof state.api === 'function') w = state.api(w) ?? w
   else if (state.api) w = { ...w, ...state.api }
   installMock(w)
+  if (!state.storage?.[OPENED_KEY] && Object.keys(w.opened ?? {}).length) localStorage.setItem(OPENED_KEY, JSON.stringify(w.opened))
   ;(window as unknown as { __designWorld: ApiWorld }).__designWorld = w // for poking at it from devtools
 
   // The route without a hashchange (mountPhone draws it once it's mounted).

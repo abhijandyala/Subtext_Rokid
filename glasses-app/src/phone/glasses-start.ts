@@ -68,7 +68,7 @@ export function primaryLink(label: string, href: string, live = false): HTMLAnch
 
 /** The Start button (class st-go, its label in .st-go-label so it can say "Starting…"). */
 export function startButton(label: string, onclick?: (b: HTMLButtonElement) => void, disabled = false): HTMLButtonElement {
-  const b = primaryButton(h('span', { class: 'st-go-label' }, label), undefined, { icon: 'Play', disabled })
+  const b = primaryButton(h('span', { class: 'st-go-label' }, label), undefined, { disabled })
   b.classList.add('st-go')
   if (onclick) b.addEventListener('click', () => onclick(b))
   return b
@@ -127,7 +127,7 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
         b.disabled = false
         msg.textContent = problem
       }
-    }, { icon: 'Mic' })
+    })
     return b
   }
 
@@ -164,14 +164,14 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
         ui.setStatus(null) // the sheet says it
         return ui.setSheet(
           st.configured
-            ? emptyState({ icon: 'WifiOff', title: 'Cue server offline', line: 'Check the laptop’s internet.', action: { label: 'Try again', onclick: retry } })
-            : emptyState({ icon: 'CircleAlert', title: 'No cue server set', line: 'Set NOTES_PREP_URL in notes-service.', action: { label: 'Try again', onclick: retry } }),
+            ? emptyState({ title: 'Cue server offline', line: 'Check the laptop’s internet.', action: { label: 'Try again', onclick: retry } })
+            : emptyState({ title: 'No cue server set', line: 'Set NOTES_PREP_URL in notes-service.', action: { label: 'Try again', onclick: retry } }),
           msg,
           actions(rehearseButton()),
         )
       case 'laptop_offline':
         ui.setStatus(null)
-        return ui.setSheet(emptyState({ icon: 'WifiOff', title: 'Laptop offline', line: 'Check the laptop is on and on this Wi-Fi.', action: { label: 'Try again', onclick: retry } }))
+        return ui.setSheet(emptyState({ title: 'Laptop offline', line: 'Check the laptop is on and on this Wi-Fi.', action: { label: 'Try again', onclick: retry } }))
     }
   }
 

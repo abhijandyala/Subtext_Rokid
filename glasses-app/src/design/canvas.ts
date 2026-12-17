@@ -417,7 +417,7 @@ function addFrame(s: DesignState, num: string, row: HTMLElement) {
   const screen = el('div', { class: 'screen' }, iframe, el('div', { class: 'placeholder' }, 'Queued…'), el('div', { class: 'fold' }, el('span', {}, '852')), el('div', { class: 'shield', title: 'Double-click to use this screen' }))
   const openBtn = el('button', { title: 'Open in a new tab' }, '↗')
   const reloadBtn = el('button', { title: 'Reload this frame' }, '⟳')
-  const noteBtn = el('button', { title: 'Add a note', class: 'note-btn' }, '💬')
+  const noteBtn = el('button', { title: 'Add a note', class: 'note-btn' }, 'Note')
   const stickies = el('div', { class: 'stickies' })
   const frameEl = el(
     'div',

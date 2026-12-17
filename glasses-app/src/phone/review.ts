@@ -63,7 +63,7 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
       page(
         back({ back: '#/live', backLabel: 'Past pitches' }),
         glassesHero({ size: 'large', status: 'warn' }),
-        sheet(emptyState({ icon: 'CircleAlert', title: 'Not on this phone', line: 'It was deleted, or never reached the laptop.', action: { label: 'Past pitches', href: '#/live' } })),
+        sheet(emptyState({ title: 'Not on this phone', line: 'It was deleted, or never reached the laptop.', action: { label: 'Past pitches', href: '#/live' } })),
       ),
     )
     return
@@ -274,7 +274,6 @@ function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null
   if (rv) {
     items.push({
       label: 'Copy transcript',
-      icon: 'Copy',
       onclick: async () => {
         const text = transcriptText(rv)
         if (await copyText(text)) return void say('Transcript copied.')
@@ -287,11 +286,10 @@ function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null
       },
     })
     if (typeof nav.share === 'function')
-      items.push({ label: 'Share…', icon: 'Share2', onclick: () => void nav.share!({ title: 'Talk transcript', text: transcriptText(rv) }).then(() => say('Shared.'), () => say('Not shared.')) })
+      items.push({ label: 'Share…', onclick: () => void nav.share!({ title: 'Talk transcript', text: transcriptText(rv) }).then(() => say('Shared.'), () => say('Not shared.')) })
     if (notion)
       items.push({
         label: 'Save debrief to Notion',
-        icon: 'FileText',
         onclick: async () => {
           say('Saving to Notion…')
           try {
@@ -305,7 +303,6 @@ function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null
   }
   items.push({
     label: 'Delete this talk’s record',
-    icon: 'Trash2',
     danger: true,
     onclick: () => {
       if (notes?.session.state === 'live') return void say('End the talk first.')
@@ -321,7 +318,7 @@ function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null
             } catch (err) {
               say(err instanceof ApiError ? err.message : 'Couldn’t delete it.')
             }
-          }, { danger: true, icon: 'Trash2' }),
+          }, { danger: true }),
           textButton('Cancel', () => render(confirm)),
         ),
       )

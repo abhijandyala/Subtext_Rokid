@@ -68,7 +68,7 @@ export const waiting = (p: PrepView) => p.pending || p.corrections.some(c => c.s
 /** A read-back before saving (PRD p.8): what will be used, from where. Confirm saves. */
 function readBack(question: string, detail: string | null, onConfirm: () => Promise<void>, onCancel: () => void) {
   const msg = note('', 'warn')
-  const confirm = smallButton('Confirm', undefined, 'go', { icon: 'Check' })
+  const confirm = smallButton('Confirm', undefined, 'go')
   confirm.addEventListener('click', async () => {
     confirm.disabled = true
     msg.className = 'ui-note neutral'
@@ -144,7 +144,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
             { class: 'dl-point-body' },
             pt.details.length > 0 && h('div', { class: 'ph-chips' }, pt.details.map(x => h('span', { class: 'ph-chip' }, x))),
             pt.sources.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
-            editor ?? buttonRow(smallButton('Fix', () => draw('fix'), 'ghost', { icon: 'PenLine' }), smallButton('Don’t use', () => draw('drop'))),
+            editor ?? buttonRow(smallButton('Fix', () => draw('fix'), 'ghost'), smallButton('Don’t use', () => draw('drop'))),
           ),
       )
     }
@@ -161,7 +161,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
           ? heroEmpty({ title: 'No assistant', line: 'None is connected to this laptop.' })
           : c.sources.length
             ? heroEmpty({ title: 'Waiting for the assistant', line: 'Points appear once it’s back.' })
-            : heroEmpty({ title: 'No deck yet', line: 'It learns your points from it.', action: quietLink('Go to Deck', `${talkPath(c)}/material`, 'Upload') }),
+            : heroEmpty({ title: 'No deck yet', line: 'It learns your points from it.', action: quietLink('Go to Deck', `${talkPath(c)}/material`) }),
     )
     return
   }
@@ -194,7 +194,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
           h('div', { class: 'dl-sec-head' }, h('h2', null, 'Can’t be read'), h('span', null, 'pictures only')),
           p.prep.unreadable.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
         ),
-      quietLink('Add a fact', `${talkPath(c)}/paste/note`, 'Plus'),
+      quietLink('Add a fact', `${talkPath(c)}/paste/note`),
     ),
   )
 }
@@ -262,7 +262,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
       try {
         const rec = await recordClip()
         voiceMsg.textContent = ''
-        render(voiceMsg, h('span', { class: 'dl-btnrow' }, icon('Mic', 16), 'Say the value… ', smallButton('Done', () => rec.stop(), 'go')))
+        render(voiceMsg, h('span', { class: 'dl-btnrow' }, 'Say the value… ', smallButton('Done', () => rec.stop(), 'go')))
         void heard(await rec.done)
       } catch {
         voiceMsg.textContent = 'No microphone here. Tap a value instead.'
@@ -285,9 +285,9 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
           h(
             'div',
             { class: 'dl-more' },
-            textButton('Other value', () => draw('other'), { icon: 'PenLine' }),
-            textButton('Say it', () => void sayIt(), { icon: 'Mic' }),
-            textButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } }), { icon: 'X' }),
+            textButton('Other value', () => draw('other')),
+            textButton('Say it', () => void sayIt()),
+            textButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } })),
             k.decision && textButton('Cancel', () => draw('view')),
           ),
         )

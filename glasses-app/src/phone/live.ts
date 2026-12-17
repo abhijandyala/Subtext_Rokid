@@ -6,7 +6,6 @@ import { h, render } from './dom'
 import { typeIn } from './look'
 import { g2Lens, type LensMirror } from './g2-lens'
 import { glassesHero } from './hero'
-import { icon } from './icons'
 import { actions, emptyState, list, note, oneLiner, page, primaryButton, row, screenTitle, sheet, topBar, type Kid, type Tone } from './ui'
 
 export interface LiveStatus {
@@ -143,7 +142,6 @@ export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk)
       msg.textContent = err
     }
   })
-  const lead = (name: 'Mic' | 'FileText' | 'Laptop') => icon(name, 20)
   render(
     main,
     page(
@@ -153,9 +151,9 @@ export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk)
         screenTitle('Before you start'),
         oneLiner('Tell the room a transcript is being made.'),
         list(
-          row({ leading: lead('Mic'), title: c.rehearse ? 'This device listens' : 'The glasses listen', sub: 'Deepgram transcribes · audio isn’t saved' }),
-          row({ leading: lead('FileText'), title: 'The AI follows along', sub: 'OpenAI · not used for training' }),
-          row({ leading: lead('Laptop'), title: 'Your laptop keeps the transcript', sub: 'Review, copy or delete it after End' }),
+          row({ title: c.rehearse ? 'This device listens' : 'The glasses listen', sub: 'Deepgram transcribes · audio isn’t saved' }),
+          row({ title: 'The AI follows along', sub: 'OpenAI · not used for training' }),
+          row({ title: 'Your laptop keeps the transcript', sub: 'Review, copy or delete it after End' }),
         ),
         h(
           'details',
@@ -214,7 +212,7 @@ export async function liveScreen(main: HTMLElement, c: LiveContext) {
   let shownCue: string | null | undefined
   let stopTyping = () => {}
   let endArmed = false
-  const end = h('button', { type: 'button', class: 'danger lv-end' }, icon('Square', 16), h('span', null, 'End'))
+  const end = h('button', { type: 'button', class: 'danger lv-end' }, h('span', null, 'End'))
   const endText = end.lastChild as HTMLElement
   end.addEventListener('click', async () => {
     if (!endArmed) {
