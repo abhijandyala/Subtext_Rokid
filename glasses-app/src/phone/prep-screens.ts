@@ -10,7 +10,7 @@ import { icon } from './icons'
 import { collapse, expand, turn } from './motion'
 import { canRecord, recordClip, toBase64 } from './voice'
 import { notionButton } from './review'
-import { info, note, pill, textButton } from './ui'
+import { note, pill, textButton } from './ui'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
 
 export interface PrepContext {
@@ -98,7 +98,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
   // A point is one row: its words and (once changed) a status pill. Tap it to see where it came from and
   // to Fix it or stop using it.
   const pointRow = (pt: Point) => {
-    const box = h('li', { class: 'ph-point' })
+    const box = h('li', { class: 'ph-point', 'data-point': pt.summary })
     const d = pointDecision(pt.point_id)
     let expanded = false
     const draw = (mode: 'view' | 'fix' | 'drop' | 'fixing', value = '') => {
@@ -132,7 +132,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
       const head = h(
         'button',
         { type: 'button', class: 'dl-point-head', 'aria-expanded': String(expanded), onclick: () => toggle() },
-        h('span', { class: 'dl-point-text' }, pointText(pt.summary)),
+        pointText(pt.summary),
         d && d.status !== 'replaced' ? statusChip(d) : null,
         h('span', { class: 'dl-chev', 'aria-hidden': 'true' }, icon('ChevronRight', 16)),
       )
@@ -145,7 +145,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
             { class: 'dl-point-body' },
             pt.details.length > 0 && h('div', { class: 'ph-chips' }, pt.details.map(x => h('span', { class: 'ph-chip' }, x))),
             pt.sources.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
-            editor ?? buttonRow(smallButton('Fix', () => draw('fix'), 'ghost'), smallButton('Don’t use', () => draw('drop'))),
+            editor ?? buttonRow(smallButton('Edit', () => draw('fix'), 'ghost'), smallButton('Remove', () => draw('drop'))),
           ),
       )
     }
@@ -158,6 +158,8 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
         return
       }
       expanded = true
+      const card = box.closest('details')
+      if (card && !card.open) card.open = true // a point opened from outside (a link, the canvas) opens its section
       draw('view')
       expand(box.querySelector<HTMLElement>('.dl-point-body'))
       turn(box.querySelector('.dl-chev'))
@@ -180,43 +182,207 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
     return
   }
   const sections = p.prep.sections
-  const total = sections.reduce((n, s) => n + s.points.length, 0)
+  const prep = p.prep
+  const total = sections.reduce((n, x) => n + x.points.length, 0)
+  const seconds = sections.reduce((n, x) => n + (x.est_duration_s ?? 0), 0)
+  const checked = readChecked(c.talk.talk_id)
+  const progress = h('span', { class: 'dl-progress' })
+  const drawProgress = () => {
+    const n = sections.filter(x => checked.has(x.section_id)).length
+    progress.textContent = n ? `${n} of ${sections.length} checked` : ''
+  }
+  drawProgress()
+
+  // 1. What needs you, first: facts that disagree, parts it couldn't read, changes still sending.
+  const open = p.conflicts.filter(x => !x.decision)
+  const attention: Node[] = [
+    ...open.map(x =>
+      h(
+        'a',
+        { class: 'dl-att-row', href: `${talkPath(c)}/conflicts` },
+        h('span', { class: 'dl-att-text' }, h('strong', null, x.subject), h('span', null, x.options.map(o => o.value).join(' · '))),
+        h('span', { class: 'dl-att-go' }, 'Fix'),
+      ),
+    ),
+    ...prep.unreadable.map(r =>
+      h(
+        'a',
+        { class: 'dl-att-row', href: sourceLink(c, r) },
+        h('span', { class: 'dl-att-text' }, h('strong', null, `${r.ref[0].toUpperCase()}${r.ref.slice(1)} can’t be read`), h('span', null, sourceName(c, r.source_id))),
+        h('span', { class: 'dl-att-go' }, 'Type it'),
+      ),
+    ),
+  ]
+  const attTitle = [
+    open.length && `${open.length} fact${open.length === 1 ? '' : 's'} disagree${open.length === 1 ? 's' : ''}`,
+    prep.unreadable.length && `${prep.unreadable.length} can’t be read`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const attentionCard = attention.length
+    ? h('section', { class: 'dl-att' }, h('h2', { class: 'dl-att-title' }, attTitle), attention)
+    : h('p', { class: 'dl-att-ok' }, h('span', { class: 'dl-ok-dot', 'aria-hidden': 'true' }), 'Everything checks out')
+
+  // 2. One line and a bar: how long each section runs, coloured by who presents it.
+  const people = [...new Set(sections.map(x => x.presenter_id ?? ''))]
+  const tone = (id?: string) => (id ? PRESENTER_TONES[people.filter(Boolean).indexOf(id) % PRESENTER_TONES.length] : 'var(--faint, #5d655f)')
+  const bar =
+    seconds > 0
+      ? h(
+          'div',
+          { class: 'dl-timebar', role: 'img', 'aria-label': `About ${clock(seconds)} in all` },
+          sections.filter(x => x.est_duration_s).map(x => h('span', { style: `flex: ${x.est_duration_s} 1 0; background: ${tone(x.presenter_id)}`, title: x.title })),
+        )
+      : null
+  const named = people.filter(Boolean)
+  const legend =
+    named.length > 1
+      ? h('div', { class: 'dl-legend' }, named.map(id => h('span', null, h('i', { style: `background: ${tone(id)}` }), presenter(id) ?? 'Someone')))
+      : null
+  const summary = h(
+    'div',
+    { class: 'dl-summary' },
+    h(
+      'div',
+      { class: 'dl-summary-line' },
+      h('p', { class: 'dl-sub' }, [`${sections.length} section${sections.length === 1 ? '' : 's'}`, `${total} point${total === 1 ? '' : 's'}`, seconds ? `~${clock(seconds)}` : null].filter(Boolean).join(' · '), pendingEdits > 0 && h('span', { class: 'dl-warn' }, ` · ${pendingEdits} change${pendingEdits === 1 ? '' : 's'} sending…`)),
+      progress,
+    ),
+    bar,
+    legend,
+  )
+
+  // 3. One closed card per section: its slide, its title, "3 points · Abhi · ~9 s", and a check to tick it off.
+  const card = (sec: (typeof sections)[number]) => {
+    const done = h('button', { type: 'button', class: 'dl-check', 'aria-label': `Looks right: ${sec.title}`, 'aria-pressed': String(checked.has(sec.section_id)) })
+    const el = h(
+      'details',
+      // A section with an edit still on its way opens by itself, so its Saved / Sent shows.
+      { class: `dl-card${checked.has(sec.section_id) ? ' checked' : ''}`, open: sec.points.some(pt => ['saved', 'sent'].includes(pointDecision(pt.point_id)?.status ?? '')) || undefined },
+      h(
+        'summary',
+        null,
+        sectionThumb(c, sec),
+        h(
+          'span',
+          { class: 'dl-card-text' },
+          h('span', { class: 'dl-card-title' }, sentenceCase(sec.title)),
+          h('span', { class: 'dl-card-sub' }, [`${sec.points.length} point${sec.points.length === 1 ? '' : 's'}`, presenter(sec.presenter_id), sec.est_duration_s ? `~${sec.est_duration_s} s` : null].filter(Boolean).join(' · ')),
+        ),
+        done,
+        h('span', { class: 'dl-chev', 'aria-hidden': 'true' }, icon('ChevronRight', 16)),
+      ),
+      sec.points.length ? h('ul', { class: 'dl-points' }, sec.points.map(pointRow)) : h('p', { class: 'dl-sub dl-card-empty' }, 'No points.'),
+    )
+    done.addEventListener('click', e => {
+      e.preventDefault() // ticking doesn't open the card
+      e.stopPropagation()
+      if (checked.has(sec.section_id)) checked.delete(sec.section_id)
+      else checked.add(sec.section_id)
+      writeChecked(c.talk.talk_id, checked)
+      done.setAttribute('aria-pressed', String(checked.has(sec.section_id)))
+      el.classList.toggle('checked', checked.has(sec.section_id))
+      drawProgress()
+    })
+    return el
+  }
+
   render(
     body,
     h(
       'div',
       { class: 'dl-tab' },
-      h(
-        'div',
-        { class: 'dl-hint' },
-        h('p', { class: 'dl-sub' }, `${total} point${total === 1 ? '' : 's'} the glasses can cue`, pendingEdits > 0 && h('span', { class: 'dl-warn' }, ` · ${pendingEdits} change${pendingEdits === 1 ? '' : 's'} sending…`)),
-        info('Tap a point to fix it or stop using it.', 'How to fix a point'),
-      ),
-      sections.map(s =>
-        h(
-          'section',
-          { class: 'dl-sec' },
-          h('div', { class: 'dl-sec-head' }, h('h2', null, s.title), h('span', null, [presenter(s.presenter_id), s.est_duration_s ? `~${s.est_duration_s} s` : null].filter(Boolean).join(' · '))),
-          s.points.length ? h('ul', { class: 'dl-points' }, s.points.map(pointRow)) : h('p', { class: 'dl-sub' }, 'No points.'),
-        ),
-      ),
+      attentionCard,
+      summary,
+      h('div', { class: 'dl-cards' }, sections.map(card)),
       removed.length > 0 && h('p', { class: 'dl-sub' }, `${removed.length} point${removed.length === 1 ? '' : 's'} not used.`),
-      p.prep.unreadable.length > 0 &&
-        h(
-          'section',
-          { class: 'dl-sec' },
-          h('div', { class: 'dl-sec-head' }, h('h2', null, 'Can’t be read'), h('span', null, 'pictures only')),
-          p.prep.unreadable.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
-        ),
       quietLink('Add a fact', `${talkPath(c)}/paste`),
     ),
   )
 }
 
-/** "Lost place · Even when speakers know…": the short name in bold, the rest as plain text. */
+/** Presenter colours on the time bar: the green, then quieter greens and a grey. */
+const PRESENTER_TONES = ['var(--hud, #4dff88)', '#2f9e5f', '#b9f6cf', '#7d8a82']
+
+/** "3:40" from seconds. */
+function clock(total: number) {
+  const m = Math.floor(total / 60)
+  const s = Math.round(total % 60)
+  return m ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`
+}
+
+/** "TWO ROUTINE CHANGES." → "Two routine changes." (titles written in capitals read as shouting). */
+export function sentenceCase(title: string) {
+  const letters = title.replace(/[^A-Za-z]/g, '')
+  if (!letters || letters !== letters.toUpperCase()) return title
+  const lower = title.toLowerCase()
+  return lower.charAt(0).toUpperCase() + lower.slice(1)
+}
+
+/** Which sections this phone has ticked as looking right, per pitch (localStorage `phone.checked.<talk>`). */
+function readChecked(talkId: string): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(`phone.checked.${talkId}`) ?? '[]') as string[])
+  } catch {
+    return new Set()
+  }
+}
+function writeChecked(talkId: string, ids: Set<string>) {
+  try {
+    localStorage.setItem(`phone.checked.${talkId}`, JSON.stringify([...ids]))
+  } catch {
+    // Storage blocked: the ticks just don't survive a reload.
+  }
+}
+
+/** The section's slide as a small picture (the first slide or page its points come from), else a numbered tile. */
+const thumbQueue: Array<() => Promise<void>> = []
+let thumbsLoading = 0
+function sectionThumb(c: PrepContext, sec: NonNullable<PrepView['prep']>['sections'][number]) {
+  const ref = sec.points.flatMap(p => p.sources).find(r => /^(?:slide|page) \d+$/.test(r.ref))
+  const n = ref ? Number(/\d+$/.exec(ref.ref)![0]) : null
+  const tile = h('span', { class: 'dl-card-thumb tile', 'aria-hidden': 'true' }, n ? String(n) : '')
+  if (!ref || !n) return tile
+  const next = () => {
+    const job = thumbQueue.shift()
+    if (!job) return
+    thumbsLoading++
+    void job().finally(() => (thumbsLoading--, next()))
+  }
+  thumbQueue.push(async () => {
+    try {
+      const src = await c.api.pageImage(c.talk.talk_id, ref.source_id, n - 1)
+      tile.replaceWith(h('img', { class: 'dl-card-thumb', src, alt: '', decoding: 'async' }))
+    } catch {
+      // No picture for that page: the numbered tile stays.
+    }
+  })
+  if (thumbsLoading < 3) next()
+  return tile
+}
+
+/** Numbers, amounts and dates in a point, marked: they're what a wrong-number cue checks. */
+export function markNumbers(text: string): Array<string | HTMLElement> {
+  const re = /(\$?\d[\d,.]*\d?\s?(?:%|percent|million|billion|thousand|[kKmMbB]\b)?|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s\d{4}\b)/g
+  const out: Array<string | HTMLElement> = []
+  let last = 0
+  for (const m of text.matchAll(re)) {
+    const hit = m[0].replace(/[.,\s]+$/, '')
+    if (!/\d/.test(hit)) continue
+    if (m.index! > last) out.push(text.slice(last, m.index))
+    out.push(h('span', { class: 'dl-num' }, hit))
+    last = m.index! + hit.length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+/** "Lost place · Even when speakers know…": the short name (what a cue shows) on top, the sentence under it. */
 function pointText(summary: string) {
   const i = summary.indexOf(' · ')
-  return i > 0 && i < 40 ? h('span', null, h('strong', null, summary.slice(0, i)), ` · ${summary.slice(i + 3)}`) : h('span', null, summary)
+  return i > 0 && i < 40
+    ? h('span', { class: 'dl-point-text' }, h('strong', null, summary.slice(0, i)), h('span', { class: 'dl-point-line' }, markNumbers(summary.slice(i + 3))))
+    : h('span', { class: 'dl-point-text' }, h('span', { class: 'dl-point-line solo' }, markNumbers(summary)))
 }
 
 // ── P5: Fix conflicting facts ────────────────────────────────────────────────

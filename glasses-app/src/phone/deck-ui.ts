@@ -130,6 +130,48 @@ const CSS = `
   #phone .dl-fact-head h2 { font-size: 13px; color: var(--text, #f2f5f3); text-transform: none; letter-spacing: -0.01em; font-size: 16px; }
   .dl-sec-head span { font-size: 12px; color: var(--faint, #5d655f); white-space: nowrap; }
   .dl-points { list-style: none; margin: 0; padding: 0; display: grid; }
+  /* What it learned: what needs you first, a summary with a time bar, then one closed card per section. */
+  .dl-att { display: grid; gap: 2px; padding: 14px 16px 6px; border-radius: 18px; background: rgba(243,201,105,0.07); border: 1px solid rgba(243,201,105,0.22); }
+  #phone .dl-att h2.dl-att-title { margin: 0 0 4px; font-family: inherit; font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: -0.01em; color: var(--warn, #f3c969); }
+  #phone a.dl-att-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.06); color: var(--text, #f2f5f3); text-decoration: none; }
+  .dl-att-title + .dl-att-row { border-top: 0; }
+  .dl-att-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .dl-att-text strong { font-size: 15px; font-weight: 600; }
+  .dl-att-text span { font-size: 13px; color: var(--muted, #8b938d); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-att-go { flex: none; font-size: 14px; font-weight: 600; color: var(--warn, #f3c969); }
+  .dl-att-ok { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--muted, #8b938d); }
+  .dl-ok-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hud, #4dff88); box-shadow: 0 0 8px rgba(77,255,136,0.6); }
+  .dl-summary { display: grid; gap: 10px; }
+  .dl-summary-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .dl-summary-line .dl-sub { font-size: 14px; }
+  .dl-progress { flex: none; font-size: 13px; color: var(--hud, #4dff88); }
+  .dl-timebar { display: flex; gap: 3px; height: 6px; }
+  .dl-timebar span { min-width: 3px; border-radius: 3px; }
+  .dl-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted, #8b938d); }
+  .dl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dl-legend i { width: 8px; height: 8px; border-radius: 2px; }
+  .dl-cards { display: grid; gap: 8px; }
+  .dl-card { border-radius: 18px; background: var(--surface-2, #151917); border: 1px solid rgba(255,255,255,0.05); overflow: hidden; }
+  .dl-card > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; cursor: pointer; min-height: 64px; box-sizing: border-box; }
+  .dl-card > summary::-webkit-details-marker { display: none; }
+  .dl-card-thumb { flex: none; width: 64px; height: 36px; border-radius: 7px; object-fit: cover; background: #0c0f0e; }
+  .dl-card-thumb.tile { display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--faint, #5d655f); border: 1px solid rgba(255,255,255,0.06); box-sizing: border-box; }
+  .dl-card-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .dl-card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dl-card-sub { font-size: 12.5px; color: var(--muted, #8b938d); }
+  #phone button.dl-check { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.18); background: none; box-shadow: none; display: grid; place-items: center; transition: background .15s, border-color .15s; }
+  #phone button.dl-check[aria-pressed=true] { background: var(--hud, #4dff88); border-color: var(--hud, #4dff88); }
+  #phone button.dl-check[aria-pressed=true]::after { content: ''; width: 10px; height: 5px; border: solid #04160b; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+  .dl-card.checked .dl-card-title { color: var(--muted, #8b938d); }
+  .dl-card .dl-chev { margin-top: 0; }
+  .dl-card[open] > summary .dl-chev { transform: rotate(90deg); }
+  .dl-card > .dl-points, .dl-card > .dl-card-empty { padding: 0 14px 4px; border-top: 1px solid rgba(255,255,255,0.05); }
+  .dl-card-empty { padding: 12px 14px !important; }
+  .dl-point-text { display: grid; gap: 3px; }
+  .dl-point-text strong { font-size: 15px; }
+  .dl-point-line { font-size: 13.5px; line-height: 1.4; color: var(--muted, #8b938d); }
+  .dl-point-line.solo { font-size: 15px; color: var(--text, #f2f5f3); }
+  .dl-num { color: var(--text, #f2f5f3); font-weight: 600; background: rgba(77,255,136,0.1); border-radius: 4px; padding: 0 3px; }
   .dl-points > .ph-point { display: grid; gap: 0; padding: 0; border-top: 1px solid var(--line, rgba(255,255,255,0.08)); }
   .dl-points > .ph-point:first-child { border-top: 0; }
   #phone button.dl-point-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 50px; padding: 13px 0; border: 0; border-radius: 0; background: none; box-shadow: none;

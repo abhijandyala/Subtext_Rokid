@@ -227,7 +227,7 @@ function fakeQr(): string {
 
 /** Open one point of What it learned and press one of its buttons (`point`: text in that point, e.g. 'Orders · 1,200'). */
 async function onPoint(doc: Document, point: string, label: string) {
-  const li = await waitFor(doc, '.ph-point', point)
+  const li = await waitFor(doc, `.ph-point[data-point*="${point}"]`)
   const find = () => [...li.querySelectorAll('button')].find(x => x.textContent?.trim() === label)
   // A point's actions show once it's opened (tap the point).
   if (!find()) {
@@ -457,7 +457,7 @@ export const states: DesignState[] = [
     group: 'deck-learned',
     title: 'What it learned · fixing a point',
     route: `${P}/outline`,
-    after: d => onPoint(d, 'Orders · 1,200', 'Fix'),
+    after: d => onPoint(d, 'Orders · 1,200', 'Edit'),
   },
   {
     id: 'learned-fix-readback',
@@ -465,7 +465,7 @@ export const states: DesignState[] = [
     title: 'What it learned · confirm a fix',
     route: `${P}/outline`,
     after: async d => {
-      await onPoint(d, 'Orders · 1,200', 'Fix')
+      await onPoint(d, 'Orders · 1,200', 'Edit')
       await typeInto(d, '.ph-point .ph-editing input', 'Orders · 1,250 a week')
       await click(d, '.ph-point .ph-editing button', 'Check')
     },
@@ -475,7 +475,7 @@ export const states: DesignState[] = [
     group: 'deck-learned',
     title: 'What it learned · stop using a point',
     route: `${P}/outline`,
-    after: d => onPoint(d, 'Next · second dark store', 'Don’t use'),
+    after: d => onPoint(d, 'Next · second dark store', 'Remove'),
   },
   {
     id: 'learned-done-blocked',
@@ -483,7 +483,7 @@ export const states: DesignState[] = [
     title: 'What it learned · Done during a fix',
     route: `${P}/outline`,
     after: async d => {
-      await onPoint(d, 'Orders · 1,200', 'Fix')
+      await onPoint(d, 'Orders · 1,200', 'Edit')
       await click(d, '.ph-donebar button', 'Looks right')
       await waitFor(d, '.ph-donebar [role=status]', 'Finish or cancel')
     },
