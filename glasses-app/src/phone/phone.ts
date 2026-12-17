@@ -24,6 +24,7 @@ import { icon } from './icons'
 import { FONT_FACE } from './look'
 import { glassesHero } from './hero'
 import { fadeIn, installFolds, layerIn, layerOut, screenMotion } from './motion'
+import { watchDrafts } from './drafts'
 import { actions, emptyState, field, fieldMessage, iconButton, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, stepper, textButton, topBar } from './ui'
 
 export type { LiveStatus } from './live'
@@ -84,6 +85,8 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   // Motion (motion.ts): a real navigation brings the next screen in (top fades, sheet slides up); a redraw of
   // the same screen doesn't move. Every fold under the phone opens and closes smoothly.
   const motion = screenMotion(main)
+  // Typed-but-unsaved text survives the phone reloading the page (drafts.ts).
+  const drafts = watchDrafts(main)
   installFolds(root)
 
   /** The screen showing says the laptop's state itself, in the pill under its glasses (the error screens):
@@ -107,6 +110,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const parts = path.split('/').map(decodeURIComponent)
     const q = new URLSearchParams(query)
     motion.route(location.hash)
+    drafts.route(location.hash)
     heroSaysStatus = false
     void drawHeader()
     if (parts[0] === 'probe') return probeScreen()
@@ -410,8 +414,9 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const body = h('div', { class: 'ph-tabbody hm-body' })
     const screen = page(
       topBar({
-        back: onPath ? '#/' : `${path}/${points > 0 ? 'start' : 'material'}`,
-        backLabel: onPath ? 'Pitches' : talk.title,
+        // On the steps, back is the step before (Start → What it learned → Deck → your pitches).
+        back: !onPath ? `${path}/${points > 0 ? 'start' : 'material'}` : tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/',
+        backLabel: !onPath ? talk.title : tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches',
         actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings`), menu],
       }),
       h(
