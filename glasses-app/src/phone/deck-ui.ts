@@ -92,9 +92,9 @@ const CSS = `
   #phone a.dl-link { display: inline-flex; align-items: center; gap: 6px; color: var(--hud-soft, #b6ffcf); font-size: 14px; font-weight: 500; text-decoration: none; }
 
   /* Deck: the three ways to add, as one quiet row */
-  .dl-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  #phone .dl-add > button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 52px; padding: 10px 4px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.07);
-    background: var(--surface-2, #151917); color: var(--text, #f2f5f3); font: inherit; font-size: 13px; font-weight: 500; box-shadow: none; cursor: pointer; width: auto; }
+  .dl-add { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+  #phone .dl-add > button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 44px; height: 44px; padding: 0 10px; border-radius: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid rgba(255,255,255,0.07);
+    background: var(--surface-2, #151917); color: var(--text, #f2f5f3); font: inherit; font-size: 15px; font-weight: 500; box-shadow: none; cursor: pointer; width: 100%; margin: 0; }
   .dl-quiet-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 6px; }
   .dl-quiet-row .ui-info { display: inline-flex; flex-direction: column; align-items: center; }
   .dl-quiet-row .ui-info[open] { flex-basis: 100%; }
