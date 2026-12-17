@@ -70,7 +70,7 @@ const CSS = `
   .dl-sub { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted, #8b938d); }
   .dl-warn { color: var(--warn, #f3c969); }
   /* Right after a save: a big thin SAVED holds the top half; the sheet starts under it and slides over it on scroll. */
-  .dl-saved { position: sticky; top: 0; z-index: 0; flex: none; height: max(170px, 28vh); display: flex; align-items: flex-start; justify-content: center; padding-top: 10px; box-sizing: border-box; }
+  .dl-saved { position: sticky; top: 0; z-index: 0; flex: none; display: flex; justify-content: center; padding: 6px 0 26px; line-height: 1; }
   .dl-saved span { font-size: clamp(56px, 18vw, 84px); font-weight: 600; letter-spacing: 0.14em; text-indent: 0.14em; text-transform: uppercase; color: var(--hud, #4dff88);
     animation: dl-saved-in .5s cubic-bezier(.2,.8,.2,1) both; }
   .dl-saved + .ui-sheet { position: relative; z-index: 1; margin-top: 0; box-shadow: 0 -18px 40px rgba(0,0,0,0.55); }
