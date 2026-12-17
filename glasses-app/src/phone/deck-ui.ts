@@ -92,10 +92,6 @@ const CSS = `
   .dl-quiet-row .ui-info[open] { flex-basis: 100%; }
   .dl-quiet-row .ui-info p { text-align: center; max-width: 34ch; }
 
-  details.dl-formats { text-align: center; }
-  details.dl-formats > summary { list-style: none; display: inline-block; font-size: 13px; color: var(--muted, #8b938d); cursor: pointer; padding: 4px 8px; }
-  details.dl-formats > summary::-webkit-details-marker { display: none; }
-  details.dl-formats p { margin: 4px auto 0; max-width: 34ch; font-size: 13px; line-height: 1.45; color: var(--muted, #8b938d); }
   .dl-hint { display: flex; align-items: center; gap: 4px; margin-top: -8px !important; min-height: 32px; }
   .dl-hint .ui-info[open] { display: block; }
   .ui-sheet > .ph-donebar { margin: 0; padding-top: 18px; background: linear-gradient(to bottom, rgba(12,15,14,0), var(--sheet, #0c0f0e) 45%); }

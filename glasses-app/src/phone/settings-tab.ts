@@ -110,13 +110,11 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
   ensureStyles()
   const defaults = c.mode === 'defaults'
   let s: SubtextSettings
-  let saved = true
   try {
     const doc = await c.load()
     s = normalizeSettings(doc.settings)
     // Defaults are never locked (a pitch is locked on its own Settings tab).
     if (defaults) s = { ...s, locked: false }
-    saved = doc.saved
   } catch (err) {
     // Unreachable (status 0) gets the short line; an answer from the laptop shows its own words.
     const api = err instanceof ApiError && err.status !== 0
@@ -138,8 +136,8 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
   const open = new Set<Group>()
   const preview = h('div', { class: 'ph-sx-preview' })
   const content = h('section', { class: 'ph-sx-sheet', 'aria-label': 'Settings' })
-  // A pitch with nothing saved runs on your default; defaults never saved are the built-in ones (no word).
-  const saveState = h('span', { class: 'ph-pill ph-sx-save', role: 'status' }, saved ? 'Saved' : defaults ? '' : 'Your default')
+  // Says something only while saving or when a save failed; saved is the normal state, so no word.
+  const saveState = h('span', { class: 'ph-pill ph-sx-save', role: 'status' })
   const toast = h('div', { class: 'ph-toast ph-sx-toast', role: 'status', hidden: true })
   let confirmUnlock = false
 
@@ -153,7 +151,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       .catch(() => {})
       .then(() => c.put(snapshot))
       .then(
-        () => ((saveState.className = 'ph-pill ph-sx-save ok'), (saveState.textContent = 'Saved'), null),
+        () => ((saveState.className = 'ph-pill ph-sx-save'), (saveState.textContent = ''), null),
         err => {
           saveState.className = 'ph-pill ph-sx-save warn'
           saveState.textContent = 'Not saved'
@@ -198,11 +196,11 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
 
   // ── drawing ────────────────────────────────────────────────────────────────
   function drawPreview(type: boolean) {
-    const box = lensPreview(linesFor(SAMPLE_VIEW, s), { size: 'compact', type, caption: presetLabel(s) })
+    // No caption: the preset is highlighted below and the lock is its own switch. Only the save state (when
+    // there is one) sits on the preview's corner.
+    const box = lensPreview(linesFor(SAMPLE_VIEW, s), { size: 'compact', type })
     box.className += ` ${lensClasses(s)}`
-    const caption = box.querySelector('.lens-caption')
-    if (caption) caption.append(s.locked ? h('span', { class: 'ph-sx-locked', title: 'Locked for pitch day' }, 'Locked') : '', saveState)
-    render(preview, box)
+    render(preview, box, saveState)
   }
 
   /** Short choices draw as a segmented control (full width, under the label); long ones as a menu. */
@@ -332,7 +330,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       h(
         'label',
         { class: `ph-sx-lock${s.locked ? ' on' : ''}` },
-        h('span', { class: 'ph-sx-sum-text' }, h('span', { class: 'ph-sx-sum-title' }, 'Lock for pitch day'), s.locked && h('span', { class: 'ph-sx-sum-sub' }, 'Read-only')),
+        h('span', { class: 'ph-sx-sum-text' }, h('span', { class: 'ph-sx-sum-title' }, 'Lock for pitch day')),
         box,
       ),
       confirmUnlock &&
@@ -449,7 +447,8 @@ const CSS = `
   .ph-sx-preview + .ph-sx-sheet { margin-top: 14px; }
   #phone .ph-sx-preview .lens { border-radius: 22px; }
   #phone .ph-sx-preview .lens-caption { padding: 10px 16px; }
-  .ph-sx-save { margin-left: auto; }
+  .ph-sx-preview { isolation: isolate; }
+  .ph-sx-save { position: absolute; top: 12px; right: 12px; z-index: 1; }
   .ph-sx-save:empty { display: none; }
   .ph-sx-locked { color: var(--text, #f2f5f3); font-weight: 500; }
 

@@ -108,7 +108,7 @@ export const PRESETS: Record<PresetName, { label: string; blurb: string; apply: 
       s.timing.warn_30 = true
     },
   },
-  standard: { label: 'Standard', blurb: 'The defaults. A cue after 1.5 s of silence.', apply: () => {} },
+  standard: { label: 'Standard', blurb: 'The defaults. A cue when you pause.', apply: () => {} },
   coach: {
     label: 'Coach me',
     blurb: 'Every cue, sooner. For rehearsals.',

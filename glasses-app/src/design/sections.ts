@@ -29,8 +29,8 @@ export const SECTIONS: Section[] = [
   { group: 'home', title: 'Phone check', ids: ['home-probe'] },
 
   // ── 2. Deck & what it learned ──
-  { group: 'deck-learned', title: 'Deck tab', ids: ['deck-empty', 'deck-formats-open', 'deck-uploading', 'deck-with-files', 'deck-unreadable-file', 'deck-flash-removed'] },
-  { group: 'deck-learned', title: 'Paste text / add a note', ids: ['deck-paste-text', 'deck-paste-filled', 'deck-paste-note', 'deck-paste-replace'] },
+  { group: 'deck-learned', title: 'Deck tab', ids: ['deck-empty', 'deck-uploading', 'deck-with-files', 'deck-unreadable-file', 'deck-flash-removed'] },
+  { group: 'deck-learned', title: 'Paste or type text', ids: ['deck-paste-text', 'deck-paste-filled', 'deck-paste-replace'] },
   {
     group: 'deck-learned',
     title: 'One file, slide by slide',

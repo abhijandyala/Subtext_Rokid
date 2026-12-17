@@ -9,6 +9,8 @@ export const FONT_FACE = `@font-face { font-family: 'Inter Variable'; font-style
 
 const reduced = () => {
   try {
+    // The design canvas turns motion off (motion.ts setMotion): draw the cue whole there, never half-typed.
+    if (document.documentElement.getAttribute('data-motion') === 'off') return true
     return matchMedia('(prefers-reduced-motion: reduce)').matches
   } catch {
     return false

@@ -140,22 +140,22 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
 
   /** A screen that couldn't load: a short title, one line, Retry (and a way back to setup). The glasses held
    *  in front of the laptop, its screen showing no connection (or, for an expired link, the QR crossed out),
-   *  the lens dimmed, and one pill under them (not in the header). */
+   *  the lens dimmed. No pill: the title already says what's wrong. */
   function errorCard(err: unknown) {
     const status = err instanceof ApiError ? err.status : -1
-    const [title, line, label]: [string, string, string] =
+    const [title, line]: [string, string] =
       status === 0
-        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.', 'Offline']
+        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.']
         : status === 401
-          ? ['Setup link expired', 'Run npm run phone-setup on the laptop.', 'Link expired']
-          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.', 'Couldn’t load']
+          ? ['Setup link expired', 'Run npm run phone-setup on the laptop.']
+          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.']
     heroSaysStatus = true
     render(header)
     return page(
       topBar(),
       // The laptop's screen tells the story (no Wi-Fi, or the setup QR crossed out), and the lens is dimmed:
       // nothing is reaching the glasses.
-      glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: status === 401 ? 'expired' : 'offline', display: false, status: 'warn', statusLabel: label }),
+      glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: status === 401 ? 'expired' : 'offline', display: false }),
       sheet(
         emptyState({ title, line: keepCommand(line), action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
         status === 401 ? null : actions(textButton('Laptop connection', () => go('#/setup'))),

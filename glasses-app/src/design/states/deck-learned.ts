@@ -4,7 +4,7 @@
 // Before you start (#/talk/:id/before-start, from Start's "What's recorded ›"). Each is a DesignState
 // (../types.ts) over the base world (../world.ts): the Campus Crate pitch, changed by the helpers below.
 import type { Correction, SourceDetail, SourceSummary, SourceUnit } from '../../phone/api'
-import { click, open, sleep, typeInto, waitFor } from '../helpers'
+import { click, sleep, typeInto, waitFor } from '../helpers'
 import type { DesignState } from '../types'
 import {
   ABHI,
@@ -279,14 +279,6 @@ export const states: DesignState[] = [
     note: 'A new pitch: no files, nothing learned; Done goes home.',
   },
   {
-    id: 'deck-formats-open',
-    group: 'deck-learned',
-    title: 'Deck · what can I add?',
-    route: `${P}/material`,
-    api: using(emptyDeck),
-    after: d => open(d, 'details.dl-formats', 'What can I add?').then(() => {}),
-  },
-  {
     id: 'deck-uploading',
     group: 'deck-learned',
     title: 'Deck · reading your deck',
@@ -298,24 +290,17 @@ export const states: DesignState[] = [
   {
     id: 'deck-paste-text',
     group: 'deck-learned',
-    title: 'Paste text',
+    title: 'Paste or type text',
     route: `${P}/paste`,
   },
   {
     id: 'deck-paste-filled',
     group: 'deck-learned',
-    title: 'Paste text · script pasted',
+    title: 'Paste or type text · script pasted',
     route: `${P}/paste`,
     after: async d => {
-      await typeInto(d, '.ph-main input', 'Campus Crate · script')
       await typeInto(d, '.ph-main textarea', SCRIPT_PARAS.join('\n\n'))
     },
-  },
-  {
-    id: 'deck-paste-note',
-    group: 'deck-learned',
-    title: 'Add a note',
-    route: `${P}/paste/note`,
   },
   {
     id: 'deck-with-files',

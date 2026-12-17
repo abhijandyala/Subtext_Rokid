@@ -208,7 +208,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
           h('div', { class: 'dl-sec-head' }, h('h2', null, 'Can’t be read'), h('span', null, 'pictures only')),
           p.prep.unreadable.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
         ),
-      quietLink('Add a fact', `${talkPath(c)}/paste/note`),
+      quietLink('Add a fact', `${talkPath(c)}/paste`),
     ),
   )
 }
@@ -358,7 +358,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
       }
       const notice = notices.get(k.conflict_id)
       if (typeof mode === 'object') voiceMsg.textContent = ''
-      render(box, h('div', { class: 'dl-fact-head' }, h('h2', null, k.subject), !k.decision && pill('Open', 'warn')), notice && note(notice, 'warn'), main, voiceMsg)
+      render(box, h('div', { class: 'dl-fact-head' }, h('h2', null, k.subject)), notice && note(notice, 'warn'), main, voiceMsg)
     }
     draw('view')
     return box

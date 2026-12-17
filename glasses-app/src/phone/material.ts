@@ -6,7 +6,7 @@ import { ApiError, type PhoneApi, type SourceDetail, type SourceSummary, type So
 import { h, render } from './dom'
 import { toBase64 } from './voice'
 import { doneBar, openEdits } from './done'
-import { actions, emptyState, field, fieldMessage, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, textButton, topBar } from './ui'
+import { actions, emptyState, fieldMessage, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, textButton, topBar } from './ui'
 import { glassesHero } from './hero'
 import { buttonRow, ensureDeckStyles, heroEmpty, smallButton, thumb } from './deck-ui'
 import { ExtractError, nameFromFile, pasteToUnits, unitStatus, type Unit } from './extract'
@@ -25,8 +25,6 @@ const talkPath = (c: MaterialContext) => `#/talk/${encodeURIComponent(c.talkId)}
 /** After saving a file: the source's screen, or where the caller asked to go. */
 const afterSave = (c: MaterialContext, sourceId: string, read: string) =>
   c.go(c.next ? c.next(sourceId, read) : `${talkPath(c)}/source/${encodeURIComponent(sourceId)}?read=${encodeURIComponent(read)}`)
-/** What the Deck tab takes, folded behind its (i). */
-const FORMATS = 'A PDF, PowerPoint (.pptx) or Word (.docx), or pasted text. Pages that are only pictures can’t be read: type their text in.'
 
 /** One line saying what was read, e.g. "7 slides: 5 with text, 1 image only, 1 empty". */
 export function summary(units: Unit[]): string {
@@ -38,8 +36,8 @@ export function summary(units: Unit[]): string {
   return `${units.length} ${noun}${units.length === 1 ? '' : 's'}: ${parts.join(', ')}${notes ? ` (${notes} speaker note${notes === 1 ? '' : 's'})` : ''}`
 }
 
-/** The Deck tab: the files, each a row (cover, name, what was read), and three quiet ways to add another.
- *  With nothing added yet, one job: upload the deck (or paste text, or add a note). */
+/** The Deck tab: the files, each a row (cover, name, what was read), and two quiet ways to add another.
+ *  With nothing added yet, one job: upload the deck (or paste or type text). */
 export async function materialTab(body: HTMLElement, c: MaterialContext, flash: string | null) {
   ensureDeckStyles()
   const sources = await c.api.sources(c.talkId)
@@ -49,9 +47,8 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
   status.classList.add('dl-status')
   if (!sources.length) status.style.textAlign = 'center'
   const pick = filePicker(c, null, status)
+  // One way in for typed words: a pasted script and a one-line fact are the same screen.
   const paste = () => c.go(`${talkPath(c)}/paste`)
-  const addNote = () => c.go(`${talkPath(c)}/paste/note`)
-  const formats = h('details', { class: 'dl-formats' }, h('summary', null, 'What can I add?'), h('p', null, FORMATS))
   if (!sources.length) {
     render(
       body,
@@ -59,8 +56,7 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
         { title: 'Add your deck', line: 'PDF, PowerPoint or Word.', action: primaryButton('Upload your deck', () => pick.open()) },
         pick.input,
         status,
-        h('div', { class: 'dl-quiet-row' }, textButton('Paste text', paste), textButton('Add a note', addNote)),
-        formats,
+        h('div', { class: 'dl-quiet-row' }, textButton('Paste or type text', paste)),
       ),
     )
     return
@@ -76,11 +72,9 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
         'div',
         { class: 'dl-add' },
         h('button', { type: 'button', onclick: () => pick.open() }, 'Upload'),
-        h('button', { type: 'button', onclick: paste }, 'Paste text'),
-        h('button', { type: 'button', onclick: addNote }, 'Add a note'),
+        h('button', { type: 'button', onclick: paste }, 'Paste or type text'),
       ),
       pick.input,
-      formats,
     ),
   )
 }
@@ -121,7 +115,7 @@ function wordPages(c: MaterialContext, s: SourceDetail) {
 }
 /** For a Word file shown as pages, its paragraphs (what the assistant reads) fold under them. */
 function wrapForWord(s: SourceDetail, list: HTMLElement) {
-  return s.format === 'docx' && s.file ? h('details', { class: 'ph-ai-text dl-fold' }, h('summary', null, `Text · ${s.units.length} part${s.units.length === 1 ? '' : 's'}`), list) : list
+  return s.format === 'docx' && s.file ? h('details', { class: 'ph-ai-text dl-fold' }, h('summary', null, 'The text it reads'), list) : list
 }
 
 /** A page's picture, fetched a few at a time so a long deck doesn't flood the laptop. */
@@ -254,14 +248,22 @@ async function savePdf(c: MaterialContext, data: ArrayBuffer, name: string, repl
   }
 }
 
-/** Paste text: a new source, a speaker note, or (with `replaceId`) a new revision. */
+/** Its first line, as a file name: what you pasted or typed names itself (rename it on its own screen). */
+export function nameFromText(value: string): string {
+  const first = value.trim().split('\n')[0].replace(/^notes:\s*/i, '').trim()
+  if (!first) return 'Pasted text'
+  return first.length > 40 ? `${first.slice(0, 39).trimEnd()}…` : first
+}
+
+/** Paste or type text: a script, a fact in your own words (the old "note" route lands here too), or
+ *  (with `replace`) a new version of a pasted file. One box; it names itself from its first line. */
 export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: 'text' | 'note' | { replace: string }) {
   ensureDeckStyles()
   const replacing = typeof mode === 'object' ? await c.api.source(c.talkId, mode.replace) : null
-  const name = h('input', { value: replacing?.name ?? (mode === 'note' ? 'Speaker note' : 'Pasted text'), maxLength: 120 })
   const text = h('textarea', {
-    rows: mode === 'note' ? 4 : 7,
-    placeholder: mode === 'note' ? 'e.g. We now have 31 paying customers.' : 'Paste your script. A blank line between paragraphs.',
+    rows: 7,
+    'aria-label': 'Text',
+    placeholder: 'Paste your script, or type a fact like “We now have 31 paying customers.”',
   })
   if (replacing) text.value = replacing.units.map(u => (u.kind === 'speaker_notes' ? `Notes: ${u.text}` : u.text)).join('\n\n')
   const count = h('p', { class: 'dl-sub', role: 'status' })
@@ -272,19 +274,17 @@ export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: '
   }
   text.addEventListener('input', update)
   update()
-  const nameMsg = fieldMessage()
   const textMsg = fieldMessage()
   const status = note('')
   const save = async () => {
     const units = pasteToUnits(text.value)
-    nameMsg.textContent = ''
     textMsg.textContent = ''
-    if (!units.length) return void (textMsg.textContent = 'Paste some text first.')
-    if (!name.value.trim()) return void (nameMsg.textContent = 'Give it a name.')
+    if (!units.length) return void (textMsg.textContent = 'Paste or type something first.')
     status.className = 'ui-note neutral'
     status.textContent = 'Saving…'
     try {
-      const saved = await c.api.putSource(c.talkId, { ...(replacing ? { source_id: replacing.source_id } : {}), name: name.value.trim(), format: 'text', units: units as SourceUnit[] })
+      const name = replacing?.name ?? nameFromText(text.value)
+      const saved = await c.api.putSource(c.talkId, { ...(replacing ? { source_id: replacing.source_id } : {}), name, format: 'text', units: units as SourceUnit[] })
       c.go(`${talkPath(c)}/source/${encodeURIComponent(saved.source_id)}?read=${encodeURIComponent(summary(units))}`)
     } catch (err) {
       status.className = 'ui-note danger'
@@ -297,11 +297,9 @@ export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: '
       topBar({ back: replacing ? `${talkPath(c)}/source/${encodeURIComponent(replacing.source_id)}` : `${talkPath(c)}/material` }),
       glassesHero({ size: 'large' }),
       sheet(
-        screenTitle(replacing ? 'New version' : mode === 'note' ? 'Add a note' : 'Paste text'),
-        mode === 'note' && oneLiner('A fact in your own words.'),
-        field('Name', name, nameMsg),
-        field(mode === 'note' ? 'Note' : 'Text', text, textMsg),
-        mode !== 'note' && h('div', { class: 'dl-hint' }, count, info('Start a paragraph with “Notes:” for your own reminders.', 'Notes')),
+        screenTitle(replacing ? 'New version' : 'Paste or type text'),
+        h('div', { class: 'ui-field' }, text, textMsg),
+        h('div', { class: 'dl-hint' }, count, info('Start a paragraph with “Notes:” for your own reminders.', 'Notes')),
         status,
         actions(primaryButton(replacing ? 'Save as a new version' : 'Save', () => void save())),
       ),

@@ -67,7 +67,8 @@ export function unsettledFlag(c: PrepContext): HTMLElement | null {
   return h('a', { class: 'st-flag', href: `#/talk/${encodeURIComponent(c.talk.talk_id)}/conflicts` }, pill(`${plural(n, 'fact')} to settle`, 'warn'), icon('ChevronRight', 14))
 }
 
-/** The one safety line: the mic records; what's recorded is a tap away. */
+/** The one safety line: the mic records; what's recorded is a tap away. Start goes straight to the glasses
+ *  (no Before you start screen), so this is the only reminder to tell the room: keep it. */
 export function privacyFoot(talk: Talk): HTMLElement {
   return h('p', { class: 'st-foot' }, 'The mic records. Tell the room. ', h('a', { href: `#/talk/${encodeURIComponent(talk.talk_id)}/before-start` }, 'What’s recorded'))
 }
@@ -97,7 +98,7 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
 
   // A rehearsal on this device is running: its Live screen.
   if (g.running()) {
-    ui.setStatus(pill('Rehearsing', 'ok'))
+    ui.setStatus(null) // the title says it
     ui.setSheet(screenTitle('Rehearsal running'), oneLiner('On this device’s mic. End it from Live.'), primaryLink('Open Live', '#/live', true))
     return
   }
@@ -163,13 +164,13 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
         )
       }
       case 'not_connected':
-        ui.setStatus(pill('Glasses not connected', 'off'))
+        ui.setStatus(null) // the title says it
         return ui.setSheet(screenTitle('Connect the glasses'), oneLiner('Say “Hi Rokid, open Subtext”.'), unsettledFlag(c) && h('div', { class: 'st-flags' }, unsettledFlag(c)), msg, actions(startButton('Start', undefined, true), rehearseButton()), privacyFoot(talk))
       case 'running':
-        ui.setStatus(pill('Live', 'ok'))
+        ui.setStatus(null)
         return ui.setSheet(screenTitle('This pitch is live'), oneLiner('End it from Live.'), primaryLink('Open Live', livePath, true))
       case 'busy':
-        ui.setStatus(pill('Glasses busy', 'warn'))
+        ui.setStatus(null)
         return ui.setSheet(screenTitle('Another pitch is live'), oneLiner('One at a time. End it first.'), primaryLink('Open it', `#/glasses/${encodeURIComponent(st.run.talk_id)}`))
       case 'server_offline':
         ui.setStatus(null) // the sheet says it

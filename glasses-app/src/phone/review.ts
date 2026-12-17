@@ -198,9 +198,9 @@ function stats(talk: Talk | null, rv: SessionReview, totalMs: number, m: Metrics
   )
 }
 
-/** A compact section: title and count; tap to open. Nothing in it: a plain row saying None. */
-function fold(title: string, count: number, body: Kid, o: { open?: boolean; badge?: string } = {}): HTMLElement {
-  if (!count) return h('div', { class: 'rv-fold empty' }, h('div', { class: 'rv-fold-head' }, h('span', { class: 'rv-fold-title' }, title), h('span', { class: 'rv-fold-none' }, 'None')))
+/** A compact section: title and count; tap to open. Nothing in it: no row at all (a list of "None" says nothing). */
+function fold(title: string, count: number, body: Kid, o: { open?: boolean; badge?: string } = {}): HTMLElement | null {
+  if (!count) return null
   return h(
     'details',
     { class: 'rv-fold', open: o.open || null },
