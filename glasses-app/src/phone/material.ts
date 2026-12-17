@@ -351,8 +351,11 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
       return render(main, page(topBar({ back, backLabel: 'Deck' }), glassesHero({ size: 'large' }), sheet(emptyState({ title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: back } }))))
     throw err
   }
-  // `flash` is set right after saving (the summary itself is in the line under the name).
-  const status = note(flash ? 'Saved.' : '', 'ok')
+  // `flash` is set right after saving (the summary itself is in the line under the name). Then the sheet
+  // starts low under a big SAVED, and scrolling slides it up over the word. A save that lands on one
+  // slide (`at`, typed-in text) jumps to that slide instead, so it says Saved in the sheet.
+  const savedHero = flash && !at ? h('div', { class: 'dl-saved', role: 'status' }, h('span', null, 'Saved')) : null
+  const status = note(flash && at ? 'Saved.' : '', 'ok')
   const pick = filePicker(c, s, status)
   const name = h('input', { value: s.name, maxLength: 120, 'aria-label': 'Name', class: 'dl-title-input', enterkeyhint: 'done' })
   // Renames as you leave the name (or press Enter); Done saves it too.
@@ -413,6 +416,7 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
           ]),
         ],
       }),
+      savedHero,
       sheet(
         name,
         oneLiner(meta, unreadable > 0 && h('span', { class: 'dl-warn' }, ` · ${unreadable} can’t be read`)),

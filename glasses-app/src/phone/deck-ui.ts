@@ -69,6 +69,14 @@ const CSS = `
   .dl-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 -8px; font-size: 13px; font-weight: 600; color: var(--muted, #8b938d); }
   .dl-sub { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted, #8b938d); }
   .dl-warn { color: var(--warn, #f3c969); }
+  /* Right after a save: a big thin SAVED holds the top half; the sheet starts under it and slides over it on scroll. */
+  .dl-saved { position: sticky; top: 0; z-index: 0; flex: none; height: max(240px, 46vh); display: flex; align-items: center; justify-content: center; }
+  .dl-saved span { font-size: clamp(56px, 18vw, 84px); font-weight: 200; letter-spacing: 0.18em; text-indent: 0.18em; text-transform: uppercase; color: var(--hud, #4dff88);
+    animation: dl-saved-in .5s cubic-bezier(.2,.8,.2,1) both; }
+  .dl-saved + .ui-sheet { position: relative; z-index: 1; margin-top: 0; box-shadow: 0 -18px 40px rgba(0,0,0,0.55); }
+  @keyframes dl-saved-in { from { opacity: 0; letter-spacing: 0.32em; } }
+  html[data-motion="off"] .dl-saved span { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .dl-saved span { animation: none; } }
 
   #phone button.dl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 16px; border-radius: 999px;
     font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: none; text-decoration: none; width: auto; }

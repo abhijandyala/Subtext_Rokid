@@ -336,6 +336,13 @@ export const states: DesignState[] = [
     after: d => click(d, '.ph-unit button', 'Type its text').then(() => {}),
   },
   {
+    id: 'deck-source-saved',
+    group: 'deck-learned',
+    title: 'Source · just saved',
+    route: `${P}/source/${DECK}?read=${encodeURIComponent('8 slides: 8 with text')}`,
+    note: 'Right after an upload: a big SAVED on top, the sheet lowered under it. Scrolling slides the sheet up over the word.',
+  },
+  {
     id: 'deck-source-saved-at',
     group: 'deck-learned',
     title: 'Source · saved, opened at slide 4',

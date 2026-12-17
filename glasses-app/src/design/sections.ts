@@ -34,7 +34,7 @@ export const SECTIONS: Section[] = [
   {
     group: 'deck-learned',
     title: 'One file, slide by slide',
-    ids: ['deck-source-pdf', 'deck-source-type-page', 'deck-source-saved-at', 'deck-source-text', 'deck-source-docx', 'deck-source-pptx', 'deck-source-remove-armed', 'deck-source-removed'],
+    ids: ['deck-source-pdf', 'deck-source-saved', 'deck-source-type-page', 'deck-source-saved-at', 'deck-source-text', 'deck-source-docx', 'deck-source-pptx', 'deck-source-remove-armed', 'deck-source-removed'],
   },
   {
     group: 'deck-learned',
