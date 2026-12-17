@@ -1,0 +1,14 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;background:#000}#g{display:grid;grid-template-columns:1fr 1fr;gap:0}#g>div{height:300px}#g .ui-hero{height:300px!important}</style></head>
+<body><div id="g"></div>
+<script type="module">
+import { glassesHero, heroSnapshots, heroLabAngle } from '/src/phone/hero.ts'
+const q = new URLSearchParams(location.search)
+heroSnapshots(true)
+heroLabAngle(Number(q.get('a') ?? 0.62))
+const g = document.getElementById('g')
+const h = glassesHero({ size: 'large', spin: false })
+h.style.height = '100vh'; h.style.width = '100vw'
+document.body.replaceChildren(h)
+</script></body></html>

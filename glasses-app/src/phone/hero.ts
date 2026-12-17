@@ -109,6 +109,12 @@ export function heroSnapshots(on = true): void {
   snapshot = on
 }
 
+/** Lab only (glasses-lab.html, not shipped): hold the still view at this angle instead of the three-quarter one. */
+let labAngle: number | null = null
+export function heroLabAngle(a: number | null): void {
+  labAngle = a
+}
+
 const reducedMotion = () => {
   try {
     return matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -291,7 +297,7 @@ function draw(e: Engine, h: Hero, now: number | null): boolean | 'unsized' {
   else {
     frame(e, pw / ph)
     e.pivot.position.set(0, 0, 0)
-    e.pivot.rotation.set(0, now === null ? STILL_ANGLE : turnAngle(now), 0)
+    e.pivot.rotation.set(0, now === null ? (labAngle ?? STILL_ANGLE) : turnAngle(now), 0)
     if (e.hand.rig) e.hand.rig.visible = false
   }
   e.heldLights.forEach((l, i) => (l.visible = lap ? i === 0 : h.pose === 'held'))
@@ -617,7 +623,7 @@ async function build(release: () => void): Promise<Engine> {
  */
 function studioEnvironment(T: Three, renderer: import('three').WebGLRenderer) {
   const room = new T.Scene()
-  const walls = new T.Mesh(new T.BoxGeometry(40, 40, 40), new T.MeshBasicMaterial({ color: 0x020302, side: T.BackSide }))
+  const walls = new T.Mesh(new T.BoxGeometry(40, 40, 40), new T.MeshBasicMaterial({ color: 0x262928, side: T.BackSide }))
   room.add(walls)
   const panel = (w: number, h: number, intensity: number, pos: [number, number, number], color = 0xffffff) => {
     const m = new T.MeshBasicMaterial({ color, side: T.DoubleSide })
@@ -632,6 +638,8 @@ function studioEnvironment(T: Three, renderer: import('three').WebGLRenderer) {
   panel(2.2, 14, 3.2, [15, 3, -4], 0xd6e8dd) // strip, right (soft: it lands on the far lens as a streak)
   panel(2.2, 12, 5, [-6, 4, -15]) // kicker behind
   panel(1.4, 12, 3, [6, 0, 15]) // a narrow strip in front: one clean streak across each lens
+  panel(26, 6, 0.32, [0, 4.5, 14]) // a wide soft card just above the camera: a sheen on the glossy front
+  panel(22, 0.9, 7, [0, 12, 8]) // a long thin strip high in front: the top bar's highlight
   panel(18, 6, 0.9, [0, -15, 0], 0x4dff88) // the green glow below
   const pmrem = new T.PMREMGenerator(renderer)
   const tex = pmrem.fromScene(room, 0.02).texture
@@ -681,19 +689,22 @@ async function fontReady() {
 //   temple's outer face ('grip-left' is its mirror: +x toward the ear). Parent a hand to 'grip-right' and
 //   it follows the glasses however they move. The temple there is TEMPLE_GRIP_SIZE wide (x) and tall (y).
 
-const HALF_W = 7.1 // half the front's width
-const TOP = 2.2
-const BOTTOM = -2.1
-const DEPTH = 0.3 // the front's thickness (before its rounded edges)
-const BEVEL = 0.15
+const HALF_W = 7.0 // half the front's width
+const TOP = 2.35
+const BOTTOM = -2.2
+const DEPTH = 0.42 // the front's thickness (before its rounded edges): thick acetate
+const BEVEL = 0.16
 const WRAP = 0.011 // face-form wrap: the front curves back by WRAP * x^2
-const ARM_Y = 1.25 // temples meet the front in its upper half
-const SLANT = 0.28 // the outer sides lean in this much toward the bottom
-const LENS = { x0: 0.98, x1: HALF_W - 0.6, y0: BOTTOM + 0.38, y1: TOP - 0.52 }
+/** The temple's height at the hinge; its top edge sits just under the front's top edge (flush, like the real frame). */
+const TEMPLE_H = 1.06
+const ARM_Y = TOP - 0.1 - TEMPLE_H / 2 // the temple's centre line where it meets the front
+const SLANT = 0.3 // the outer sides lean in this much toward the bottom
+/** The lens openings: a heavy top bar (0.74), sides 0.7, bottom 0.55, a 2 cm bridge: thick acetate rims. */
+const LENS = { x0: 1.0, x1: HALF_W - 0.7, y0: BOTTOM + 0.55, y1: TOP - 0.74 }
 /** Where along each temple (0 hinge .. 1 ear tip) the grip anchors sit: the straight part behind the hinge. */
 export const RIGHT_TEMPLE_GRIP_T = 0.5
 /** The temple's thickness (across, x) and height (y) at the grip, in model units (about cm). */
-export const TEMPLE_GRIP_SIZE = { width: 0.58, height: 1.08 }
+export const TEMPLE_GRIP_SIZE = { width: 0.58, height: 0.94 }
 /** Model z of the glasses' middle (front ~+0.4, ear tips ~-14.6): the model sits this far forward in the pivot. */
 const MODEL_CENTER_Z = 7.0
 /** Radius the turning glasses sweep in plan (x/z) about the pivot, and their half-height, for framing. */
@@ -715,13 +726,13 @@ function glassesModel(T: Three, anisotropy: number, creased: Creaser) {
   g.name = 'glasses'
 
   // Glossy black acetate front, soft-touch temples, a little gunmetal at the hinges and camera.
-  const frameMat = new T.MeshPhysicalMaterial({ color: 0x0b0c0c, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, specularIntensity: 0.7 })
+  const frameMat = new T.MeshPhysicalMaterial({ color: 0x121414, roughness: 0.26, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, specularIntensity: 0.8 })
   const templeMat = new T.MeshPhysicalMaterial({ color: 0x0d0e0e, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.22, specularIntensity: 0.6 })
-  const metalMat = new T.MeshStandardMaterial({ color: 0x8d9491, metalness: 1, roughness: 0.28 })
+  const metalMat = new T.MeshStandardMaterial({ color: 0xc4c9c6, metalness: 1, roughness: 0.2 })
   // Lenses in two layers: a faint smoked tint (normal blending), then the reflections alone, added on top
   // (a black base with additive blending leaves only the clear-coat and coating sheen). Real glass on a
   // black page is mostly reflection, and this keeps it at full strength.
-  const tintMat = new T.MeshBasicMaterial({ color: 0x07110c, transparent: true, opacity: 0.42, depthWrite: false, side: T.DoubleSide })
+  const tintMat = new T.MeshBasicMaterial({ color: 0x0a1511, transparent: true, opacity: 0.16, depthWrite: false, side: T.DoubleSide })
   const shineMat = new T.MeshPhysicalMaterial({
     color: 0x000000,
     metalness: 0,
@@ -746,9 +757,9 @@ function glassesModel(T: Three, anisotropy: number, creased: Creaser) {
   let frontGeo: import('three').BufferGeometry = new T.ExtrudeGeometry(front, {
     depth: DEPTH,
     bevelEnabled: true,
-    bevelSize: 0.13,
+    bevelSize: 0.15,
     bevelThickness: BEVEL,
-    bevelSegments: 8,
+    bevelSegments: 10,
     curveSegments: 36,
   })
   frontGeo.translate(0, 0, -DEPTH / 2)
@@ -811,19 +822,19 @@ function glassesModel(T: Three, anisotropy: number, creased: Creaser) {
   // Nose pads: clear, soft, on thin metal arms.
   const pads = new T.Group()
   pads.name = 'nose-pads'
-  const padMat = new T.MeshPhysicalMaterial({ color: 0x4a524e, roughness: 0.2, clearcoat: 1, transparent: true, opacity: 0.7, envMapIntensity: 1.4 })
+  const padMat = new T.MeshPhysicalMaterial({ color: 0xe6ece9, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 1.8 })
   const padGeo = new T.SphereGeometry(1, 32, 20)
   for (const side of [-1, 1]) {
     const pad = new T.Mesh(padGeo, padMat)
-    pad.scale.set(0.2, 0.4, 0.08)
-    pad.position.set(side * 0.86, -0.95, -0.72)
+    pad.scale.set(0.24, 0.46, 0.09)
+    pad.position.set(side * 0.92, -0.95, -0.78)
     pad.rotation.set(0, side * 0.75, side * -0.28)
-    pads.add(pad, rod(T, [side * 1.0, -0.35, -0.38], [side * 0.9, -0.85, -0.66], 0.035, metalMat))
+    pads.add(pad, rod(T, [side * 0.96, -0.2, -0.36], [side * 0.94, -0.8, -0.7], 0.03, metalMat))
   }
   g.add(pads)
 
   // The camera, on the wearer's right top corner (beside the display), and its privacy light.
-  g.add(cameraModule(T, -(HALF_W - 0.42), TOP - 0.47))
+  g.add(cameraModule(T, -(HALF_W - 0.36), TOP - 0.42))
 
   // "Subtext" printed on the outside of the right temple, reading toward the front of the glasses.
   g.add(templeLabel(T, anisotropy))
@@ -846,19 +857,20 @@ function bend(geo: import('three').BufferGeometry) {
 function frontOutline(s: import('three').Shape) {
   const W = HALF_W
   const Wb = HALF_W - SLANT
-  const rT = 0.9 // top outer corners
-  const rB = 1.55 // bottom outer corners
+  const rT = 0.5 // top outer corners: a square brow
+  const rB = 1.7 // bottom outer corners
   const k = 0.45
   s.moveTo(-W + rT, TOP)
   s.lineTo(W - rT, TOP)
   s.bezierCurveTo(W - rT * k, TOP, W, TOP - rT * k, W, TOP - rT)
   s.lineTo(Wb, BOTTOM + rB)
   s.bezierCurveTo(Wb, BOTTOM + rB * k, Wb - rB * k, BOTTOM, Wb - rB, BOTTOM)
-  s.lineTo(1.9, BOTTOM)
-  s.bezierCurveTo(1.15, BOTTOM, 0.68, -1.35, 0.6, -0.55)
-  s.bezierCurveTo(0.54, 0.1, 0.34, 0.5, 0, 0.52)
-  s.bezierCurveTo(-0.34, 0.5, -0.54, 0.1, -0.6, -0.55)
-  s.bezierCurveTo(-0.68, -1.35, -1.15, BOTTOM, -1.9, BOTTOM)
+  // The lower rims curve up round the nose into a keyhole bridge.
+  s.lineTo(2.3, BOTTOM)
+  s.bezierCurveTo(1.35, BOTTOM, 0.78, -1.5, 0.66, -0.55)
+  s.bezierCurveTo(0.58, 0.35, 0.36, 0.98, 0, 1.0)
+  s.bezierCurveTo(-0.36, 0.98, -0.58, 0.35, -0.66, -0.55)
+  s.bezierCurveTo(-0.78, -1.5, -1.35, BOTTOM, -2.3, BOTTOM)
   s.lineTo(-Wb + rB, BOTTOM)
   s.bezierCurveTo(-Wb + rB * k, BOTTOM, -Wb, BOTTOM + rB * k, -Wb, BOTTOM + rB)
   s.lineTo(-W, TOP - rT)
@@ -869,13 +881,13 @@ function frontOutline(s: import('three').Shape) {
 function lensPath<P extends import('three').Path>(p: P, side: number, grow: number): P {
   const x0 = LENS.x0 - grow
   const x1 = LENS.x1 + grow // outer edge at the top
-  const x1b = x1 - SLANT // and at the bottom
+  const x1b = x1 - SLANT - 0.2 // and at the bottom: the outer side leans in
   const y0 = LENS.y0 - grow
   const y1 = LENS.y1 + grow
-  const rTi = 0.55 // top, by the bridge
-  const rTo = 0.75 // top, outer
-  const rBo = 1.3 // bottom, outer
-  const rBi = 1.3 // bottom, by the nose
+  const rTi = 0.45 // top, by the bridge
+  const rTo = 0.55 // top, outer
+  const rBo = 2.0 // bottom, outer: a round lower half, not a box
+  const rBi = 2.1 // bottom, by the nose: the nose pads sit in this curve
   const k = 0.45 // bezier handle: 0.45 of the radius gives a round, slightly squarish corner
   const fx = (x: number) => x * side
   // Drawn for the +x lens, mirrored in x for the other.
@@ -897,8 +909,8 @@ function templeCurve(T: Three, side: number) {
   const W = HALF_W
   return new T.CatmullRomCurve3(
     [
-      new T.Vector3(x(W - 0.4), ARM_Y, wrapZ(W) - 0.05),
-      new T.Vector3(x(W - 0.34), ARM_Y - 0.02, -3.4),
+      new T.Vector3(x(W - 0.3), ARM_Y, wrapZ(W) - 0.1),
+      new T.Vector3(x(W - 0.3), ARM_Y - 0.04, -3.4),
       new T.Vector3(x(W - 0.2), ARM_Y - 0.14, -8.2),
       new T.Vector3(x(W - 0.12), ARM_Y - 0.42, -11.6),
       new T.Vector3(x(W - 0.16), ARM_Y - 1.25, -13.55),
@@ -913,10 +925,10 @@ function templeCurve(T: Three, side: number) {
 function templeSection(t: number): [number, number, number] {
   const thin = smooth(0.5, 0.74, t) // the electronics end about halfway back
   const tip = smooth(0.88, 1, t)
-  const h = 1.18 - 0.1 * smooth(0, 0.2, t) - 0.56 * thin + 0.1 * tip
-  const w = 0.62 - 0.04 * smooth(0, 0.2, t) - 0.2 * thin + 0.06 * tip
+  const h = TEMPLE_H - 0.12 * smooth(0, 0.3, t) - 0.46 * thin + 0.08 * tip
+  const w = 0.6 - 0.02 * smooth(0, 0.2, t) - 0.2 * thin + 0.06 * tip
   // Keep the top edge level as the temple slims (the slimming happens underneath).
-  return [w, h, (1.18 - h) / 2 - 0.05 * tip]
+  return [w, h, (TEMPLE_H - h) / 2 - 0.05 * tip]
 }
 
 /**
@@ -1025,15 +1037,23 @@ function cameraModule(T: Three, x: number, y: number) {
     m.position.z = z
     return m
   }
-  const ring = new T.MeshStandardMaterial({ color: 0x2c312f, metalness: 1, roughness: 0.42 })
-  const glass = new T.MeshPhysicalMaterial({ color: 0x010202, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0.02 })
-  const element = new T.MeshPhysicalMaterial({ color: 0x0b1020, roughness: 0.05, metalness: 0.2, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 500] })
-  const lens = new T.Mesh(new T.SphereGeometry(0.085, 32, 16), element)
-  lens.scale.z = 0.45
-  lens.position.z = 0.05
-  const led = disc(0.045, 0.03, new T.MeshStandardMaterial({ color: 0x9aa39e, roughness: 0.4, emissive: 0x1a1f1c }), 0.02)
-  led.position.set(0.74, 0.2, 0)
-  cam.add(disc(0.21, 0.06, ring, 0.02), disc(0.16, 0.07, glass, 0.03), lens, led)
+  const ring = new T.MeshStandardMaterial({ color: 0xd2d6d4, metalness: 1, roughness: 0.18 })
+  const inner = new T.MeshStandardMaterial({ color: 0x3a3f3d, metalness: 1, roughness: 0.35 })
+  const glass = new T.MeshPhysicalMaterial({ color: 0x020304, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 1.6 })
+  const element = new T.MeshPhysicalMaterial({ color: 0x0d1424, roughness: 0.05, metalness: 0.3, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 500] })
+  // A torus for the bezel: a rounded metal lip catches a ring of light, where a flat disc reads as a sticker.
+  const bezel = new T.Mesh(new T.TorusGeometry(0.2, 0.045, 24, 64), ring)
+  bezel.position.z = 0.04
+  const dome = new T.Mesh(new T.SphereGeometry(0.17, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), glass)
+  dome.rotation.x = Math.PI / 2
+  dome.scale.set(1, 0.42, 1)
+  dome.position.z = 0.02
+  const lens = new T.Mesh(new T.SphereGeometry(0.07, 32, 16), element)
+  lens.scale.z = 0.5
+  lens.position.z = 0.06
+  const led = disc(0.035, 0.03, new T.MeshStandardMaterial({ color: 0x9aa39e, roughness: 0.4, emissive: 0x1a1f1c }), 0.02)
+  led.position.set(0.0, -0.4, 0)
+  cam.add(disc(0.2, 0.05, inner, 0.0), bezel, dome, lens, led)
   return cam
 }
 
@@ -1047,16 +1067,16 @@ function templeLabel(T: Three, anisotropy: number) {
     metalness: 0.7,
     emissive: 0xffffff,
     emissiveMap: map,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.22,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   })
   // Big enough to read on a phone (the word about as tall as half the temple).
-  const label = new T.Mesh(new T.PlaneGeometry(6.1, 0.76), mat)
+  const label = new T.Mesh(new T.PlaneGeometry(4.0, 0.5), mat)
   label.name = 'label'
   const path = templeCurve(T, -1)
-  const t = 0.19
+  const t = 0.155
   const [w, , dy] = templeSection(t)
   const tg = path.getTangentAt(t)
   const fwd = tg.clone().negate() // toward the front of the glasses: the text runs this way
@@ -1077,7 +1097,7 @@ function wordTexture(T: Three, anisotropy: number) {
   ctx.textBaseline = 'middle'
   const text = 'Subtext'
   const w = ctx.measureText(text).width
-  ctx.fillStyle = '#d9e1dc'
+  ctx.fillStyle = '#c9cfcc'
   ctx.fillText(text, c.width / 2 + 30, c.height / 2 + 8)
   // The brand's green dot, before the word.
   ctx.fillStyle = '#4dff88'
