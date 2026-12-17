@@ -39,7 +39,10 @@ iconButton('Settings', 'Settings', href | onclick)       // round, aria-label re
 topBar({ back?: '#/', actions?: [iconButton(...), overflowMenu([...])] })  // no brand, no status text
 overflowMenu([{ label, href | onclick, danger?, badge? }])  // the ⋯ menu: everything that isn't this screen's job (text items)
 list(row({ title, sub, href | onclick, leading?, trailing? }), ...)  // clean rows: title, one muted line, chevron (leading: a real picture only, e.g. a page thumbnail)
-stepper([{ label, href, state: 'done'|'current'|'todo', badge? }])   // the pitch path: Deck → What it learned → Start
+stepper([{ label, href, state: 'done'|'current'|'todo', short?, badge? }])   // the pitch path: Deck → What it learned → Start
+                                     // the current step is the big one (wide column, 6 px green bar, 16/600 label);
+                                     // the others are short 4 px bars with 13 px muted labels, `short` ("Learned")
+                                     // while not current (the full label stays the link's name). No label is cut at 320 px.
 emptyState({ title, line, action })  // errors and empty lists: 2–4 words, one line, one action
 pill('Offline', 'ok'|'warn'|'off'|'danger'|'neutral')  // status is a pill or a dot, never a sentence
 note('Saved.', tone)                 // a one-line flash / link error (role status/alert)
@@ -130,6 +133,46 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
 - The green Done bar is the step's one primary. It's left off on Start (its own Start button) and on an
   empty Deck (Upload is the one action). Inline choices inside a step are outlined (`smallButton` ghost);
   only a confirm step is green.
+
+## Motion (`motion.ts`)
+
+One system, no ad-hoc transitions. Tokens: `MOTION.fast` 160 ms (exits, small things), `base` 220 ms (fades,
+popovers, folds, toasts, a step's content), `slow` 280 ms (the sheet on a screen change); one ease for
+everything that enters, `cubic-bezier(.2,.8,.2,1)`, one for exits, `cubic-bezier(.4,0,1,1)`; the sheet rises
+`MOTION.rise` 32 px. The same tokens are CSS vars (`--m-fast`, `--m-base`, `--m-slow`, `--m-ease`, `--m-exit`).
+
+- **Screens**: `screenMotion(main)` (wired in `route()`): on a real navigation the top bar stays put, the
+  hero/top area fades in and the sheet slides up 32 px; Back is shorter (16 px, 220 ms). Between the pitch
+  steps (Deck / What it learned / Start) the stepper's bars and labels glide to their new places (FLIP from
+  the leaving screen, scaled about each element's left edge and vertical middle so text never hops: the green
+  bar slides over and grows, the old step shrinks back; a label whose words change doesn't travel, it fades in
+  where it lands) and the step's content moves sideways 18 px in the step's direction, its sheet slides
+  up. On a real navigation the top bar's controls that the last screen didn't have (a pitch's back and ⚙ coming
+  from Home, the ⋯ gaining its dot) fade in with the screen; the ones it had stay put. A screen whose 3D hero
+  hasn't drawn yet holds its entrance on the first frame until the hero has drawn (`ui-hero--3d`, at most
+  ~250 ms), so a slow first WebGL draw doesn't swallow the slide. A redraw of the screen already showing (polling, refresh after a save, same
+  hash) doesn't move. A state change drawn in place (Start: looking → ready; glasses Live: starting → live)
+  cross-fades its sheet content (`contentIn`) instead of sliding again.
+- **⋯ menu and confirm sheets**: `layerIn` / `layerOut`: the dim fades, the panel slides up from the bottom
+  edge and back down on close (it stops taking taps the moment it starts leaving). A layer opened from a
+  leaving one (⋯ → Delete this pitch) takes over its dim at full strength instead of fading a second one in:
+  only the panels move (the menu slides down over the confirm rising behind it).
+- **Popovers** (a `<details>` whose content is `position: absolute`, e.g. the Live status chip, Home's (i)):
+  scale + fade from their anchor; set `transform-origin` (top right in the corner).
+- **Folds**: every `<details>` under `#phone` grows/shrinks its content and turns its `*-chev` with it
+  (`installFolds`, one delegated listener). Folds drawn by re-rendering (a learned point) call
+  `expand` / `collapse` / `turn`. Setting `.open` in code stays instant.
+- **Toasts**: `toastIn` / `toastOut`, slide up 16 px in, down out; `hidden` is set once it's gone. A toast
+  never lands on the control that made it: Settings' toast takes the place of its Save as my default / Reset
+  all row (`fadeAway` the row, then `toastIn` after `MOTION.fast`; the row fades back once the toast is gone).
+- **Messages**: a `note('')` (empty: a slot filled later) and field errors drop in when they get text; a note
+  drawn with its screen doesn't. Text that changes every second (clock, live cue) never animates; the lens ↔
+  idle glasses swap only cross-fades.
+- Rules: transform/opacity only (height for folds), under 300 ms, nothing delays a click and nothing sets
+  `pointer-events: none` except a layer that is leaving. Off (final state at once) with
+  `prefers-reduced-motion` and in the design frame harness (`frame.ts` calls `setMotion(false)`; add
+  `&motion=1` to a `frame.html` URL to watch the motion on one frame). Use the helpers rather than new CSS
+  keyframes; the CSS ones that exist (`m-drop`) are switched off by the same rules.
 
 ## Copy and layout rules
 

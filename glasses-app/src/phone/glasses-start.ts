@@ -11,6 +11,7 @@ import { h, render } from './dom'
 import { startState, type StartState } from './glasses-state'
 import { glassesHero } from './hero'
 import { icon } from './icons'
+import { contentIn, fadeIn } from './motion'
 import type { PrepContext } from './prep-screens'
 import { presetLabel } from './settings-model'
 import { actions, emptyState, note, oneLiner, pill, primaryButton, screenTitle, sheet, textButton, type Kid } from './ui'
@@ -36,9 +37,19 @@ export function startLayout(body: HTMLElement) {
   const status = h('div', { class: 'st-status' })
   const panel = sheet()
   body.replaceChildren(h('div', { class: 'st-top' }, glassesHero({ size: 'large' }), status), panel)
+  // The first fill comes in with the screen; a later change of state (looking → ready) cross-fades in place.
+  let filled = false
   return {
-    setStatus: (el: Kid) => render(status, el),
-    setSheet: (...kids: Kid[]) => render(panel, kids),
+    setStatus: (el: Kid) => {
+      const before = status.textContent
+      render(status, el)
+      if (filled && status.textContent !== before) fadeIn(status.firstElementChild)
+    },
+    setSheet: (...kids: Kid[]) => {
+      render(panel, kids)
+      if (filled) contentIn(panel)
+      filled = true
+    },
   }
 }
 

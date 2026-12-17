@@ -11,6 +11,7 @@ import { glassesHero } from './hero'
 import { lensClasses, linesFor } from './lens-settings'
 import { clock, clockRow, ensureLiveStyles, stage, statusChip, timeLeft } from './live'
 import { lensPreview } from './look'
+import { contentIn, fadeIn } from './motion'
 import { actions, emptyState, iconButton, note, oneLiner, page, primaryButton, screenTitle, sheet, textButton, topBar, type Kid } from './ui'
 
 const POLL_MS = 500
@@ -80,8 +81,15 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
   msg.setAttribute('role', 'alert')
 
   /** The whole screen: back to Start, [status], the middle, the sheet. */
-  const show = (o: { chip?: boolean; middle: Kid; sheet: Kid[] }) =>
-    render(main, page(topBar({ back: startPath, backLabel: talk.title, actions: o.chip ? [chip.el] : [] }), o.middle, sheet(...o.sheet)))
+  // The first one comes in with the navigation (motion.ts); later states (starting → live → ending) are
+  // drawn in place, so the sheet doesn't slide up again: its content cross-fades instead.
+  let shownOnce = false
+  const show = (o: { chip?: boolean; middle: Kid; sheet: Kid[] }) => {
+    const panel = sheet(...o.sheet)
+    render(main, page(topBar({ back: startPath, backLabel: talk.title, actions: o.chip ? [chip.el] : [] }), o.middle, panel))
+    if (shownOnce) contentIn(panel)
+    shownOnce = true
+  }
   const hero = (status?: 'ok' | 'warn' | 'off') => glassesHero({ size: 'large', status: status ?? null })
 
   async function lens(action: 'hide' | 'show') {
@@ -129,8 +137,10 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
     const blank = !lines.label && !lines.cue && !lines.mate && !lines.status
     if (lines.cue) hiddenHere = false
     idleLine.textContent = hiddenHere ? 'Cue hidden.' : 'Cues show at your pauses.'
+    const swapped = lensWrap.hidden !== blank
     lensWrap.hidden = blank
     idle.hidden = !blank
+    if (swapped) fadeIn(blank ? idle : lensWrap, 180) // the glasses ↔ the lens: a cross-fade, no slide
     const key = JSON.stringify(lines)
     if (key === lensKey) return
     // A new cue types itself in, as on the lens; a redraw of the same one doesn't.

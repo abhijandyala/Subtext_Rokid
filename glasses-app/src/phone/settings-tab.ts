@@ -11,6 +11,7 @@ import { h, render } from './dom'
 import { icon } from './icons'
 import { lensClasses, linesFor, SAMPLE_VIEW } from './lens-settings'
 import { lensPreview } from './look'
+import { fadeAway, fadeIn, MOTION, motionOn, toastIn, toastOut } from './motion'
 import type { PrepContext } from './prep-screens'
 import {
   activePreset,
@@ -349,18 +350,34 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
     ]
   }
 
-  /** A short line above Done for 8 s: Reset all (with Undo), and Save as my default (or why not). */
+  /** A short line for 8 s, in place of the Save as my default / Reset all row that made it (so it never
+   *  lands on top of those buttons): Reset all (with Undo), and Save as my default (or why not). */
   function showToast(text: string, undo?: () => void, danger = false) {
-    // Outside .ph-main: its screens animate a transform, which would pin a fixed toast to them.
-    if (!toast.isConnected) {
-      ;(body.closest('#phone') ?? document.body).appendChild(toast)
-      addEventListener('hashchange', () => toast.remove(), { once: true })
-    }
+    // The row is the toast's next sibling in .ph-sx-foot; CSS hides it while the toast isn't [hidden].
+    const row = () => toast.nextElementSibling
     toast.classList.toggle('danger', danger)
-    render(toast, h('span', null, text), undo && h('button', { onclick: () => ((toast.hidden = true), undo()) }, 'Undo'))
-    toast.hidden = false
+    // It slides up and back down (motion.ts); `hidden` is set once it's gone, then the row fades back in.
+    const hide = () =>
+      !toast.hidden &&
+      toastOut(toast, () => {
+        if (toast.firstChild !== shown) return
+        toast.hidden = true
+        fadeIn(row(), MOTION.base)
+      })
+    render(toast, h('span', null, text), undo && h('button', { onclick: () => (hide(), undo()) }, 'Undo'))
     const shown = toast.firstChild
-    setTimeout(() => toast.firstChild === shown && (toast.hidden = true), 8000)
+    // Hidden: the row fades out, then the toast comes up where it was. On its way out: straight back in.
+    // Already up: just the new words.
+    const anims = toast.getAnimations?.() ?? []
+    if (toast.hidden || anims.length) {
+      const wasHidden = toast.hidden
+      anims.forEach(a => a.cancel())
+      row()?.getAnimations?.().forEach(a => a.cancel())
+      toast.hidden = false
+      if (wasHidden) fadeAway(row())
+      toastIn(toast, wasHidden && motionOn() ? MOTION.fast : 0)
+    }
+    setTimeout(() => toast.firstChild === shown && hide(), 8000)
   }
 
   function draw(sample: boolean) {
@@ -393,16 +410,21 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       h(
         'div',
         { class: 'ph-sx-foot' },
-        c.putDefault &&
-          textButton('Save as my default', async () => {
-            try {
-              await c.putDefault!(s)
-              showToast('Saved as your default for new pitches.')
-            } catch (err) {
-              showToast(err instanceof ApiError ? err.message : 'Couldn’t save your default.', undefined, true)
-            }
-          }),
-        resetBtn,
+        toast,
+        h(
+          'div',
+          { class: 'ph-sx-foot-btns' },
+          c.putDefault &&
+            textButton('Save as my default', async () => {
+              try {
+                await c.putDefault!(s)
+                showToast('Saved as your default for new pitches.')
+              } catch (err) {
+                showToast(err instanceof ApiError ? err.message : 'Couldn’t save your default.', undefined, true)
+              }
+            }),
+          resetBtn,
+        ),
       ),
     )
   }
@@ -486,7 +508,7 @@ const CSS = `
   #phone .ph-sx .ph-sx-lock input.ph-switch:disabled { opacity: 1; }
 
   /* Unlock? inline, under the lock row. */
-  .ph-sx-confirm { display: grid; gap: 8px; padding: 12px 12px 10px 14px; margin: 0 0 10px; border-radius: 14px; background: rgba(243,201,105,0.08); }
+  .ph-sx-confirm { display: grid; gap: 8px; padding: 12px 12px 10px 14px; margin: 0 0 10px; border-radius: 14px; background: rgba(243,201,105,0.08); animation: m-drop var(--m-base, 220ms) var(--m-ease, ease-out); }
   .ph-sx-list > .ph-sx-confirm { box-shadow: none; }
   .ph-sx-confirm-text { font-size: 14px; color: var(--muted, #8b938d); }
   .ph-sx-confirm-btns { display: flex; justify-content: flex-end; gap: 6px; }
@@ -496,8 +518,14 @@ const CSS = `
   #phone .ph-sx-confirm button.ph-sx-unlock { border: 0; background: var(--text, #f2f5f3); color: #000; }
 
   /* Footer: two quiet actions. The screen's one primary is Done, under it. */
-  .ph-sx-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 8px; }
-  .ph-toast.ph-sx-toast { box-sizing: border-box; max-width: calc(100vw - 32px); white-space: normal; }
+  /* The toast they make takes their place (one grid cell, toast first): the row hides while it's up. Tall
+     enough for the toast either way, so nothing below moves when it comes and goes. */
+  .ph-sx-foot { display: grid; align-items: center; justify-items: center; min-height: 48px; }
+  .ph-sx-foot > * { grid-area: 1 / 1; }
+  .ph-sx-foot-btns { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 8px; }
+  .ph-sx-toast:not([hidden]) + .ph-sx-foot-btns { visibility: hidden; opacity: 0; }
+  #phone .ph-toast.ph-sx-toast { position: relative; left: auto; bottom: auto; transform: none; z-index: 1; box-shadow: none;
+    box-sizing: border-box; width: max-content; max-width: 100%; white-space: normal; }
   .ph-toast.ph-sx-toast:not(:has(button)) { padding: 10px 18px; }
   .ph-toast.ph-sx-toast.danger { color: var(--danger, #ff8f85); }
 

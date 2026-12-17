@@ -4,6 +4,7 @@
 import type { PhoneApi, SessionSummary, Talk } from './api'
 import { h, render } from './dom'
 import { typeIn } from './look'
+import { fadeIn } from './motion'
 import { g2Lens, type LensMirror } from './g2-lens'
 import { glassesHero } from './hero'
 import { actions, emptyState, list, note, oneLiner, page, primaryButton, row, screenTitle, sheet, topBar, type Kid, type Tone } from './ui'
@@ -270,8 +271,10 @@ export async function liveScreen(main: HTMLElement, c: LiveContext) {
     lensNote.textContent = st.lastNote && st.lastNote !== st.mate ? `Last note · ${st.lastNote}` : ''
     lensNote.hidden = !lensNote.textContent
     const blank = !st.cue && !st.mate
+    const swapped = lens.hidden !== blank
     lens.hidden = blank
     idle.hidden = !blank
+    if (swapped) fadeIn(blank ? idle : lens, 180) // the glasses ↔ the lens: a cross-fade, no slide
   }
   draw()
   const here = location.hash
@@ -330,7 +333,8 @@ const LIVE_CSS = `
   .lv-chip > summary { list-style: none; cursor: pointer; display: flex; align-items: center; min-height: 40px; }
   .lv-chip > summary::-webkit-details-marker { display: none; }
   .lv-chip-detail { position: absolute; right: 0; top: 44px; z-index: 5; width: max-content; max-width: 250px; margin: 0; padding: 10px 12px; border-radius: 14px;
-    background: var(--surface-2, #151917); border: 1px solid rgba(255,255,255,0.08); font-size: 13px; line-height: 1.45; color: var(--muted, #8b938d); }
+    background: var(--surface-2, #151917); border: 1px solid rgba(255,255,255,0.08); font-size: 13px; line-height: 1.45; color: var(--muted, #8b938d);
+    transform-origin: top right; /* it pops from the chip (motion.ts installFolds) */ }
 
   .lv-more summary { font-size: 14px; color: var(--muted, #8b938d); cursor: pointer; }
   .lv-more p { font-size: 13px; line-height: 1.5; color: var(--muted, #8b938d); margin: 8px 0 0; }

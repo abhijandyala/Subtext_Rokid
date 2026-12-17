@@ -4,6 +4,7 @@
 // (phone.ts injectStyles); every var() here has a fallback so a block also works outside #phone.
 import { h } from './dom'
 import { icon, type IconName } from './icons'
+import { layerIn, layerOut, MOTION_CSS } from './motion'
 
 /** Anything h() takes as a child. */
 export type Kid = Node | string | number | false | null | undefined | Kid[]
@@ -144,7 +145,8 @@ function openMenu(btn: HTMLButtonElement, items: MenuItem[], label: string) {
   const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
   function close() {
     if (!layer) return
-    layer.remove()
+    // Slides back down; it stops taking taps at once.
+    void layerOut(layer, backdrop, panel)
     layer = null
     btn.setAttribute('aria-expanded', 'false')
     removeEventListener('hashchange', close)
@@ -158,8 +160,10 @@ function openMenu(btn: HTMLButtonElement, items: MenuItem[], label: string) {
     return h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => (close(), it.onclick?.()) }, body)
   }
   const panel = h('div', { class: 'ui-menu', role: 'menu', 'aria-label': label }, items.map(entry), h('button', { type: 'button', class: 'ui-menu-item ui-menu-cancel', onclick: close }, 'Cancel'))
-  layer = h('div', { class: 'ui-menu-layer' }, h('div', { class: 'ui-menu-backdrop', onclick: close }), panel)
+  const backdrop = h('div', { class: 'ui-menu-backdrop', onclick: close })
+  layer = h('div', { class: 'ui-menu-layer' }, backdrop, panel)
   host.appendChild(layer)
+  layerIn(backdrop, panel)
   btn.setAttribute('aria-expanded', 'true')
   addEventListener('hashchange', close)
   document.addEventListener('keydown', onKey)
@@ -204,19 +208,27 @@ export interface Step {
   label: string
   href: string
   state: 'done' | 'current' | 'todo'
+  /** A shorter label shown while it isn't the current step ("Learned"); the full label stays its name. */
+  short?: string
   /** A small count on the step (e.g. facts that disagree, on Start). */
   badge?: string | number | null
 }
 
-/** The pitch's path (Deck, What it learned, Start) as three short bars with labels; each is a link. */
+/**
+ * The pitch's path (Deck, What it learned, Start) as bars with labels; each is a link. The step you're on is
+ * the big one: a wider column, a taller green bar and a 16 px label; the others shrink to short bars with small
+ * muted labels. Every column is at least as wide as its label (nothing is cut off at 320 px); the current one
+ * takes most of the spare width. On a step change motion.ts glides the bars and labels to their new places.
+ */
 export function stepper(steps: Step[], ariaLabel = 'Steps'): HTMLElement {
   ensureUiStyles()
+  const cols = steps.map(s => (s.state === 'current' ? 'minmax(max-content, 2.4fr)' : 'minmax(max-content, 1fr)')).join(' ')
   return h(
     'nav',
     { class: 'ui-stepper', 'aria-label': ariaLabel },
     h(
       'ol',
-      { style: `grid-template-columns: repeat(${steps.length}, minmax(0, 1fr))` },
+      { style: `grid-template-columns: ${cols}` },
       steps.map(s =>
         h(
           'li',
@@ -225,7 +237,12 @@ export function stepper(steps: Step[], ariaLabel = 'Steps'): HTMLElement {
             'a',
             { class: `ui-step ${s.state}`, href: s.href, 'aria-current': s.state === 'current' ? 'step' : null },
             h('span', { class: 'ui-step-bar', 'aria-hidden': 'true' }),
-            h('span', { class: 'ui-step-label' }, s.label, s.badge ? h('span', { class: 'ui-badge' }, String(s.badge)) : null),
+            h(
+              'span',
+              { class: 'ui-step-label' },
+              s.short ? [h('span', { class: 'ui-step-full' }, s.label), h('span', { class: 'ui-step-short', 'aria-hidden': 'true' }, s.short)] : s.label,
+              s.badge ? h('span', { class: 'ui-badge' }, String(s.badge)) : null,
+            ),
           ),
         ),
       ),
@@ -267,7 +284,9 @@ export function pill(text: string, tone: Tone = 'neutral'): HTMLSpanElement {
 /** A one-line notice (a flash after an action, a link error). role=status; danger/warn use role=alert. */
 export function note(text: Kid, tone: Tone = 'neutral'): HTMLParagraphElement {
   ensureUiStyles()
-  return h('p', { class: `ui-note ${tone}`, role: tone === 'danger' || tone === 'warn' ? 'alert' : 'status' }, text)
+  // Made empty, it's a slot for a message set later (an error after a tap): that drops in when it arrives.
+  const live = text === '' || text === null || text === undefined || text === false
+  return h('p', { class: `ui-note ${tone}${live ? ' ui-note--live' : ''}`, role: tone === 'danger' || tone === 'warn' ? 'alert' : 'status' }, text)
 }
 
 /** An (i) that folds out one extra line: for a sentence that must exist but needn't be read every time. */
@@ -287,14 +306,12 @@ export function actions(...buttons: Kid[]): HTMLDivElement {
 // dots only) · --danger (red: delete, end, errors).
 const CSS = `
   .ui-screen { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top); }
-  #phone .ph-main > .ui-screen { animation: none; }
   .ui-screen > .ui-hero--large { margin: auto auto 0; }
   /* The held glasses fill the space between the top bar and the sheet, the hand and glasses in its middle. */
   .ui-screen > .ui-hero--held, .ui-screen > .ui-hero--laptop { flex: 1 1 auto; margin: 0; }
   .ui-screen > .ui-hero--large + .ui-sheet { margin-top: auto; }
   .ui-sheet { margin-top: auto; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; background: var(--sheet, #0c0f0e);
-    border-radius: 28px 28px 0 0; border-top: 1px solid rgba(255,255,255,0.07); padding: 26px 20px calc(22px + env(safe-area-inset-bottom));
-    animation: ui-sheet-in .45s cubic-bezier(.2,.75,.2,1) both; }
+    border-radius: 28px 28px 0 0; border-top: 1px solid rgba(255,255,255,0.07); padding: 26px 20px calc(22px + env(safe-area-inset-bottom)); }
   .ui-sheet > * { margin: 0; }
   .ui-title { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; color: var(--text, #f2f5f3); }
   .ui-oneliner { margin: -6px 0 2px; font-size: 15px; line-height: 1.4; color: var(--muted, #8b938d); }
@@ -332,12 +349,12 @@ const CSS = `
   .ui-topbar-gap { width: 40px; }
   .ui-topbar-actions { display: flex; gap: 2px; margin-left: auto; }
 
-  /* Overflow menu: a small sheet from the bottom */
+  /* Overflow menu: a small sheet from the bottom (it slides up and the backdrop fades: motion.ts layerIn) */
   .ui-menu-layer { position: fixed; inset: 0; z-index: 30; }
-  .ui-menu-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.6); animation: ui-fade .2s both; }
+  .ui-menu-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.6); }
   .ui-menu { position: absolute; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; display: grid; gap: 2px; box-sizing: border-box;
     background: #111413; border-radius: 24px 24px 0 0; border-top: 1px solid rgba(255,255,255,0.08); padding: 10px 10px calc(12px + env(safe-area-inset-bottom));
-    animation: ui-sheet-in .3s cubic-bezier(.2,.75,.2,1) both; font-family: 'Inter Variable', -apple-system, system-ui, sans-serif; }
+    font-family: 'Inter Variable', -apple-system, system-ui, sans-serif; }
   .ui-menu::before { content: ''; justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); margin: 0 0 8px; }
   #phone .ui-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 14px; border: 0; border-radius: 14px; background: none; box-shadow: none;
     color: var(--text, #f2f5f3); font: inherit; font-size: 16px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; justify-content: flex-start; }
@@ -360,13 +377,21 @@ const CSS = `
   .ui-row-chev { flex: none; color: var(--faint, #5d655f); display: grid; }
 
   /* Stepper */
-  .ui-stepper ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  #phone a.ui-step { display: grid; gap: 7px; padding: 6px 0; color: var(--muted, #8b938d); text-decoration: none; font-size: 12px; font-weight: 500; }
-  .ui-step-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); }
+  /* The current step is the big one (wider column, 6 px bar, 16 px label); the others are short bars with
+     13 px muted labels. The bars sit in one 6 px row, so the thin ones line up with the thick one's middle. */
+  .ui-stepper ol { list-style: none; margin: 0; padding: 0; display: grid; column-gap: 14px; align-items: start; }
+  .ui-stepper li { min-width: 0; }
+  #phone a.ui-step { display: grid; grid-template-rows: 6px auto; row-gap: 9px; padding: 6px 0 4px; color: var(--muted, #8b938d); text-decoration: none;
+    font-size: 13px; font-weight: 500; letter-spacing: -0.005em; line-height: 20px; }
+  .ui-step-bar { align-self: center; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); }
   .ui-step.done .ui-step-bar { background: rgba(77,255,136,0.45); }
-  .ui-step.current .ui-step-bar { background: var(--hud, #4dff88); box-shadow: 0 0 10px rgba(77,255,136,0.6); }
-  #phone a.ui-step.current { color: var(--text, #f2f5f3); font-weight: 600; }
-  .ui-step-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ui-step.current .ui-step-bar { height: 6px; border-radius: 3px; background: var(--hud, #4dff88); box-shadow: 0 0 12px rgba(77,255,136,0.55); }
+  #phone a.ui-step.current { color: var(--text, #f2f5f3); font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+  .ui-step-label { justify-self: start; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  /* A step with a short label shows it while it isn't current; the full label is still read out. */
+  .ui-step-short { display: none; }
+  .ui-step:not(.current) .ui-step-short { display: inline; }
+  .ui-step:not(.current) .ui-step-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ui-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--hud, #4dff88); color: #000; font-size: 11px; font-weight: 700; }
 
   /* Empty and error states */
@@ -437,7 +462,8 @@ const CSS = `
     opacity: 0; transition: opacity .6s ease; }
   .ui-hero-wordmark--in { opacity: 1; }
 
-  @keyframes ui-sheet-in { from { transform: translateY(28px); opacity: 0; } }
-  @keyframes ui-fade { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .ui-sheet, .ui-menu, .ui-menu-backdrop { animation: none !important; } .ui-hero-canvas, .ui-hero-svg, .ui-hero-wordmark { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .ui-hero-canvas, .ui-hero-svg, .ui-hero-wordmark { transition: none; } }
+
+  /* Motion (motion.ts): tokens, the snapshot / reduced-motion switches, notes dropping in. */
+  ${MOTION_CSS}
 `

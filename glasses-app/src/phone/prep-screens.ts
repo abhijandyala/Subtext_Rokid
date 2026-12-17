@@ -7,6 +7,7 @@
 import { ApiError, type Correction, type PhoneApi, type PrepView, type SourceRefView, type SourceSummary, type Talk } from './api'
 import { h, render } from './dom'
 import { icon } from './icons'
+import { collapse, expand, turn } from './motion'
 import { canRecord, recordClip, toBase64 } from './voice'
 import { notionButton } from './review'
 import { info, note, pill, textButton } from './ui'
@@ -130,7 +131,7 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
       }
       const head = h(
         'button',
-        { type: 'button', class: 'dl-point-head', 'aria-expanded': String(expanded), onclick: () => ((expanded = !expanded), draw('view')) },
+        { type: 'button', class: 'dl-point-head', 'aria-expanded': String(expanded), onclick: () => toggle() },
         h('span', { class: 'dl-point-text' }, pointText(pt.summary)),
         d && d.status !== 'replaced' ? statusChip(d) : null,
         h('span', { class: 'dl-chev', 'aria-hidden': 'true' }, icon('ChevronRight', 16)),
@@ -147,6 +148,19 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
             editor ?? buttonRow(smallButton('Fix', () => draw('fix'), 'ghost'), smallButton('Don’t use', () => draw('drop'))),
           ),
       )
+    }
+    // Open: the details grow in and the chevron turns. Close: they shrink away first (motion.ts).
+    const toggle = () => {
+      if (expanded) {
+        expanded = false
+        box.querySelector('.dl-point-head')?.setAttribute('aria-expanded', 'false')
+        void collapse(box.querySelector<HTMLElement>('.dl-point-body')).then(() => !expanded && draw('view'))
+        return
+      }
+      expanded = true
+      draw('view')
+      expand(box.querySelector<HTMLElement>('.dl-point-body'))
+      turn(box.querySelector('.dl-chev'))
     }
     draw('view')
     return box

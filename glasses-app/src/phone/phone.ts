@@ -23,6 +23,7 @@ import { newTalkScreen } from './new-talk'
 import { icon } from './icons'
 import { FONT_FACE } from './look'
 import { glassesHero } from './hero'
+import { fadeIn, installFolds, layerIn, layerOut, screenMotion } from './motion'
 import { actions, emptyState, field, fieldMessage, iconButton, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, stepper, textButton, topBar } from './ui'
 
 export type { LiveStatus } from './live'
@@ -80,6 +81,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   const header = h('header', { class: 'ph-head' })
   const main = h('div', { class: 'ph-main' })
   render(root, header, main)
+  // Motion (motion.ts): a real navigation brings the next screen in (top fades, sheet slides up); a redraw of
+  // the same screen doesn't move. Every fold under the phone opens and closes smoothly.
+  const motion = screenMotion(main)
+  installFolds(root)
 
   /** The screen showing says the laptop's state itself, in the pill under its glasses (the error screens):
    *  then the header stays empty. Reset on every route; errorCard sets it. */
@@ -88,7 +93,9 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   async function drawHeader() {
     const health = api ? await api.health() : null
     const p = headerPill(!!api, health, heroSaysStatus)
+    const before = header.textContent
     render(header, p && pill(p.label, p.tone))
+    if (p && header.textContent !== before) fadeIn(header.firstElementChild) // only when it changes, not every route
   }
 
   /** Go to a screen (re-render if it's the one already showing). */
@@ -99,6 +106,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?')
     const parts = path.split('/').map(decodeURIComponent)
     const q = new URLSearchParams(query)
+    motion.route(location.hash)
     heroSaysStatus = false
     void drawHeader()
     if (parts[0] === 'probe') return probeScreen()
@@ -276,7 +284,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
 
   /** Delete the talk and everything kept for it: on the Team screen, two taps (like End). */
   function deleteCard(t: Talk) {
-    const msg = h('p', { class: 'ui-note danger', role: 'status' })
+    const msg = h('p', { class: 'ui-note ui-note--live danger', role: 'status' })
     const hint = h('p', { class: 'hm-delete-hint', hidden: true }, 'Its deck, sessions and reviews go too. This can’t be undone.')
     const btn = h('button', { type: 'button', class: 'danger hm-delete-btn' }, 'Delete this pitch')
     let armed = false
@@ -314,30 +322,30 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   function confirmDelete(t: Talk) {
     ensureHomeStyles()
     const host = document.getElementById('phone') ?? document.body
-    const msg = h('p', { class: 'ui-note danger', role: 'status' })
+    const msg = h('p', { class: 'ui-note ui-note--live danger', role: 'status' })
     const btn = h('button', { type: 'button', class: 'danger hm-confirm-btn' }, 'Delete this pitch')
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     const close = () => {
-      layer.remove()
+      // Slides back down (it stops taking taps at once).
+      if (layer.isConnected) void layerOut(layer, backdrop, panel)
       removeEventListener('hashchange', close)
       document.removeEventListener('keydown', onKey)
     }
     btn.addEventListener('click', () => void deleteTalk(t, btn, msg, () => btn.replaceChildren('Delete this pitch')))
-    const layer = h(
+    const backdrop = h('div', { class: 'ui-menu-backdrop', onclick: close })
+    const panel = h(
       'div',
-      { class: 'ui-menu-layer' },
-      h('div', { class: 'ui-menu-backdrop', onclick: close }),
-      h(
-        'div',
-        { class: 'ui-menu hm-confirm', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Delete this pitch' },
-        h('p', { class: 'hm-confirm-title' }, `Delete “${t.title}”?`),
-        h('p', { class: 'hm-confirm-line' }, 'Its deck, sessions and reviews go too. This can’t be undone.'),
-        btn,
-        msg,
-        h('button', { type: 'button', class: 'ui-menu-item ui-menu-cancel', onclick: close }, 'Cancel'),
-      ),
+      { class: 'ui-menu hm-confirm', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Delete this pitch' },
+      h('p', { class: 'hm-confirm-title' }, `Delete “${t.title}”?`),
+      h('p', { class: 'hm-confirm-line' }, 'Its deck, sessions and reviews go too. This can’t be undone.'),
+      btn,
+      msg,
+      h('button', { type: 'button', class: 'ui-menu-item ui-menu-cancel', onclick: close }, 'Cancel'),
     )
+    const layer = h('div', { class: 'ui-menu-layer' }, backdrop, panel)
     host.appendChild(layer)
+    // The dim fades in and the sheet slides up from the bottom (motion.ts).
+    layerIn(backdrop, panel)
     addEventListener('hashchange', close)
     document.addEventListener('keydown', onKey)
     btn.focus()
@@ -382,7 +390,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const steps = stepper(
       [
         { label: 'Deck', href: `${path}/material`, state: stepState('material', sources.length > 0) },
-        { label: 'What it learned', href: `${path}/outline`, state: stepState('outline', points > 0), badge: facts || null },
+        { label: 'What it learned', short: 'Learned', href: `${path}/outline`, state: stepState('outline', points > 0), badge: facts || null },
         { label: 'Start', href: `${path}/start`, state: stepState('start', false) },
       ],
       'Pitch steps',
@@ -795,15 +803,12 @@ function injectStyles() {
     .lens.lz-large .lens-label { font-size: 13px; } .lens.lz-xl .lens-label { font-size: 15px; }
     .ph-main button.ph-hold { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
     .ph-hold > :not(.ph-hold-fill) { position: relative; }
-    .ph-hold-fill { position: absolute; inset: 0; background: rgba(255,143,133,0.25); transform: scaleX(0); transform-origin: left; }
+    .ph-hold-fill { position: absolute; inset: 0; background: rgba(255,143,133,0.25); transform: scaleX(0); transform-origin: left; transition: transform var(--m-fast, 160ms) var(--m-exit, ease-in); }
     .ph-hold.holding .ph-hold-fill { transform: scaleX(1); transition: transform .6s linear; }
-    /* A screen settles in: transform and opacity only, short, and off for reduced motion. */
-    .ph-main > * { animation: ph-rise .42s cubic-bezier(.2,.75,.2,1) both; }
-    .ph-main > *:nth-child(2) { animation-delay: .035s; } .ph-main > *:nth-child(3) { animation-delay: .07s; } .ph-main > *:nth-child(4) { animation-delay: .105s; } .ph-main > *:nth-child(n+5) { animation-delay: .14s; }
-    @keyframes ph-rise { from { opacity: 0; transform: translateY(10px); } }
+    /* Screens come in through motion.ts (screenMotion), on real navigation only: no CSS entrance here. */
     @keyframes ph-blink { 50% { opacity: 0; } }
     @keyframes ph-pulse { 50% { opacity: .35; } }
-    @media (prefers-reduced-motion: reduce) { .ph-main > *, .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after, .ph-live-dot.wait { animation: none !important; } }
+    @media (prefers-reduced-motion: reduce) { .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after, .ph-live-dot.wait { animation: none !important; } }
   `
   document.head.appendChild(style)
 }
@@ -817,7 +822,7 @@ function ensureHomeStyles() {
     .hm-status { display: flex; align-items: center; justify-content: center; gap: 2px; margin: -6px 0 14px; min-height: 32px; }
     #phone a.hm-pill-link { display: inline-flex; align-items: center; gap: 2px; color: var(--hud); text-decoration: none; }
     .hm-status .ui-info { position: relative; }
-    .hm-status .ui-info p { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); width: max-content; max-width: 260px; z-index: 2; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); text-align: center; }
+    .hm-status .ui-info p { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); transform-origin: 0 0; width: max-content; max-width: 260px; z-index: 2; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); text-align: center; }
     /* The pitch shell: back, ⚙, ⋯; the title; the stepper; then the step's own content. */
     .hm-pitch-head { display: grid; gap: 10px; padding: 2px 20px 14px; }
     #phone .hm-pitch-head h1.hm-pitch-title { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; overflow-wrap: anywhere; }
@@ -833,7 +838,7 @@ function ensureHomeStyles() {
     /* Delete: a quiet red text button; the warning only once it's armed. */
     .hm-delete { display: grid; justify-items: center; gap: 4px; padding-top: 8px; }
     #phone button.hm-delete-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; border: 0; background: none; box-shadow: none; color: var(--danger); font-size: 14px; font-weight: 500; }
-    .hm-delete-hint { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+    .hm-delete-hint { margin: 0; font-size: 13px; color: var(--muted); text-align: center; animation: m-drop var(--m-base) var(--m-ease); }
     .hm-confirm { gap: 10px; padding: 18px 18px calc(14px + env(safe-area-inset-bottom)); }
     .hm-confirm-title { margin: 4px 6px 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
     .hm-confirm-line { margin: -4px 6px 6px; font-size: 14px; color: var(--muted); }

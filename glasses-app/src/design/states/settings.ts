@@ -33,9 +33,11 @@ const openGroup = (label: string) => async (d: Document) => {
   win.scrollTo(0, win.scrollY + top - pinned - 24)
 }
 
-/** The toast (Reset all, Save as my default) hides itself after 8 s; a still frame keeps it up until Undo is pressed. */
+/** The toast (Reset all, Save as my default) hides itself after 8 s; a still frame keeps it up until Undo is pressed.
+ *  It shows in place of the buttons that made it, at the bottom of the page: scroll there, as the speaker had. */
 async function keepToast(d: Document) {
   const toast = await waitFor<HTMLElement>(d, '.ph-toast')
+  d.defaultView?.scrollTo(0, d.documentElement.scrollHeight)
   let undone = false
   toast.addEventListener('click', e => ((e.target as Element).closest('button') ? (undone = true) : undefined), true)
   new MutationObserver(() => {
