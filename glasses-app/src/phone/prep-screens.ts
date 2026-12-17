@@ -9,6 +9,8 @@ import { h, render } from './dom'
 import { icon } from './icons'
 import { canRecord, recordClip, toBase64 } from './voice'
 import { notionButton } from './review'
+import { info, note, pill, textButton } from './ui'
+import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
 
 export interface PrepContext {
   api: PhoneApi
@@ -55,7 +57,9 @@ const STATUS: Record<Correction['status'], [string, string]> = {
 }
 export function statusChip(c: Correction) {
   const [label, hint] = STATUS[c.status]
-  return h('span', { class: `ph-pill ${c.status === 'in_use' ? 'ok' : c.status === 'replaced' ? '' : 'warn'}`, title: hint }, label)
+  const chip = pill(label, c.status === 'in_use' ? 'ok' : c.status === 'replaced' ? 'off' : 'warn')
+  chip.title = hint
+  return chip
 }
 
 /** Waiting for the assistant: the screen refreshes itself while this is true. */
@@ -63,23 +67,26 @@ export const waiting = (p: PrepView) => p.pending || p.corrections.some(c => c.s
 
 /** A read-back before saving (PRD p.8): what will be used, from where. Confirm saves. */
 function readBack(question: string, detail: string | null, onConfirm: () => Promise<void>, onCancel: () => void) {
-  const msg = h('p', { class: 'ph-warn-text', role: 'status' })
-  const confirm = h('button', { class: 'primary' }, 'Confirm')
+  const msg = note('', 'warn')
+  const confirm = smallButton('Confirm', undefined, 'go', { icon: 'Check' })
   confirm.addEventListener('click', async () => {
     confirm.disabled = true
+    msg.className = 'ui-note neutral'
     msg.textContent = 'Saving…'
     try {
       await onConfirm()
     } catch (err) {
       confirm.disabled = false
+      msg.className = 'ui-note warn'
       msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t save that.'
     }
   })
-  return h('div', { class: 'ph-readback ph-editing' }, h('strong', null, question), detail && h('p', { class: 'ph-muted' }, detail), h('div', { class: 'ph-btns' }, confirm, h('button', { onclick: onCancel }, 'Cancel')), msg)
+  return h('div', { class: 'ph-readback dl-readback ph-editing' }, h('strong', null, question), detail && h('p', { class: 'dl-sub' }, detail), buttonRow(confirm, smallButton('Cancel', onCancel)), msg)
 }
 
 // ── P4: What the AI knows ─────────────────────────────────────────────────────
 export function outlineTab(body: HTMLElement, c: PrepContext) {
+  ensureDeckStyles()
   const p = c.prep
   const presenter = (id?: string) => c.talk.presenters.find(x => x.presenter_id === id)?.name
   const pointVersion = (id: string) => Math.max(0, ...p.corrections.filter(x => x.point_id === id).map(x => x.version))
@@ -87,23 +94,21 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
   const removed = p.corrections.filter(x => x.point_id && x.resolution === 'exclude' && x.status !== 'replaced')
   const pendingEdits = p.corrections.filter(x => x.point_id && (x.status === 'saved' || x.status === 'sent')).length
 
-  const pointCard = (pt: Point) => {
+  // A point is one row: its words and (once changed) a status pill. Tap it to see where it came from and
+  // to Fix it or stop using it.
+  const pointRow = (pt: Point) => {
     const box = h('li', { class: 'ph-point' })
     const d = pointDecision(pt.point_id)
+    let expanded = false
     const draw = (mode: 'view' | 'fix' | 'drop' | 'fixing', value = '') => {
-      const actions = h(
-        'div',
-        { class: 'ph-btns small' },
-        h('button', { class: 'ph-small', onclick: () => draw('fix') }, 'Fix'),
-        h('button', { class: 'ph-small', onclick: () => draw('drop') }, 'Don’t use'),
-      )
+      if (mode !== 'view') expanded = true
       const save = async (resolution: 'custom_value' | 'exclude', v?: string) => {
         try {
           await c.api.call('POST', `/talks/${encodeURIComponent(c.talk.talk_id)}/corrections`, { point_id: pt.point_id, resolution, ...(v ? { value: v } : {}), version: pointVersion(pt.point_id) })
         } catch (err) {
           if (err instanceof ApiError && err.status === 409) {
             c.refresh()
-            throw new ApiError(409, 'This was changed a moment ago. The latest is shown now.')
+            throw new ApiError(409, 'Changed a moment ago. The latest is shown now.')
           }
           throw err
         }
@@ -114,21 +119,33 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
         const input = h('input', { value: pt.summary, maxLength: 200, 'aria-label': 'Corrected wording' })
         editor = h(
           'div',
-          { class: 'ph-editing ph-grid' },
+          { class: 'ph-editing dl-edit' },
           h('label', null, 'What should it say?', input),
-          h('div', { class: 'ph-btns' }, h('button', { class: 'primary', onclick: () => input.value.trim() && input.value.trim() !== pt.summary && draw('fixing', input.value.trim()) }, 'Check'), h('button', { onclick: () => draw('view') }, 'Cancel')),
+          buttonRow(smallButton('Check', () => input.value.trim() && input.value.trim() !== pt.summary && draw('fixing', input.value.trim()), 'go'), smallButton('Cancel', () => draw('view'))),
         )
       } else if (mode === 'fixing') {
-        editor = readBack(`Use ${quote(value)} instead of ${quote(pt.summary)}?`, 'It replaces this point for this talk only. Your source files don’t change.', () => save('custom_value', value), () => draw('view'))
+        editor = readBack(`Use ${quote(value)} instead?`, 'For this pitch only. Your files don’t change.', () => save('custom_value', value), () => draw('view'))
       } else if (mode === 'drop') {
-        editor = readBack(`Stop using ${quote(pt.summary)}?`, 'The glasses won’t prompt with it. The source keeps the text.', () => save('exclude'), () => draw('view'))
+        editor = readBack(`Stop using ${quote(pt.summary)}?`, 'The glasses won’t cue it. Your files keep it.', () => save('exclude'), () => draw('view'))
       }
+      const head = h(
+        'button',
+        { type: 'button', class: 'dl-point-head', 'aria-expanded': String(expanded), onclick: () => ((expanded = !expanded), draw('view')) },
+        h('span', { class: 'dl-point-text' }, pointText(pt.summary)),
+        d && d.status !== 'replaced' ? statusChip(d) : null,
+        h('span', { class: 'dl-chev', 'aria-hidden': 'true' }, icon('ChevronRight', 16)),
+      )
       render(
         box,
-        h('div', { class: 'ph-row' }, pointText(pt.summary), d && d.status !== 'replaced' && statusChip(d)),
-        pt.details.length > 0 && h('div', { class: 'ph-chips' }, pt.details.map(x => h('span', { class: 'ph-chip' }, x))),
-        pt.sources.map(r => h('a', { class: 'ph-source', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`, r.excerpt && h('span', { class: 'ph-muted' }, ` ${quote(r.excerpt)}`))),
-        editor ?? actions,
+        head,
+        expanded &&
+          h(
+            'div',
+            { class: 'dl-point-body' },
+            pt.details.length > 0 && h('div', { class: 'ph-chips' }, pt.details.map(x => h('span', { class: 'ph-chip' }, x))),
+            pt.sources.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
+            editor ?? buttonRow(smallButton('Fix', () => draw('fix'), 'ghost', { icon: 'PenLine' }), smallButton('Don’t use', () => draw('drop'))),
+          ),
       )
     }
     draw('view')
@@ -138,37 +155,47 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
   if (!p.prep) {
     render(
       body,
-      h('div', { class: 'ph-card' }, p.pending ? 'Learning your points and numbers… they appear here in a few seconds.' : p.assistant === 'off' ? 'No assistant is connected to this laptop.' : c.sources.length ? 'Waiting for the assistant.' : 'Upload your pitch deck first: it learns your points from it.'),
+      p.pending
+        ? heroEmpty({ title: 'Reading your deck', line: 'Points appear in a few seconds.' })
+        : p.assistant === 'off'
+          ? heroEmpty({ title: 'No assistant', line: 'None is connected to this laptop.' })
+          : c.sources.length
+            ? heroEmpty({ title: 'Waiting for the assistant', line: 'Points appear once it’s back.' })
+            : heroEmpty({ title: 'No deck yet', line: 'It learns your points from it.', action: quietLink('Go to Deck', `${talkPath(c)}/material`, 'Upload') }),
     )
     return
   }
   const sections = p.prep.sections
+  const total = sections.reduce((n, s) => n + s.points.length, 0)
   render(
     body,
-    pendingEdits > 0 && h('p', { class: 'ph-warn-text' }, `${pendingEdits} change${pendingEdits === 1 ? '' : 's'} waiting for the assistant…`),
-    h('p', { class: 'ph-muted' }, `${sections.reduce((n, s) => n + s.points.length, 0)} points in ${sections.length} sections. These are what the glasses can cue: tap Fix on anything it got wrong.`),
     h(
-      'ol',
-      { class: 'ph-list' },
+      'div',
+      { class: 'dl-tab' },
+      h(
+        'div',
+        { class: 'dl-hint' },
+        h('p', { class: 'dl-sub' }, `${total} point${total === 1 ? '' : 's'} the glasses can cue`, pendingEdits > 0 && h('span', { class: 'dl-warn' }, ` · ${pendingEdits} change${pendingEdits === 1 ? '' : 's'} sending…`)),
+        info('Tap a point to fix it or stop using it.', 'How to fix a point'),
+      ),
       sections.map(s =>
         h(
-          'li',
-          { class: 'ph-card' },
-          h('div', { class: 'ph-row' }, h('h2', null, s.title), h('span', { class: 'ph-muted' }, [presenter(s.presenter_id), s.est_duration_s ? `~${s.est_duration_s} s` : null].filter(Boolean).join(' · '))),
-          s.points.length ? h('ul', { class: 'ph-points' }, s.points.map(pointCard)) : h('p', { class: 'ph-muted' }, 'No points.'),
+          'section',
+          { class: 'dl-sec' },
+          h('div', { class: 'dl-sec-head' }, h('h2', null, s.title), h('span', null, [presenter(s.presenter_id), s.est_duration_s ? `~${s.est_duration_s} s` : null].filter(Boolean).join(' · '))),
+          s.points.length ? h('ul', { class: 'dl-points' }, s.points.map(pointRow)) : h('p', { class: 'dl-sub' }, 'No points.'),
         ),
       ),
+      removed.length > 0 && h('p', { class: 'dl-sub' }, `${removed.length} point${removed.length === 1 ? '' : 's'} not used.`),
+      p.prep.unreadable.length > 0 &&
+        h(
+          'section',
+          { class: 'dl-sec' },
+          h('div', { class: 'dl-sec-head' }, h('h2', null, 'Can’t be read'), h('span', null, 'pictures only')),
+          p.prep.unreadable.map(r => h('a', { class: 'dl-src', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
+        ),
+      quietLink('Add a fact', `${talkPath(c)}/paste/note`, 'Plus'),
     ),
-    removed.length > 0 && h('p', { class: 'ph-muted' }, `You removed ${removed.length} point${removed.length === 1 ? '' : 's'}.`),
-    p.prep.unreadable.length > 0 &&
-      h(
-        'section',
-        { class: 'ph-card' },
-        h('strong', null, 'Couldn’t be read'),
-        h('p', { class: 'ph-muted' }, 'Pictures only: nothing on them is used.'),
-        p.prep.unreadable.map(r => h('a', { class: 'ph-source', href: sourceLink(c, r) }, `${sourceName(c, r.source_id)} · ${r.ref}`)),
-      ),
-    h('a', { href: `${talkPath(c)}/paste/note` }, '+ Add a fact in my own words'),
   )
 }
 
@@ -188,19 +215,21 @@ export function describeDecision(d: Correction, conflict: Conflict | undefined, 
 }
 
 export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<string, string>) {
+  ensureDeckStyles()
   const p = c.prep
   if (!p.conflicts.length) {
-    render(body, h('div', { class: 'ph-card' }, p.pending ? 'Checking your material for facts that disagree…' : 'No conflicting facts. Every number agrees across your sources.'))
+    render(body, p.pending ? heroEmpty({ title: 'Checking your facts', line: 'This takes a few seconds.' }) : heroEmpty({ title: 'All facts agree', line: 'Every number matches across your files.' }))
     return
   }
   const nameOf = (id: string) => sourceName(c, id)
   const card = (k: Conflict) => {
-    const box = h('li', { class: 'ph-card' })
+    const box = h('li', { class: 'dl-fact' })
+    const subject = k.subject.toLowerCase()
     // P13: say the value ("thirty", "make it thirty one", "don't use it"). It's heard by the speech
     // service, read back here, and saved only on Confirm, like a tapped choice.
-    const voiceMsg = h('p', { class: 'ph-muted', role: 'status' })
+    const voiceMsg = h('p', { class: 'dl-sub', role: 'status' })
     const heard = async (blob: Blob) => {
-      voiceMsg.textContent = 'Listening to what you said…'
+      voiceMsg.textContent = 'Listening…'
       try {
         const r = await c.api.call<{ heard: string; proposal: null | { resolution: 'use_option' | 'custom_value' | 'exclude'; option_index?: number; value?: string } }>(
           'POST',
@@ -209,14 +238,13 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
         )
         const said = r.heard ? `You said “${r.heard.replace(/[.!?]+$/, '')}”.` : 'Nothing was heard.'
         const p = r.proposal
-        if (!p) return void (voiceMsg.textContent = `${said} That didn’t sound like a value: try again, or use the buttons.`)
-        const subject = k.subject.toLowerCase()
+        if (!p) return void (voiceMsg.textContent = `${said} Try again, or tap a value.`)
         const o = p.resolution === 'use_option' ? k.options[p.option_index ?? -1] : undefined
         draw({
           confirm: {
             body: p.resolution === 'use_option' ? { resolution: 'use_option', option_index: p.option_index } : p.resolution === 'custom_value' ? { resolution: 'custom_value', value: p.value } : { resolution: 'exclude' },
-            question: `${said} ${p.resolution === 'exclude' ? `Don’t use “${subject}” at all?` : `Use ${o ? o.value : p.value} for “${subject}” in this talk?`}`,
-            detail: o ? `From ${nameOf(o.source.source_id)} · ${o.source.ref}.` : p.resolution === 'custom_value' ? 'Your value. It takes priority over every source for this talk.' : 'Neither value will be used for live prompts.',
+            question: `${said} ${p.resolution === 'exclude' ? `Don’t use “${subject}”?` : `Use ${o ? o.value : p.value}?`}`,
+            detail: o ? `From ${nameOf(o.source.source_id)} · ${o.source.ref}.` : p.resolution === 'custom_value' ? 'Your value wins over every file.' : 'Neither value is used.',
           },
         })
       } catch (err) {
@@ -234,65 +262,63 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
       try {
         const rec = await recordClip()
         voiceMsg.textContent = ''
-        render(voiceMsg, 'Recording: say the value, then ', h('button', { class: 'primary', onclick: () => rec.stop() }, 'Done'))
+        render(voiceMsg, h('span', { class: 'dl-btnrow' }, icon('Mic', 16), 'Say the value… ', smallButton('Done', () => rec.stop(), 'go')))
         void heard(await rec.done)
       } catch {
-        voiceMsg.textContent = 'The microphone isn’t available here. Use the buttons instead.'
+        voiceMsg.textContent = 'No microphone here. Tap a value instead.'
       }
     }
     const draw = (mode: 'view' | 'choose' | 'other' | { confirm: { body: Record<string, unknown>; question: string; detail: string } }) => {
+      // The values side by side: tap Use on one. Typing or saying another, or dropping the fact, are quieter.
       const choose = () =>
         h(
           'div',
-          { class: 'ph-grid' },
+          { class: 'dl-opts' },
           k.options.map((o, i) =>
             h(
               'div',
               { class: 'ph-option' },
-              h('span', { class: 'ph-value' }, o.value),
-              h('a', { class: 'ph-source', href: sourceLink(c, o.source) }, `${nameOf(o.source.source_id)} · ${o.source.ref}`, o.source.excerpt && h('span', { class: 'ph-muted' }, ` ${quote(o.source.excerpt)}`)),
-              h('div', { class: 'ph-btns' }, h('button', { onclick: () => draw({ confirm: { body: { resolution: 'use_option', option_index: i }, question: `Use ${o.value} for “${k.subject.toLowerCase()}” in this talk?`, detail: `From ${nameOf(o.source.source_id)} · ${o.source.ref}. The other value won’t be used.` } }) }, `Use ${o.value}`)),
+              h('div', { class: 'dl-opt-text' }, h('span', { class: 'ph-value' }, o.value), h('a', { class: 'dl-src', href: sourceLink(c, o.source), title: o.source.excerpt ? quote(o.source.excerpt) : undefined }, `${nameOf(o.source.source_id)} · ${o.source.ref}`)),
+              smallButton('Use', () => draw({ confirm: { body: { resolution: 'use_option', option_index: i }, question: `Use ${o.value} for “${subject}”?`, detail: `From ${nameOf(o.source.source_id)} · ${o.source.ref}. The other value isn’t used.` } }), 'ghost', { aria: `Use ${o.value}` }),
             ),
           ),
           h(
             'div',
-            { class: 'ph-btns' },
-            h('button', { onclick: () => draw('other') }, 'Other value…'),
-            h('button', { onclick: () => void sayIt() }, icon('Mic'), 'Say it'),
-          ),
-          h(
-            'div',
-            { class: 'ph-btns stack' },
-            h('button', { onclick: () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${k.subject.toLowerCase()}” at all?`, detail: 'Neither value will be used for live prompts.' } }) }, 'Don’t use this fact'),
-            k.decision && h('button', { onclick: () => draw('view') }, 'Cancel'),
+            { class: 'dl-more' },
+            textButton('Other value', () => draw('other'), { icon: 'PenLine' }),
+            textButton('Say it', () => void sayIt(), { icon: 'Mic' }),
+            textButton('Don’t use', () => draw({ confirm: { body: { resolution: 'exclude' }, question: `Don’t use “${subject}” at all?`, detail: 'Neither value is used.' } }), { icon: 'X' }),
+            k.decision && textButton('Cancel', () => draw('view')),
           ),
         )
       let main: Node
       if (mode === 'view' && k.decision) {
+        const d = k.decision
+        const o = d.resolution === 'use_option' ? k.options[d.option_index ?? -1] : undefined
+        const value = d.resolution === 'exclude' ? 'Not used' : d.resolution === 'custom_value' ? d.value : o ? o.value : describeDecision(d, k, nameOf)
+        const from = d.resolution === 'custom_value' ? 'Your value' : o ? `${nameOf(o.source.source_id)} · ${o.source.ref}` : null
         main = h(
           'div',
-          { class: 'ph-grid' },
+          { class: 'dl-decided' },
           h(
             'div',
-            { class: 'ph-row' },
-            k.decision.resolution === 'exclude' ? h('span', null, h('strong', null, 'Not used'), ' in this talk') : h('span', null, 'Using ', h('strong', null, describeDecision(k.decision, k, nameOf))),
-            statusChip(k.decision),
+            { class: 'dl-opt-text' },
+            h('span', { class: 'ph-value' }, value),
+            h('span', { class: 'dl-sub' }, [from, d.via === 'telegram' ? 'in Telegram' : 'on the phone', clockAgo(d.at)].filter(Boolean).join(' · ')),
+            h('span', null, statusChip(d)),
           ),
-          h('p', { class: 'ph-muted' }, `Decided ${k.decision.via === 'telegram' ? 'in Telegram' : 'on the phone'} ${clockAgo(k.decision.at)} · ${k.decision.resolution === 'exclude' && k.decision.status === 'in_use' ? 'live prompts leave it out' : STATUS[k.decision.status][1]}`),
-          h('div', { class: 'ph-btns small' }, h('button', { class: 'ph-small', onclick: () => draw('choose') }, 'Change')),
+          smallButton('Change', () => draw('choose')),
         )
       } else if (mode === 'view' || mode === 'choose') main = choose()
       else if (mode === 'other') {
         const input = h('input', { placeholder: 'e.g. 31', maxLength: 200, 'aria-label': 'Value to use' })
         main = h(
           'div',
-          { class: 'ph-editing ph-grid' },
-          h('label', null, `What’s right for “${k.subject.toLowerCase()}”?`, input),
-          h(
-            'div',
-            { class: 'ph-btns' },
-            h('button', { class: 'primary', onclick: () => input.value.trim() && draw({ confirm: { body: { resolution: 'custom_value', value: input.value.trim() }, question: `Use ${input.value.trim()} for “${k.subject.toLowerCase()}” in this talk?`, detail: 'Your value. It takes priority over every source for this talk.' } }) }, 'Check'),
-            h('button', { onclick: () => draw(k.decision ? 'view' : 'choose') }, 'Cancel'),
+          { class: 'ph-editing dl-edit' },
+          h('label', null, `What’s right for “${subject}”?`, input),
+          buttonRow(
+            smallButton('Check', () => input.value.trim() && draw({ confirm: { body: { resolution: 'custom_value', value: input.value.trim() }, question: `Use ${input.value.trim()} for “${subject}”?`, detail: 'Your value wins over every file.' } }), 'go'),
+            smallButton('Cancel', () => draw(k.decision ? 'view' : 'choose')),
           ),
         )
       } else {
@@ -308,7 +334,7 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
               if (err instanceof ApiError && err.status === 409) {
                 // PRD p.8: a stale selection prompts a refresh and keeps the latest decision.
                 const latest = err.body?.latest as Correction | null
-                notices.set(k.conflict_id, latest ? `This was changed ${latest.via === 'telegram' ? 'in Telegram' : 'on another screen'} a moment ago: ${describeDecision(latest, k, nameOf)}. Keep it, or change it below.` : 'This was changed a moment ago. Here’s the latest.')
+                notices.set(k.conflict_id, `Changed ${latest?.via === 'telegram' ? 'in Telegram' : 'elsewhere'} just now. Here’s the latest.`)
               } else throw err
             }
             c.refresh()
@@ -318,16 +344,22 @@ export function conflictsTab(body: HTMLElement, c: PrepContext, notices: Map<str
       }
       const notice = notices.get(k.conflict_id)
       if (typeof mode === 'object') voiceMsg.textContent = ''
-      render(box, h('div', { class: 'ph-row' }, h('h2', null, k.subject), !k.decision && h('span', { class: 'ph-pill warn' }, 'Unresolved')), notice && h('p', { class: 'ph-warn-text', role: 'alert' }, notice), main, voiceMsg)
+      render(box, h('div', { class: 'dl-fact-head' }, h('h2', null, k.subject), !k.decision && pill('Open', 'warn')), notice && note(notice, 'warn'), main, voiceMsg)
     }
     draw('view')
     return box
   }
-  const notionMsg = h('p', { class: 'ph-muted', role: 'status' })
+  const notionMsg = h('p', { class: 'dl-sub', role: 'status', style: 'text-align: center' })
+  const open = p.conflicts.filter(k => !k.decision).length
   render(
     body,
-    h('ul', { class: 'ph-list' }, p.conflicts.map(card)),
-    h('div', { class: 'ph-btns' }, notionButton(c.api, `/talks/${encodeURIComponent(c.talk.talk_id)}/notion/facts`, 'Save decided facts to Notion', notionMsg)),
-    notionMsg,
+    h(
+      'div',
+      { class: 'dl-tab' },
+      h('p', { class: 'dl-sub' }, open ? `${open} to settle` : 'All settled'),
+      h('ul', { class: 'dl-facts' }, p.conflicts.map(card)),
+      h('div', { class: 'dl-notion' }, notionButton(c.api, `/talks/${encodeURIComponent(c.talk.talk_id)}/notion/facts`, 'Save decided facts to Notion', notionMsg)),
+      notionMsg,
+    ),
   )
 }

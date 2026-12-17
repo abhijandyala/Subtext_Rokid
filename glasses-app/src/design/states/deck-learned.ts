@@ -236,10 +236,16 @@ function fakeQr(): string {
 
 // ── steps after mount ───────────────────────────────────────────────────────
 
-/** Press a button on one point of What it learned (`point`: text in that point, e.g. 'Orders · 1,200'). */
+/** Open one point of What it learned and press one of its buttons (`point`: text in that point, e.g. 'Orders · 1,200'). */
 async function onPoint(doc: Document, point: string, label: string) {
   const li = await waitFor(doc, '.ph-point', point)
-  const b = [...li.querySelectorAll('button')].find(x => x.textContent?.trim() === label)
+  const find = () => [...li.querySelectorAll('button')].find(x => x.textContent?.trim() === label)
+  // A point's actions show once it's opened (tap the point).
+  if (!find()) {
+    li.querySelector<HTMLElement>('.dl-point-head')?.click()
+    await sleep(60)
+  }
+  const b = find()
   if (!b) throw new Error(`[design] no “${label}” on “${point}”`)
   b.click()
   await sleep(120)
@@ -247,14 +253,14 @@ async function onPoint(doc: Document, point: string, label: string) {
 
 /** Pick the deck in the Deck tab's (hidden) file input, as if chosen in the file picker. */
 async function pickDeck(doc: Document) {
-  const input = await waitFor<HTMLInputElement>(doc, '.ph-card input[type=file]')
+  const input = await waitFor<HTMLInputElement>(doc, '.dl-tab input[type=file]')
   const res = await fetch(`${import.meta.env.BASE_URL}fixtures/demo-day-pitch.pdf`)
   const file = new File([await res.arrayBuffer()], 'Campus-Crate-demo-day.pdf', { type: 'application/pdf' })
   const dt = new DataTransfer()
   dt.items.add(file)
   input.files = dt.files
   input.dispatchEvent(new Event('change'))
-  await waitFor(doc, '.ph-card [role=status]', /Drawing page|Saving/, 15000)
+  await waitFor(doc, '.dl-status', /Drawing page|Saving/, 15000)
 }
 
 /** Click a two-tap button whose first tap reverts after 5 s, and keep it armed (drop that one timer). */
@@ -289,7 +295,7 @@ export const states: DesignState[] = [
     title: 'Deck · what can I add?',
     route: `${P}/material`,
     api: using(emptyDeck),
-    after: d => open(d, '.ph-card details', 'What can I add?').then(() => {}),
+    after: d => open(d, 'details.dl-formats', 'What can I add?').then(() => {}),
   },
   {
     id: 'deck-uploading',
@@ -368,7 +374,7 @@ export const states: DesignState[] = [
     title: 'Source · typing a slide’s text',
     route: `${P}/source/${DECK}`,
     api: using(withGaps),
-    after: d => click(d, '.ph-unit button', 'Type this page’s text').then(() => {}),
+    after: d => click(d, '.ph-unit button', 'Type its text').then(() => {}),
   },
   {
     id: 'deck-source-saved-at',
@@ -413,7 +419,7 @@ export const states: DesignState[] = [
     title: 'Source · remove, tap again',
     route: `${P}/source/${SCRIPT}`,
     api: using(withScript),
-    after: d => click(d, 'button.danger', 'Remove from this talk').then(() => {}),
+    after: d => click(d, 'button.danger', 'Remove file').then(() => {}),
   },
   {
     id: 'deck-flash-removed',
@@ -572,7 +578,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · confirm a choice',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
-    after: d => click(d, '.ph-option button', 'Use 1,200').then(() => {}),
+    after: d => click(d, '.ph-option button[aria-label^="Use 1,200"]').then(() => {}),
   },
   {
     id: 'conflicts-other-value',
@@ -580,7 +586,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · another value',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
-    after: d => click(d, 'button', 'Other value…').then(() => {}),
+    after: d => click(d, '.dl-fact button', 'Other value').then(() => {}),
   },
   {
     id: 'conflicts-voice-recording',
@@ -588,7 +594,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · saying a value',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(false)),
-    after: d => click(d, '.ph-card button', 'Say it').then(() => {}),
+    after: d => click(d, '.dl-fact button', 'Say it').then(() => {}),
     note: 'After “Say it”: recording until Done (it stops by itself after 6 s). The microphone is a stand-in here.',
   },
   {
@@ -598,7 +604,7 @@ export const states: DesignState[] = [
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(true)),
     after: async d => {
-      await click(d, '.ph-card button', 'Say it')
+      await click(d, '.dl-fact button', 'Say it')
       await waitFor(d, '.ph-readback', 'You said')
     },
     note: 'The laptop heard “twelve hundred” and proposes the deck’s 1,200: read back, saved only on Confirm.',
@@ -623,7 +629,7 @@ export const states: DesignState[] = [
       })
     }),
     after: async d => {
-      await click(d, '.ph-option button', 'Use 1,200')
+      await click(d, '.ph-option button[aria-label^="Use 1,200"]')
       await click(d, '.ph-readback button', 'Confirm')
       await waitFor(d, '[role=alert]', 'Telegram')
     },
@@ -670,7 +676,7 @@ export const states: DesignState[] = [
     title: 'Team · adding a presenter',
     route: `${P}/team`,
     after: async d => {
-      await click(d, 'button', '+ Add a presenter')
+      await click(d, 'button', 'Add a presenter')
       const last = [...d.querySelectorAll<HTMLInputElement>('input[aria-label="Presenter name"]')].at(-1)!
       last.value = 'Priya'
       last.dispatchEvent(new Event('input', { bubbles: true }))
@@ -690,8 +696,8 @@ export const states: DesignState[] = [
       const real = win.setTimeout
       win.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => (ms === 1500 ? 0 : (real as (...a: unknown[]) => number)(fn, ms, ...args))) as typeof win.setTimeout
       try {
-        await click(d, 'button.primary', 'Save team and timing')
-        await waitFor(d, 'p', 'Saved. The assistant')
+        await click(d, 'button', 'Save team and timing')
+        await waitFor(d, '.ui-note.ok', 'Saved')
       } finally {
         win.setTimeout = real
       }
@@ -704,7 +710,11 @@ export const states: DesignState[] = [
     title: 'Team · teammate invite',
     route: `${P}/team`,
     api: w => void w.routes.push({ method: 'POST', path: '/talks/:id/invites', reply: { body: { url: 'https://t.me/subtext_notes_bot?start=inv_7Kq2Xb', qr_svg: fakeQr(), expires_at: new Date(Date.now() + 15 * 60_000).toISOString() } } }),
-    after: d => click(d, 'button.primary', 'Invite a teammate').then(() => {}),
+    after: async d => {
+      // With teammates listed, the invite form opens first (one tap), then the invite is made.
+      if (!d.querySelector('.dl-invite-form')) await click(d, 'button', 'Invite a teammate')
+      await click(d, '.dl-invite-form button', 'Invite a teammate')
+    },
     note: 'Checks every 2.5 s for the teammate joining.',
   },
   {

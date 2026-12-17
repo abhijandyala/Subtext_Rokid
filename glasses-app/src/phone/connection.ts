@@ -47,8 +47,8 @@ export function fromSetupLink(href: string): { connection: Connection | null; cl
   url.searchParams.delete('phone_token')
   const cleaned = url.pathname + (url.searchParams.size ? `?${url.searchParams}` : '') + url.hash
   const base = service?.replace(/\/+$/, '') ?? ''
-  if (!service || !acceptableService(`${base}/`)) return { connection: null, cleaned, error: 'The setup link has a service address the phone won’t use (it must be this laptop or https).' }
-  if (!token || !acceptableToken(token)) return { connection: null, cleaned, error: 'The setup link’s token looks wrong. Print a new one with npm run phone-setup.' }
+  if (!service || !acceptableService(`${base}/`)) return { connection: null, cleaned, error: 'That link’s address isn’t this laptop (or https).' }
+  if (!token || !acceptableToken(token)) return { connection: null, cleaned, error: 'That link’s token looks wrong. Run npm run phone-setup again.' }
   return { connection: { service: base, token }, cleaned, error: null }
 }
 

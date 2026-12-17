@@ -341,7 +341,7 @@ export const states: DesignState[] = [
     api: live({ elapsedS: 83, events: nextCue() }),
     after: async d => {
       await waitFor(d, '.lens-cue', 'Traction')
-      await click(d, 'button', 'Hide cue')
+      await click(d, 'button[aria-label="Hide cue"]')
     },
     note: 'After a press on Hide cue.',
   },
@@ -407,9 +407,9 @@ export const states: DesignState[] = [
     route: GLASSES,
     api: live({ elapsedS: 40, events: nextCue(), view: { connected: false, device: null } }),
     after: async d => {
-      await waitFor(d, '.ph-clock')
+      await waitFor(d, '.lv-clock')
       shiftClock(d, 61_000)
-      await waitFor(d, 'strong', 'Lost the glasses')
+      await waitFor(d, '.lv-chip .ui-pill', 'Glasses lost')
     },
     note: 'Gone for 60 s: the frame’s clock is moved on 61 s after the first poll.',
   },
@@ -461,9 +461,9 @@ export const states: DesignState[] = [
     route: GLASSES,
     api: live({ state: 'ended', elapsedS: 236 }),
     after: async d => {
-      await waitFor(d, 'strong', 'Building your review')
+      await waitFor(d, '.ui-title', 'Building your review')
       shiftClock(d, 31_000)
-      await waitFor(d, 'strong', 'Review not ready')
+      await waitFor(d, '.ui-empty-title', 'Review not ready', 15000)
     },
     note: '30 s without a review: the frame’s clock is moved on 31 s.',
   },
@@ -583,10 +583,11 @@ export const states: DesignState[] = [
     route: REVIEW,
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
     after: async d => {
-      await click(d, 'button', 'Save debrief to Notion')
+      await click(d, 'button[aria-label="More"]')
+      await click(d, 'button.ui-menu-item', 'Save debrief to Notion')
       await waitFor(d, '[role=status]', 'Saved to Notion')
     },
-    note: 'After “Save debrief to Notion” (Notion set up on the laptop): the link to the page.',
+    note: 'After ⋯ › “Save debrief to Notion” (Notion set up on the laptop): the link to the page.',
   },
   {
     id: 'review-delete-armed',
@@ -594,7 +595,10 @@ export const states: DesignState[] = [
     title: 'Review · delete tapped once',
     route: REVIEW,
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
-    after: async d => void (await click(d, 'button.danger', 'Delete this talk')),
+    after: async d => {
+      await click(d, 'button[aria-label="More"]')
+      await click(d, 'button.ui-menu-item.danger', 'Delete this talk')
+    },
   },
   {
     id: 'review-not-on-phone',

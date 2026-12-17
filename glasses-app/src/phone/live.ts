@@ -3,8 +3,11 @@
 // ends it and shows its state twice a second. Nothing here touches the lens.
 import type { PhoneApi, SessionSummary, Talk } from './api'
 import { h, render } from './dom'
-import { lensPreview, typeIn } from './look'
+import { typeIn } from './look'
 import { g2Lens, type LensMirror } from './g2-lens'
+import { glassesHero } from './hero'
+import { icon } from './icons'
+import { actions, emptyState, list, note, oneLiner, page, primaryButton, row, screenTitle, sheet, topBar, type Kid, type Tone } from './ui'
 
 export interface LiveStatus {
   running: boolean
@@ -80,131 +83,197 @@ export async function startTalk(c: LiveContext, talkId: string, noticeShown = fa
   return 'Couldn’t start: the assistant link isn’t connected yet. Try again in a moment.'
 }
 
+
+// ── shared pieces of the live screens (this file and glasses-live.ts) ─────────
+
+/** The live screens' own styles (injected once): the lens as the focal element, the clock row, End. */
+export function ensureLiveStyles(): void {
+  if (typeof document === 'undefined' || document.getElementById('ph-live-style')) return
+  const style = document.createElement('style')
+  style.id = 'ph-live-style'
+  style.textContent = LIVE_CSS
+  document.head.appendChild(style)
+}
+
+/** A status pill in the top bar that folds out one line of detail (glasses, cue server, laptop). */
+export function statusChip() {
+  ensureLiveStyles()
+  const dot = h('span', { class: 'ui-pill ok' })
+  const detail = h('p', { class: 'lv-chip-detail' })
+  const el = h('details', { class: 'lv-chip' }, h('summary', { title: 'Status details' }, dot), detail)
+  return {
+    el,
+    set(text: string, tone: Tone, more: Kid) {
+      dot.className = `ui-pill ${tone}`
+      dot.textContent = text
+      render(detail, more)
+    },
+  }
+}
+
+/** The middle of a live screen: the lens (or the glasses, when the lens is blank), centred. */
+export const stage = (...kids: Kid[]) => (ensureLiveStyles(), h('div', { class: 'lv-stage' }, kids))
+
+/** The clock row in the sheet: the time big, one muted line, and icon buttons on the right. */
+export const clockRow = (clockEl: HTMLElement, sub: HTMLElement, ...buttons: Kid[]) => h('div', { class: 'lv-clockrow' }, h('div', { class: 'lv-clockcol' }, clockEl, sub), h('div', { class: 'lv-iconbtns' }, buttons))
+
+/** "02:31 left" or "00:25 over" (and whether it's over), against a limit in seconds. */
+export function timeLeft(limitS: number | null | undefined, ms: number): { text: string; over: boolean } {
+  if (!limitS) return { text: 'No time limit', over: false }
+  return ms / 1000 <= limitS ? { text: `${clock(limitS * 1000 - ms)} left`, over: false } : { text: `${clock(ms - limitS * 1000)} over`, over: true }
+}
+
+// ── before the first Start: what's recorded ──────────────────────────────────
+
 /** What is recorded and where it goes: shown before the first Start of each talk. */
 export function beforeStartScreen(main: HTMLElement, c: LiveContext, talk: Talk) {
-  const msg = h('p', { class: 'ph-warn-text', role: 'status' })
-  const start = h('button', { class: 'primary ph-big ph-wide' }, 'Start now')
-  start.addEventListener('click', async () => {
+  const msg = note('')
+  const start = primaryButton('Start now', async () => {
     start.disabled = true
-    // Starting waits for the glasses' microphone, which can take several seconds: say so.
+    // Starting waits for the microphone, which can take several seconds: say so.
     start.textContent = 'Starting…'
-    msg.className = 'ph-muted'
-    msg.textContent = c.rehearse ? 'Turning on this device’s microphone. Allow it if the browser asks.' : 'Turning on the glasses’ microphone. This can take a few seconds.'
+    msg.className = 'ui-note'
+    msg.textContent = c.rehearse ? 'Allow the microphone if the browser asks.' : 'Turning on the glasses’ mic…'
     markSeen(talk.talk_id)
     const err = await startTalk(c, talk.talk_id)
     if (err) {
       start.disabled = false
       start.textContent = 'Start now'
-      msg.className = 'ph-warn-text'
+      msg.className = 'ui-note danger'
       msg.textContent = err
     }
   })
+  const lead = (name: 'Mic' | 'FileText' | 'Laptop') => icon(name, 20)
   render(
     main,
-    h('a', { href: `#/talk/${encodeURIComponent(talk.talk_id)}/start`, class: 'ph-back' }, '‹ Back'),
-    h('h1', null, 'Before you start'),
-    lensPreview({ label: talk.title, cue: 'Ready when you are', status: 'Listening starts when you press Start' }, { size: 'compact', type: true }),
-    h(
-      'section',
-      { class: 'ph-card' },
-      h('p', null, h('strong', null, c.rehearse ? 'This device listens.' : 'The glasses listen.'), ' Deepgram turns the audio into text. Nobody saves the audio.'),
-      h('p', null, h('strong', null, 'The AI follows along.'), ' The text goes to OpenAI to match your talk to your material. It isn’t used for training.'),
-      h('p', null, h('strong', null, 'A transcript is made.'), ' Your laptop keeps it. After End, review, copy or delete it.'),
-      h('p', { class: 'ph-muted' }, 'Tell the people you’re speaking with that a transcript is being made.'),
-      h(
-        'details',
-        { class: 'ph-more' },
-        h('summary', null, 'More about privacy'),
-        h('p', null, 'Audio streams to the assistant service on your laptop and on to Deepgram to be transcribed. Neither saves the audio: Deepgram keeps it only while transcribing.'),
-        h('p', null, 'The words, as text, go to the AI service (OpenAI, or Claude if chosen) to follow your talk against your material. They aren’t used for training; the provider may keep them up to 30 days for abuse checks.'),
-        h('p', null, 'Your material (the text read from your sources, and your corrections) went to the same services when you added it, so they can prompt you.'),
-        h('p', null, 'The transcript is here under Review after you press End. It isn’t shared with anyone else unless you share it.'),
-        h('p', null, 'Teammates on Telegram see only the notes they send and what happened to them.'),
+    page(
+      topBar({ back: `#/talk/${encodeURIComponent(talk.talk_id)}/start`, backLabel: 'Start' }),
+      glassesHero({ size: 'large' }),
+      sheet(
+        screenTitle('Before you start'),
+        oneLiner('Tell the room a transcript is being made.'),
+        list(
+          row({ leading: lead('Mic'), title: c.rehearse ? 'This device listens' : 'The glasses listen', sub: 'Deepgram transcribes · audio isn’t saved' }),
+          row({ leading: lead('FileText'), title: 'The AI follows along', sub: 'OpenAI · not used for training' }),
+          row({ leading: lead('Laptop'), title: 'Your laptop keeps the transcript', sub: 'Review, copy or delete it after End' }),
+        ),
+        h(
+          'details',
+          { class: 'lv-more' },
+          h('summary', null, 'More about privacy'),
+          h('p', null, 'Audio streams to the assistant service on your laptop and on to Deepgram to be transcribed. Neither saves the audio: Deepgram keeps it only while transcribing.'),
+          h('p', null, 'The words, as text, go to the AI service (OpenAI, or Claude if chosen) to follow your talk against your material. They aren’t used for training; the provider may keep them up to 30 days for abuse checks.'),
+          h('p', null, 'Your material (the text read from your sources, and your corrections) went to the same services when you added it, so they can prompt you.'),
+          h('p', null, 'The transcript is here under Review after you press End. It isn’t shared with anyone else unless you share it.'),
+          h('p', null, 'Teammates on Telegram see only the notes they send and what happened to them.'),
+        ),
+        msg,
+        actions(start),
       ),
     ),
-    h('div', { class: 'ph-grid' }, start),
-    msg,
   )
 }
+
+// ── #/live: rehearsal on this device, or past pitches ────────────────────────
 
 /** The live screen while a talk runs; past talks when it doesn't. */
 export async function liveScreen(main: HTMLElement, c: LiveContext) {
   const talk = await c.api.talk(c.glassesTalkId).catch(() => null)
   const s = c.session
+  const startPath = `#/talk/${encodeURIComponent(c.glassesTalkId)}/start`
   if (!s || !s.running()) {
     const sessions = await c.api.sessions(c.glassesTalkId).catch(() => [] as SessionSummary[])
     render(
       main,
-      h('a', { href: '#/', class: 'ph-back' }, '‹ Talks'),
-      h('h1', null, 'Live'),
-      h('div', { class: 'ph-card' }, h('p', { class: 'ph-flat' }, 'Nothing running. ', h('a', { href: `#/talk/${encodeURIComponent(c.glassesTalkId)}/start` }, `Start “${talk?.title ?? c.glassesTalkId}” ›`))),
-      pastTalks(sessions),
+      page(
+        topBar({ back: '#/', backLabel: 'Pitches' }),
+        glassesHero({ size: 'large' }),
+        sheet(
+          screenTitle('Past pitches'),
+          sessions.length ? pastTalks(sessions) : emptyState({ title: 'None yet', line: 'Reviews show up here after End.' }),
+          actions(h('a', { class: 'ui-primary-link lv-wide', href: startPath }, `Start “${talk?.title ?? c.glassesTalkId}”`)),
+        ),
+      ),
     )
     return
   }
-  const clockEl = h('div', { class: 'ph-clock' })
-  const left = h('div', { class: 'ph-muted' })
-  const problem = h('div', { class: 'ph-problem', role: 'alert' })
-  const rows = h('dl', { class: 'ph-dl' })
-  const meter = h('div', { class: 'ph-meter' }, h('div'))
+  ensureLiveStyles()
+  const clockEl = h('div', { class: 'lv-clock' })
+  const left = h('div', { class: 'lv-left' })
+  const chip = statusChip()
+  const problem = h('div', { class: 'lv-problem' })
+  const meter = h('div', { class: 'lv-meter', 'aria-hidden': 'true' }, h('div'))
   // The lens, as the glasses show it: a new cue types itself in, like on the G2.
   const lensCue = h('div', { class: 'lens-cue' })
   const lensMate = h('div', { class: 'lens-mate' })
   const lensStatus = h('div', { class: 'lens-status' })
   const lensNote = h('div', { class: 'lens-caption' })
-  const lens = h('div', { class: 'lens hero' }, h('div', { class: 'lens-glass' }, h('div', { class: 'lens-label' }, c.rehearse ? 'Rehearsal · on the lens now' : 'On the lens now'), lensCue, lensMate, lensStatus), lensNote)
+  const lens = h('div', { class: 'lens hero' }, h('div', { class: 'lens-glass' }, lensCue, lensMate, lensStatus), lensNote)
+  // No cue yet: the glasses, and one line.
+  const idle = h('div', { class: 'lv-idle' }, glassesHero({ size: 'large' }), h('p', { class: 'lv-idle-line' }, 'Cues show at your pauses.'))
   let shownCue: string | null | undefined
   let stopTyping = () => {}
   let endArmed = false
-  const end = h('button', { class: 'danger ph-big ph-wide' }, 'End')
+  const end = h('button', { type: 'button', class: 'danger lv-end' }, icon('Square', 16), h('span', null, 'End'))
+  const endText = end.lastChild as HTMLElement
   end.addEventListener('click', async () => {
     if (!endArmed) {
       endArmed = true
-      end.textContent = 'Tap again to end the talk'
-      setTimeout(() => ((endArmed = false), (end.textContent = 'End')), 4000)
+      endText.textContent = 'Tap again to end'
+      setTimeout(() => ((endArmed = false), (endText.textContent = 'End')), 4000)
       return
     }
     end.disabled = true
     const id = await s.end()
     c.go(id ? `#/review/${encodeURIComponent(id)}` : '#/')
   })
-  const reconnect = h('button', { class: 'primary' }, 'Reconnect mic')
-  reconnect.addEventListener('click', async () => {
+  const reconnect = primaryButton('Reconnect mic', async () => {
     reconnect.disabled = true
     reconnect.textContent = 'Reconnecting…'
     await s.reconnectMic().catch(() => false)
     reconnect.disabled = false
     reconnect.textContent = 'Reconnect mic'
   })
-  render(main, h('h1', null, talk?.title ?? 'Live'), c.lensMirror ? g2Lens(c.lensMirror) : null, h('div', { class: 'ph-card ph-center' }, clockEl, left), problem, h('section', { class: 'ph-card' }, rows, meter), c.lensMirror ? null : lens, end)
+  render(
+    main,
+    page(
+      topBar({ back: '#/', backLabel: 'Pitches', actions: [chip.el] }),
+      stage(c.lensMirror ? g2Lens(c.lensMirror) : [lens, idle]),
+      sheet(problem, clockRow(clockEl, left), meter, end),
+    ),
+  )
 
   const draw = () => {
     const st = s.status()
     if (!st.running) return void c.go(st.sessionId ? `#/review/${encodeURIComponent(st.sessionId)}` : '#/')
     clockEl.textContent = clock(st.elapsedMs)
-    const limit = talk?.time_limit_s
-    left.textContent = limit ? (st.elapsedMs / 1000 <= limit ? `${clock(limit * 1000 - st.elapsedMs)} left of ${Math.round(limit / 60)} min` : `${clock(st.elapsedMs - limit * 1000)} over ${Math.round(limit / 60)} min`) : 'No time limit'
-    render(problem, st.problem && h('div', { class: 'ph-card ph-error' }, h('strong', null, st.problem), st.mic === 'mic_disconnected' && h('p', { class: 'ph-muted' }, c.rehearse ? 'No sound from this device’s microphone. Allow the microphone for this site in the address bar, then reconnect.' : 'Nothing is being heard. The gap will be marked in the transcript.'), st.mic === 'mic_disconnected' && reconnect))
-    const state = (ok: boolean, text: string) => h('dd', { class: ok ? 'ok' : 'warn' }, text)
+    const tl = timeLeft(talk?.time_limit_s, st.elapsedMs)
+    left.textContent = tl.text
+    clockEl.classList.toggle('over', tl.over)
+    const micOk = st.mic === 'listening'
+    const mic = micOk ? `Mic: ${c.rehearse ? 'this device' : st.micSource === 'phone' ? 'phone' : 'glasses'}` : 'Mic disconnected'
+    chip.set(
+      st.problem ?? (st.gateway !== 'open' ? 'Reconnecting' : c.rehearse ? 'Rehearsal' : 'Live'),
+      st.problem ? 'danger' : st.gateway !== 'open' ? 'warn' : 'ok',
+      [mic, `Assistant ${st.gateway === 'open' ? 'connected' : 'reconnecting…'}`, `Telegram notes ${st.notes === 'open' ? 'on' : st.notes === 'off' ? 'off' : st.notes}`].join(' · '),
+    )
     render(
-      rows,
-      h('dt', null, 'Mic'),
-      state(st.mic === 'listening', st.mic === 'listening' ? `listening · ${c.rehearse ? 'this device’s' : st.micSource === 'phone' ? 'phone' : 'glasses'} mic` : 'disconnected'),
-      h('dt', null, 'Assistant'),
-      state(st.gateway === 'open', st.gateway === 'open' ? 'connected' : 'reconnecting…'),
-      h('dt', null, 'Telegram notes'),
-      state(st.notes === 'open' || st.notes === 'off', st.notes === 'open' ? 'on' : st.notes === 'off' ? 'off' : st.notes),
+      problem,
+      st.mic === 'mic_disconnected' && [note(c.rehearse ? 'No sound. Allow the mic in the address bar.' : 'Nothing heard · the gap is marked.', 'danger'), reconnect],
     )
     ;(meter.firstChild as HTMLElement).style.width = `${Math.max(0, Math.min(100, ((st.levelDbfs + 60) / 60) * 100))}%`
     if (st.cue !== shownCue) {
       shownCue = st.cue
       stopTyping()
-      stopTyping = st.cue ? typeIn(lensCue, st.cue) : (lensCue.textContent = '', () => {})
+      stopTyping = st.cue ? typeIn(lensCue, st.cue) : ((lensCue.textContent = ''), () => {})
     }
-    lensStatus.textContent = st.cue ? 'Listening' : 'Nothing yet: cues show at your pauses.'
+    lensStatus.textContent = st.cue ? 'Listening' : ''
     lensMate.textContent = st.mate ?? ''
     lensNote.textContent = st.lastNote && st.lastNote !== st.mate ? `Last note · ${st.lastNote}` : ''
     lensNote.hidden = !lensNote.textContent
+    const blank = !st.cue && !st.mate
+    lens.hidden = blank
+    idle.hidden = !blank
   }
   draw()
   const here = location.hash
@@ -212,23 +281,60 @@ export async function liveScreen(main: HTMLElement, c: LiveContext) {
 }
 
 function pastTalks(sessions: SessionSummary[]) {
-  if (!sessions.length) return null
-  return h(
-    'section',
-    { class: 'ph-card' },
-    h('h2', null, 'Past talks'),
-    h(
-      'ul',
-      { class: 'ph-list' },
-      sessions.map(x => {
-        const started = new Date(x.started_at)
-        const dur = x.ended_at ? clock(new Date(x.ended_at).getTime() - started.getTime()) : 'running'
-        return h(
-          'li',
-          null,
-          h('a', { href: `#/review/${encodeURIComponent(x.session_id)}`, class: 'ph-row ph-link' }, h('span', null, started.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })), h('span', { class: 'ph-muted' }, `${dur} · ${x.notes} note${x.notes === 1 ? '' : 's'} · ${x.review ? 'review ready' : 'no review yet'}`)),
-        )
-      }),
-    ),
+  return list(
+    sessions.map(x => {
+      const started = new Date(x.started_at)
+      const dur = x.ended_at ? clock(new Date(x.ended_at).getTime() - started.getTime()) : 'running'
+      return row({
+        href: `#/review/${encodeURIComponent(x.session_id)}`,
+        title: started.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        sub: [dur, x.notes ? `${x.notes} note${x.notes === 1 ? '' : 's'}` : null, x.review ? 'review ready' : 'no review yet'].filter(Boolean).join(' · '),
+      })
+    }),
   )
 }
+
+const LIVE_CSS = `
+  .lv-stage { flex: 1; display: grid; align-content: center; padding: 8px 20px 20px; min-height: 0; }
+  .lv-stage > [hidden] { display: none !important; }
+  .lv-idle { display: grid; justify-items: center; gap: 4px; }
+  .lv-idle-line { margin: 0; font-size: 14px; color: var(--muted, #8b938d); text-align: center; }
+  /* The lens: black glass, green text, like the glasses. */
+  .lv-stage .lens { background: #000; border: 1px solid rgba(77,255,136,0.22); border-radius: 24px; box-shadow: 0 0 60px -24px rgba(77,255,136,0.45); }
+  .lv-stage .lens::before, .lv-stage .lens::after { display: none; }
+  .lv-stage .lens .lens-glass { min-height: 200px; padding: 26px 22px; display: flex; flex-direction: column; justify-content: center; }
+  .lv-stage .lens .lens-cue { font-size: 24px; line-height: 1.3; }
+  .lv-stage .lens.lz-large .lens-cue { font-size: 27px; } .lv-stage .lens.lz-xl .lens-cue { font-size: 31px; }
+  .lv-stage .lens .lens-caption { border-top-color: rgba(77,255,136,0.1); }
+  .lv-stage .g2-label { display: none; }
+  .lv-stage .g2-bar { justify-content: center; }
+
+  .lv-clockrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .lv-clockcol { display: grid; gap: 2px; }
+  .lv-clock { font-size: 44px; line-height: 1; font-weight: 500; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--text, #f2f5f3); }
+  .lv-clock.over { color: var(--danger, #ff8f85); }
+  .lv-left { font-size: 14px; color: var(--muted, #8b938d); font-variant-numeric: tabular-nums; }
+  .lv-iconbtns { display: flex; gap: 10px; }
+  #phone .lv-iconbtns .ui-icon { width: 52px; height: 52px; background: var(--surface-2, #151917); }
+  #phone .lv-iconbtns .ui-icon:active { background: rgba(77,255,136,0.14); color: var(--hud, #4dff88); }
+  .lv-meter { height: 3px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: -4px; }
+  .lv-meter > div { height: 100%; width: 0; background: var(--hud, #4dff88); transition: width 120ms linear; }
+  .lv-problem { display: grid; gap: 10px; }
+  .lv-problem:empty { display: none; }
+
+  /* End: a red outline pill, apart from everything else. */
+  #phone .ph-main button.lv-end { position: relative; overflow: hidden; width: 100%; min-height: 54px; border-radius: 999px; background: rgba(255,143,133,0.08);
+    border: 1px solid rgba(255,143,133,0.4); color: var(--danger, #ff8f85); font-size: 16px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: none; }
+  #phone .ph-main button.lv-end > :not(.ph-hold-fill) { position: relative; }
+
+  /* The status pill that folds out a line. */
+  .lv-chip { position: relative; }
+  .lv-chip > summary { list-style: none; cursor: pointer; display: flex; align-items: center; min-height: 40px; }
+  .lv-chip > summary::-webkit-details-marker { display: none; }
+  .lv-chip-detail { position: absolute; right: 0; top: 44px; z-index: 5; width: max-content; max-width: 250px; margin: 0; padding: 10px 12px; border-radius: 14px;
+    background: var(--surface-2, #151917); border: 1px solid rgba(255,255,255,0.08); font-size: 13px; line-height: 1.45; color: var(--muted, #8b938d); }
+
+  .lv-more summary { font-size: 14px; color: var(--muted, #8b938d); cursor: pointer; }
+  .lv-more p { font-size: 13px; line-height: 1.5; color: var(--muted, #8b938d); margin: 8px 0 0; }
+  #phone a.lv-wide { width: 100%; box-sizing: border-box; min-height: 52px; }
+`

@@ -109,7 +109,7 @@ export const states: DesignState[] = [
     title: 'Home · no pitches yet',
     route: '#/',
     api: { talks: [] },
-    note: 'Hero, the lens preview typing in, four steps. No footer link.',
+    note: 'The glasses, one line, Upload your deck (and the sample as a text button).',
   },
   {
     id: 'home-new-pitch',
@@ -122,7 +122,7 @@ export const states: DesignState[] = [
     group: 'home',
     title: 'New pitch · first name missing',
     route: '#/new',
-    after: d => click(d, 'button.primary', 'Upload your pitch deck').then(() => {}),
+    after: d => click(d, 'button.primary', 'Upload your deck').then(() => {}),
   },
   {
     id: 'home-new-pitch-bad-minutes',
@@ -220,7 +220,7 @@ export const states: DesignState[] = [
     title: 'New pitch · while a pitch runs',
     route: '#/new',
     opts: { session: fakeSession({ running: true }) },
-    note: '“Use it on the glasses” unchecked and disabled.',
+    note: 'Options open: “Use it on the glasses” off and disabled.',
   },
 
   // Your pitches
@@ -229,7 +229,7 @@ export const states: DesignState[] = [
     group: 'home',
     title: 'Your pitches · glasses ready',
     route: '#/',
-    note: 'Four pitches at different steps: Start, upload your deck, check what it learned, Start. Glasses at 78 %.',
+    note: 'Four pitches as rows (title, next step in a few words). Glasses at 78 %: a pill under the hero.',
   },
   {
     id: 'home-with-sample',
@@ -237,7 +237,7 @@ export const states: DesignState[] = [
     title: 'Your pitches · with the sample',
     route: '#/',
     api: w => withSamplePitch(w),
-    note: 'A pitch titled as the sample turns the footer’s “Try the sample pitch” into “Sample pitch”.',
+    note: 'A pitch titled as the sample turns the ⋯ menu’s “Try the sample pitch” into “Sample pitch”.',
   },
   {
     id: 'home-flash',
@@ -256,7 +256,7 @@ export const states: DesignState[] = [
       btn.click()
       await sleep(60)
       btn.click()
-      await waitFor(d, '.ph-notice', 'Deleted')
+      await waitFor(d, '.ui-note', 'Deleted')
     },
     note: 'Team → Delete this pitch, tapped twice, lands here. Campus Crate is gone, so the glasses move to another pitch.',
   },
@@ -273,7 +273,7 @@ export const states: DesignState[] = [
     title: 'Pitch running on the glasses',
     route: '#/',
     api: { glasses: glassesRunning('live') },
-    note: 'The chip links to the glasses live screen.',
+    note: 'The pill under the glasses links to the glasses live screen.',
   },
   {
     id: 'home-cue-server-unreachable',
@@ -381,6 +381,6 @@ export const states: DesignState[] = [
     title: 'Phone check',
     route: '#/probe',
     note: 'Automatic checks, then the report sent to the laptop.',
-    after: d => waitFor(d, 'p.ph-muted', 'Report sent').then(() => {}),
+    after: d => waitFor(d, 'p[role=status]', 'Report sent').then(() => {}),
   },
 ]

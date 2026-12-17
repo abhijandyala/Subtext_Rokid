@@ -2,6 +2,7 @@
 // as main.ts mounts it in a plain browser) with fetch() answered by the fake laptop. It tells the canvas
 // its content height so the iframe can show the whole page.
 import { saveConnection, type Connection } from '../phone/connection'
+import { heroSnapshots } from '../phone/hero'
 import { mountPhone, type PhoneOptions } from '../phone/phone'
 import { fakeSession } from './helpers'
 import { installMock, SERVICE } from './mock'
@@ -89,6 +90,9 @@ async function boot() {
   document.title = `${state.title} · design`
 
   isolateStorage()
+  // Inside the canvas every frame is a document with its own WebGL context, and the browser keeps only ~16
+  // alive: there the glasses are drawn once and the context handed back. Opened alone, they turn.
+  if (parent !== window) heroSnapshots()
   // The canvas makes each frame as tall as its content, so scrolling into view (review ?at=, source ?at=) or a
   // focus that scrolls would only move the canvas around the frame: keep both inside it.
   Element.prototype.scrollIntoView = function () {}
