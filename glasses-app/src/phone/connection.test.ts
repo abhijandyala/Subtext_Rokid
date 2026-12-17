@@ -28,7 +28,7 @@ describe('phone connection (P0)', () => {
     expect(evil.connection).toBeNull()
     expect(evil.error).toMatch(/isn’t this laptop/)
     expect(evil.cleaned).toBe('/')
-    expect(fromSetupLink('http://localhost:5173/?service=http%3A%2F%2Flocalhost%3A8790&phone_token=x').error).toMatch(/token looks wrong/)
+    expect(fromSetupLink('http://localhost:5173/?service=http%3A%2F%2Flocalhost%3A8790&phone_token=x').error).toMatch(/token looks wrong/i)
     expect(fromSetupLink('http://localhost:5173/?autostart=0')).toEqual({ connection: null, cleaned: null, error: null })
   })
 

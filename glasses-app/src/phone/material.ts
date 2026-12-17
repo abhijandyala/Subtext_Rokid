@@ -8,7 +8,7 @@ import { toBase64 } from './voice'
 import { doneBar, openEdits } from './done'
 import { actions, emptyState, field, fieldMessage, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, textButton, topBar } from './ui'
 import { glassesHero } from './hero'
-import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton, thumb } from './deck-ui'
+import { buttonRow, ensureDeckStyles, heroEmpty, smallButton, thumb } from './deck-ui'
 import { ExtractError, nameFromFile, pasteToUnits, unitStatus, type Unit } from './extract'
 import { docxToUnits, formatOf, pptxToUnits, type DocxLib, type ZipLib } from './office'
 
@@ -39,7 +39,7 @@ export function summary(units: Unit[]): string {
 }
 
 /** The Deck tab: the files, each a row (cover, name, what was read), and three quiet ways to add another.
- *  With nothing added yet, one job: upload the deck (or paste, or try the sample). */
+ *  With nothing added yet, one job: upload the deck (or paste text, or add a note). */
 export async function materialTab(body: HTMLElement, c: MaterialContext, flash: string | null) {
   ensureDeckStyles()
   const sources = await c.api.sources(c.talkId)
@@ -60,7 +60,6 @@ export async function materialTab(body: HTMLElement, c: MaterialContext, flash: 
         pick.input,
         status,
         h('div', { class: 'dl-quiet-row' }, textButton('Paste text', paste), textButton('Add a note', addNote)),
-        h('div', { class: 'dl-quiet-row' }, quietLink('No deck handy? Use the sample pitch', `${talkPath(c)}/add/sample-pitch`)),
         formats,
       ),
     )
@@ -472,13 +471,12 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
   }
 }
 
-/** The sample deck or script (public/fixtures), through the same path as a picked file. */
-// 'sample-pitch' is the demo-day deck a student sees first (tools/fixtures/make-demo-day.ts); the others are
-// the older test samples, with a deliberate conflict and unreadable slides (make-fixtures.ts).
-export type SampleKind = 'sample-pitch' | 'sample-deck' | 'sample-script' | 'sample-pptx' | 'sample-docx'
-export const SAMPLES: SampleKind[] = ['sample-pitch', 'sample-deck', 'sample-script', 'sample-pptx', 'sample-docx']
-export const SAMPLE_PITCH_NAME = 'Sample pitch deck · Campus Crate'
-const SAMPLE_TITLE: Record<SampleKind, string> = { 'sample-pitch': 'Sample pitch', 'sample-deck': 'Sample deck', 'sample-script': 'Sample script', 'sample-pptx': 'Sample PowerPoint', 'sample-docx': 'Sample Word file' }
+/** The test samples (public/fixtures, make-fixtures.ts: a deliberate conflict and unreadable slides), through
+ *  the same path as a picked file. Not linked from any screen: dev tools open #/talk/:id/add/<kind>
+ *  (tools/phone-stage.ts, phone-shots.ts, presentation-run.ts). */
+export type SampleKind = 'sample-deck' | 'sample-script' | 'sample-pptx' | 'sample-docx'
+export const SAMPLES: SampleKind[] = ['sample-deck', 'sample-script', 'sample-pptx', 'sample-docx']
+const SAMPLE_TITLE: Record<SampleKind, string> = { 'sample-deck': 'Sample deck', 'sample-script': 'Sample script', 'sample-pptx': 'Sample PowerPoint', 'sample-docx': 'Sample Word file' }
 
 export async function addSample(main: HTMLElement, c: MaterialContext, which: SampleKind, replaceId: string | null) {
   ensureDeckStyles()
@@ -494,14 +492,10 @@ export async function addSample(main: HTMLElement, c: MaterialContext, which: Sa
 }
 
 /** Fetches a sample (public/fixtures) and saves it like a picked file. Shows problems in `status`. */
-export async function saveSample(c: MaterialContext, which: SampleKind, replaceId: string | null, status: HTMLElement) {
+async function saveSample(c: MaterialContext, which: SampleKind, replaceId: string | null, status: HTMLElement) {
   const base = import.meta.env.BASE_URL ?? '/'
   try {
-    if (which === 'sample-pitch') {
-      const res = await fetch(`${base}fixtures/demo-day-pitch.pdf`)
-      if (!res.ok) throw new Error()
-      await savePdf(c, await res.arrayBuffer(), SAMPLE_PITCH_NAME, replaceId, status)
-    } else if (which === 'sample-pptx' || which === 'sample-docx') {
+    if (which === 'sample-pptx' || which === 'sample-docx') {
       // P3: the same deck as PowerPoint (with speaker notes), and the script as Word.
       const res = await fetch(`${base}fixtures/${which === 'sample-pptx' ? 'pitch-deck.pptx' : 'script.docx'}`)
       if (!res.ok) throw new Error()

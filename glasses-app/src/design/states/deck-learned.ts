@@ -1,5 +1,5 @@
 // Design states: Deck & what it learned. Inside a pitch, in the order a speaker meets it: the Deck tab
-// (#/talk/:id/material) and its add screens (paste, note, sample), one source's screen, What it learned
+// (#/talk/:id/material) and its add screens (paste, note), one source's screen, What it learned
 // (#/talk/:id/outline) with fixes, Facts that disagree (#/talk/:id/conflicts), Team (#/talk/:id/team), and
 // Before you start (#/talk/:id/before-start, from Start's "What's recorded ›"). Each is a DesignState
 // (../types.ts) over the base world (../world.ts): the Campus Crate pitch, changed by the helpers below.
@@ -137,17 +137,6 @@ async function scriptDocx(): Promise<string> {
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
   zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   return zip.generateAsync({ type: 'base64' })
-}
-
-/** The sample pitch's PDF (public/fixtures) never arrives, or isn't there. Patches this frame's fetch before
- *  the mock is installed, so the mock passes other URLs on to this. */
-const fixture = (file: string, mode: 'hang' | 'missing'): Edit => () => {
-  const real = window.fetch.bind(window)
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (href.includes(`/fixtures/${file}`)) return mode === 'hang' ? new Promise<Response>(() => {}) : Promise.resolve(new Response('Not found', { status: 404 }))
-    return real(input, init)
-  }
 }
 
 /** A stand-in microphone for "Say it" (voice.ts): getUserMedia and MediaRecorder answer without a real mic.
@@ -305,21 +294,6 @@ export const states: DesignState[] = [
     api: using(emptyDeck, w => void w.routes.push({ method: 'PUT', path: '/talks/:id/sources/:sid/pages/:idx', reply: 'hang' })),
     after: pickDeck,
     note: 'The real PDF read by pdf.js; saving the first page picture never answers, so it stays mid-way.',
-  },
-  {
-    id: 'deck-sample-loading',
-    group: 'deck-learned',
-    title: 'Sample pitch · loading',
-    route: `${P}/add/sample-pitch`,
-    api: using(emptyDeck, fixture('demo-day-pitch.pdf', 'hang')),
-    note: 'The sample PDF never arrives (this frame never reports ready).',
-  },
-  {
-    id: 'deck-sample-failed',
-    group: 'deck-learned',
-    title: 'Sample pitch · couldn’t load',
-    route: `${P}/add/sample-pitch`,
-    api: using(emptyDeck, fixture('demo-day-pitch.pdf', 'missing')),
   },
   {
     id: 'deck-paste-text',

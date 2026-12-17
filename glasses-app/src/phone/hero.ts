@@ -8,16 +8,22 @@
 // DOM are dropped, and the renderer is disposed once none are left. Until the 3D model is ready the hero shows
 // only its glow, then the model fades in; an SVG drawing of the glasses stands in only when the 3D can't come
 // (no WebGL, three.js failed to load) or is very late (FLAT_AFTER_MS).
-import { ensureUiStyles } from './ui'
+//
+// Two optional settings around the glasses: scene 'laptop' puts a laptop (built in code) behind them, its
+// screen showing the Connect QR or "Not connected"; backdrop 'wordmark' sets a big "Subtext" in Unbounded
+// (the one display face, self-hosted, one weight) behind them.
+import unbounded700 from '@fontsource/unbounded/files/unbounded-latin-700-normal.woff2?url'
+import { ensureUiStyles, pill } from './ui'
 // Only the URL is bundled here; the file is fetched when a 'held' hero first draws.
 import handGlbUrl from '@webxr-input-profiles/assets/dist/profiles/generic-hand/left.glb?url'
 
 export interface HeroOptions {
   /** 'large' (about 220 px tall, full width: front-door screens) or 'small' (about 64 px: dense working screens). */
   size?: 'large' | 'small'
-  /** A small dot by the glasses: ok (green), warn (amber), off (grey). null/omitted: no dot. */
+  /** The state the glasses (or laptop) are in: ok (green), warn (amber), off (grey). With statusLabel it shows as
+   * one pill centred under the glasses ("Laptop offline"); without, it's only in the hero's accessible name. */
   status?: 'ok' | 'warn' | 'off' | null
-  /** What the status dot means, for screen readers (e.g. "Glasses connected"). */
+  /** The pill's text (e.g. "Glasses ready · 78%"), and the hero's accessible name. */
   statusLabel?: string
   /** Move (default true): turn slowly, or bob gently when held. Reduced motion always shows a still view. */
   spin?: boolean
@@ -25,9 +31,20 @@ export interface HeroOptions {
   pose?: 'spin' | 'held'
   /** The cue in the right lens is lit (default: unless status is 'off'). false: glasses that aren't connected, the display dimmed. */
   display?: boolean
+  /** 'laptop': a laptop sits behind the glasses (Connect, and the laptop errors). The glasses stay in front
+   * (held by the hand with pose 'held'; floating and gently swaying otherwise); the laptop stays still. */
+  scene?: 'laptop' | null
+  /** What the laptop's screen shows: 'connect' (default: the Subtext QR, "Scan with your phone"), 'offline'
+   * (dimmed, a no-Wi-Fi mark, "Not connected") or 'expired' (a dimmed QR crossed out in amber, "Link expired").
+   * Only with scene 'laptop'. */
+  laptopScreen?: LaptopScreen
+  /** 'wordmark': a large, quiet "Subtext" in the display face behind the glasses (Home, first time). */
+  backdrop?: 'wordmark' | null
 }
 
 type Three = typeof import('three')
+/** What the laptop's screen shows (scene 'laptop'). */
+export type LaptopScreen = 'connect' | 'offline' | 'expired'
 
 interface Engine {
   T: Three
@@ -38,10 +55,14 @@ interface Engine {
   model: import('three').Group
   /** The waveguide cue's material (dimmed for glasses that aren't connected). */
   hud: import('three').MeshBasicMaterial
-  /** Lights only the held pose uses: a cool rim along the top of the frame, a green back light. */
+  /** Lights only the held pose uses: [a cool rim along the top of the frame, a green back light]. The laptop
+   * scene keeps the rim; its screen's own light stands in for the green one. */
   heldLights: import('three').Light[]
   /** The hand for 'held' heroes: loaded on first need, parented to the glasses' 'grip-right' anchor. */
   hand: { state: 'idle' | 'loading' | 'ready' | 'failed'; rig: import('three').Object3D | null }
+  /** The laptop for scene 'laptop' heroes: built on first need (in code, no files), hidden otherwise. */
+  laptop: Laptop | null
+  anisotropy: number
   dispose(): void
 }
 
@@ -52,6 +73,8 @@ interface Hero {
   spin: boolean
   pose: 'spin' | 'held'
   display: boolean
+  scene: 'laptop' | null
+  laptopScreen: LaptopScreen
   visible: boolean
   /** Has been in the document at least once (a hero is made before render() attaches it). */
   seen: boolean
@@ -103,6 +126,11 @@ export function glassesHero(opts: HeroOptions = {}): HTMLElement {
   const size = opts.size ?? 'large'
   const status = opts.status ?? null
   const statusText = opts.statusLabel ?? (status === 'ok' ? 'Glasses ready' : status === 'warn' ? 'Glasses need attention' : status === 'off' ? 'Glasses not connected' : '')
+  const scene = opts.scene === 'laptop' ? 'laptop' : null
+  const laptopScreen: LaptopScreen = opts.laptopScreen === 'offline' || opts.laptopScreen === 'expired' ? opts.laptopScreen : 'connect'
+  const wordmark = opts.backdrop === 'wordmark' && size === 'large'
+  // One pill under the glasses (large heroes, when there's a label to show): the screen's status.
+  const showPill = !!(status && opts.statusLabel && size === 'large')
   const canvas = document.createElement('canvas')
   canvas.className = 'ui-hero-canvas'
   canvas.setAttribute('aria-hidden', 'true')
@@ -110,20 +138,53 @@ export function glassesHero(opts: HeroOptions = {}): HTMLElement {
   const pose = opts.pose ?? 'spin'
   // Until its first 3D frame is drawn a hero shows just its glow; the canvas then fades in. The SVG drawing
   // (--flat) shows only if the 3D can't load, or hasn't drawn after FLAT_AFTER_MS.
-  el.className = `ui-hero ui-hero--${size}${pose === 'held' ? ' ui-hero--held' : ''}${broken ? ' ui-hero--flat' : ''}`
+  el.className = [
+    'ui-hero',
+    `ui-hero--${size}`,
+    pose === 'held' && 'ui-hero--held',
+    scene && 'ui-hero--laptop',
+    wordmark && 'ui-hero--wordmark',
+    showPill && 'ui-hero--pill',
+    broken && 'ui-hero--flat',
+  ]
+    .filter(Boolean)
+    .join(' ')
   el.setAttribute('role', 'img')
-  el.setAttribute('aria-label', statusText ? `Subtext glasses · ${statusText}` : 'Subtext glasses')
+  const what = scene
+    ? laptopScreen === 'offline'
+      ? 'Subtext glasses in front of a laptop that isn’t connected'
+      : laptopScreen === 'expired'
+        ? 'Subtext glasses in front of a laptop whose setup link has expired'
+        : 'Subtext glasses in front of your laptop'
+    : 'Subtext glasses'
+  el.setAttribute('aria-label', statusText ? `${what} · ${statusText}` : what)
   const glow = document.createElement('div')
   glow.className = 'ui-hero-glow'
-  el.append(glow, fallbackSvg(), canvas)
-  if (status) {
-    const dot = document.createElement('span')
-    dot.className = `ui-hero-status ${status}`
-    if (statusText) dot.title = statusText
-    el.appendChild(dot)
+  if (wordmark) el.appendChild(wordmarkSvg())
+  el.append(glow, fallbackSvg(scene ? laptopScreen : null), canvas)
+  if (showPill) {
+    const row = document.createElement('div')
+    row.className = 'ui-hero-pill'
+    row.setAttribute('aria-hidden', 'true') // the hero's label says it already
+    row.appendChild(pill(opts.statusLabel!, status!))
+    el.appendChild(row)
   }
 
-  const hero: Hero = { el, canvas, ctx: null, spin: opts.spin !== false, pose, display: opts.display ?? status !== 'off', visible: true, seen: false, born: performance.now(), drawn: false, io: null }
+  const hero: Hero = {
+    el,
+    canvas,
+    ctx: null,
+    spin: opts.spin !== false,
+    pose,
+    display: opts.display ?? status !== 'off',
+    scene,
+    laptopScreen,
+    visible: true,
+    seen: false,
+    born: performance.now(),
+    drawn: false,
+    io: null,
+  }
   if (typeof IntersectionObserver !== 'undefined') {
     hero.io = new IntersectionObserver(entries => {
       for (const e of entries) hero.visible = e.isIntersecting
@@ -200,8 +261,9 @@ function tick(now: number) {
 
 /** Draw one hero's frame on the shared renderer and copy it into the hero's own canvas (now: null = still). */
 function draw(e: Engine, h: Hero, now: number | null): boolean | 'unsized' {
-  const w = h.el.clientWidth
-  const ht = h.el.clientHeight
+  // The canvas's own box: a hero with a pill keeps a strip at its bottom for it.
+  const w = h.canvas.clientWidth
+  const ht = h.canvas.clientHeight
   if (!w || !ht) return 'unsized'
   // Render in device pixels (up to 3x, a phone's screen), and at least 2x for snapshots: the design canvas
   // scales its frames, and a 1x still looks soft there.
@@ -222,14 +284,17 @@ function draw(e: Engine, h: Hero, now: number | null): boolean | 'unsized' {
   r.setViewport(0, 0, pw, ph)
   r.setScissor(0, 0, pw, ph)
   r.setScissorTest(true)
-  if (h.pose === 'held') holdPose(e, pw / ph, now)
+  const lap = h.scene === 'laptop' ? laptopFor(e) : null
+  if (e.laptop) e.laptop.show(lap ? h.laptopScreen : null)
+  if (lap) laptopPose(e, h.pose, pw / ph, now)
+  else if (h.pose === 'held') holdPose(e, pw / ph, now)
   else {
     frame(e, pw / ph)
     e.pivot.position.set(0, 0, 0)
     e.pivot.rotation.set(0, now === null ? STILL_ANGLE : turnAngle(now), 0)
     if (e.hand.rig) e.hand.rig.visible = false
   }
-  for (const l of e.heldLights) l.visible = h.pose === 'held'
+  e.heldLights.forEach((l, i) => (l.visible = lap ? i === 0 : h.pose === 'held'))
   e.hud.opacity = h.display ? 1 : 0.15
   r.render(e.scene, e.camera)
   // A lost context draws nothing: keep the hero's last frame (or its drawing) rather than copy in a blank.
@@ -521,7 +586,7 @@ async function build(release: () => void): Promise<Engine> {
     }
   })
 
-  return {
+  const eng: Engine = {
     T,
     renderer,
     scene,
@@ -531,14 +596,18 @@ async function build(release: () => void): Promise<Engine> {
     hud: (model.getObjectByName('waveguide') as import('three').Mesh).material as import('three').MeshBasicMaterial,
     heldLights,
     hand: { state: 'idle', rig: null },
+    laptop: null,
+    anisotropy: renderer.capabilities.getMaxAnisotropy(),
     dispose() {
       scene.traverse(o => disposeObject(o))
+      eng.laptop?.dispose()
       env.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       release()
     },
   }
+  return eng
 }
 
 /**
@@ -1059,6 +1128,441 @@ function hudTexture(T: Three, anisotropy: number) {
   return tex
 }
 
+// -- the laptop (scene 'laptop') -------------------------------------------------
+// A thin space-grey laptop, built in code like the glasses: an aluminium base with a keyboard and trackpad
+// (one drawn texture), a dark hinge, and a lid open about 108 degrees whose black glass carries a screen
+// drawn into a CanvasTexture: the Connect QR, or "Not connected". It stands still behind the glasses (they
+// stay the hero: the laptop sits further back, smaller and darker). Units are centimetres, like the glasses.
+
+interface Laptop {
+  group: import('three').Group
+  /** Show it with this screen, or hide it (null). */
+  show(screen: LaptopScreen | null): void
+  dispose(): void
+}
+
+/**
+ * The laptop scene's layout: where the laptop stands (its hinge, in world space; the glasses' pivot is the
+ * origin), how it's turned, and the camera's framing (look-at point, the width and height it fits, and how
+ * far above the look point the camera sits, as a fraction of its distance).
+ */
+const LAPTOP = {
+  at: [2.0, -7.6, -44] as [number, number, number],
+  yaw: -0.14,
+  scale: 1,
+  open: 0.31, // the lid leans back this far past upright (radians): open about 108 degrees
+  look: [0.6, 3.0, -8] as [number, number, number],
+  width: 31,
+  height: 29,
+  rise: 0.2,
+}
+const BASE = { w: 30.4, d: 21.4, t: 0.62, r: 1.1 }
+const LID = { h: 20.6, t: 0.42 }
+const SCREEN = { w: 28.4, h: 18.0, y: 10.55 } // the lit area, its centre y up the lid
+const SCREEN_PX = { w: 2048, h: Math.round((2048 * 18.0) / 28.4) }
+
+function laptopFor(e: Engine): Laptop {
+  if (!e.laptop) {
+    e.laptop = buildLaptop(e.T, e.anisotropy)
+    e.scene.add(e.laptop.group)
+  }
+  return e.laptop
+}
+
+/** The glasses in front of the laptop: held by the hand and bobbing (pose 'held'), or floating with a slow sway. */
+function laptopPose(e: Engine, pose: 'spin' | 'held', aspect: number, now: number | null) {
+  const ph = now === null ? 0 : (now / BOB_MS) * Math.PI * 2
+  e.pivot.position.set(0, Math.sin(ph) * BOB_AMP, 0)
+  if (pose === 'held') {
+    e.pivot.rotation.set(HELD.pitch + 0.018 * Math.sin(ph - 0.6), HELD.yaw + 0.02 * Math.sin(ph * 0.5), HELD.roll + 0.03 * Math.sin(ph + 1.1))
+    if (e.hand.rig) e.hand.rig.visible = true
+  } else {
+    // No hand: a three-quarter view that drifts a little either way instead of turning right round.
+    e.pivot.rotation.set(0.06 + 0.02 * Math.sin(ph - 0.6), STILL_ANGLE + 0.2 * Math.sin(ph * 0.5), 0.02 * Math.sin(ph + 1.1))
+    if (e.hand.rig) e.hand.rig.visible = false
+  }
+  const cam = e.camera
+  const half = Math.tan((cam.fov * Math.PI) / 360)
+  const dist = Math.max(LAPTOP.width / 2 / (half * aspect), LAPTOP.height / 2 / half)
+  cam.aspect = aspect
+  cam.position.set(LAPTOP.look[0], LAPTOP.look[1] + dist * LAPTOP.rise, LAPTOP.look[2] + dist)
+  cam.lookAt(...LAPTOP.look)
+  cam.updateProjectionMatrix()
+}
+
+function buildLaptop(T: Three, anisotropy: number): Laptop {
+  const group = new T.Group()
+  group.name = 'laptop'
+  group.position.set(...LAPTOP.at)
+  group.rotation.y = LAPTOP.yaw
+  group.scale.setScalar(LAPTOP.scale)
+  group.visible = false
+
+  // Bead-blasted space grey: metal, fairly rough, so the studio's softboxes show as soft sheens on its edges.
+  const alu = new T.MeshPhysicalMaterial({ color: 0x434149, metalness: 1, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.45, envMapIntensity: 0.7 })
+  const dark = new T.MeshStandardMaterial({ color: 0x141618, metalness: 0.8, roughness: 0.45 })
+
+  // The base: a rounded slab, its top face at y = 0, running from the hinge (z = 0) toward the viewer (+z).
+  // A rounded slab in the x/y plane, t thick: its face at z = 0, the rest behind it (-z).
+  const slab = (w: number, d: number, t: number, r: number, bevel: number) => {
+    const s = new T.Shape()
+    roundRect(s, -w / 2, 0, w, d, r)
+    const g = new T.ExtrudeGeometry(s, { depth: t, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 18 })
+    g.deleteAttribute('uv')
+    g.computeBoundingBox()
+    g.translate(0, 0, -g.boundingBox!.max.z) // the face we want on top / in front at 0
+    return g
+  }
+  const baseGeo = slab(BASE.w, BASE.d, BASE.t, BASE.r, 0.14)
+  baseGeo.rotateX(-Math.PI / 2) // its face up (at y = 0), the slab below; the shape runs back from z = 0 to -d
+  baseGeo.translate(0, 0, BASE.d) // ...moved to run from the hinge (z = 0) toward the viewer (+z)
+  const base = new T.Mesh(baseGeo, alu)
+  base.name = 'laptop-base'
+  group.add(base)
+
+  // Keyboard and trackpad, drawn, laid on the deck.
+  const deck = new T.Mesh(
+    new T.PlaneGeometry(BASE.w - 1.2, BASE.d - 0.8),
+    new T.MeshStandardMaterial({ map: deckTexture(T, anisotropy), transparent: true, roughness: 0.75, metalness: 0, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -2 }),
+  )
+  deck.rotation.x = -Math.PI / 2
+  deck.position.set(0, 0.004, BASE.d / 2 + 0.2)
+  group.add(deck)
+
+  // The hinge: a dark bar across the back of the deck.
+  const hinge = new T.Mesh(new T.CylinderGeometry(0.42, 0.42, BASE.w - 5.6, 32), dark)
+  hinge.rotation.z = Math.PI / 2
+  hinge.position.set(0, 0.12, 0.62)
+  group.add(hinge)
+
+  // The lid: hinged at the back of the deck, leaning back; its inside (the screen side) faces +z.
+  const lid = new T.Group()
+  lid.name = 'laptop-lid'
+  lid.position.set(0, 0.3, 0.62)
+  lid.rotation.x = -LAPTOP.open
+  const shell = slab(BASE.w, LID.h, LID.t, BASE.r, 0.1)
+  lid.add(new T.Mesh(shell, alu))
+  // Black glass over the whole inside, then the lit screen, then the glass's reflections on top.
+  const glassShape = new T.Shape()
+  roundRect(glassShape, -(BASE.w - 0.5) / 2, 0.25, BASE.w - 0.5, LID.h - 0.5, BASE.r - 0.25)
+  const glassGeo = new T.ShapeGeometry(glassShape, 18)
+  const glass = new T.Mesh(glassGeo, new T.MeshPhysicalMaterial({ color: 0x020303, roughness: 0.25, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05 }))
+  glass.position.z = 0.012
+  lid.add(glass)
+  const textures: Partial<Record<LaptopScreen, import('three').Texture>> = {}
+  const screenMat = new T.MeshBasicMaterial({ toneMapped: false })
+  const screen = new T.Mesh(new T.PlaneGeometry(SCREEN.w, SCREEN.h), screenMat)
+  screen.name = 'laptop-screen'
+  screen.position.set(0, SCREEN.y, 0.024)
+  lid.add(screen)
+  const shine = new T.Mesh(
+    glassGeo,
+    new T.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.55, transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
+  )
+  shine.position.z = 0.036
+  shine.renderOrder = 2
+  lid.add(shine)
+  group.add(lid)
+  // The screen's light on the back of the glasses (green while it shows the QR): it sits just behind them,
+  // well in front of the laptop, so it lights the glasses and not the deck.
+  const spill = new T.PointLight(0x7dffb0, 0, 26, 1.5)
+  spill.position.set(-3, 9.5, 30)
+  group.add(spill)
+
+  return {
+    group,
+    show(which) {
+      group.visible = !!which
+      if (!which) return
+      const map = (textures[which] ??= screenTexture(T, anisotropy, which))
+      if (screenMat.map !== map) {
+        screenMat.map = map
+        screenMat.needsUpdate = true
+      }
+      // The error screens are dim ones; the QR screen glows a little onto the glasses.
+      const dim = which !== 'connect'
+      screenMat.color.setScalar(dim ? 0.62 : 0.86)
+      spill.color.set(dim ? 0xf3c969 : 0x7dffb0)
+      spill.intensity = dim ? 2 : 7
+    },
+    dispose() {
+      // The scene's traverse disposes what's on screen; the screen not shown is only here.
+      for (const t of Object.values(textures)) t?.dispose()
+    },
+  }
+}
+
+/** A rounded rectangle path from (x, y), w by h, corner radius r. */
+function roundRect(p: import('three').Path, x: number, y: number, w: number, h: number, r: number) {
+  p.moveTo(x + r, y)
+  p.lineTo(x + w - r, y)
+  p.quadraticCurveTo(x + w, y, x + w, y + r)
+  p.lineTo(x + w, y + h - r)
+  p.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+  p.lineTo(x + r, y + h)
+  p.quadraticCurveTo(x, y + h, x, y + h - r)
+  p.lineTo(x, y + r)
+  p.quadraticCurveTo(x, y, x + r, y)
+}
+
+/** The deck: black keys in their rows (the top of the texture is the hinge side) and a trackpad in front. */
+function deckTexture(T: Three, anisotropy: number) {
+  const c = document.createElement('canvas')
+  c.width = 2048
+  c.height = Math.round((2048 * (BASE.d - 0.8)) / (BASE.w - 1.2))
+  const ctx = c.getContext('2d')!
+  const px = c.width / (BASE.w - 1.2) // pixels per cm
+  const box = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath()
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
+    else ctx.rect(x, y, w, h)
+  }
+  // Keys: a function row, four rows, and the space row, inside a slightly darker well.
+  const kx0 = 2.6 * px
+  const kw = c.width - 2 * kx0
+  const ky0 = 1.3 * px
+  const unit = kw / 14.5
+  const gap = unit * 0.11
+  ctx.fillStyle = 'rgba(10,11,12,0.35)'
+  box(kx0 - gap * 2, ky0 - gap * 2, kw + gap * 4, unit * 5.62 + gap * 4, unit * 0.2)
+  ctx.fill()
+  ctx.fillStyle = '#050606'
+  const rows: number[][] = [
+    Array(14).fill(14.5 / 14),
+    [1, ...Array(12).fill(1), 1.5],
+    [1.5, ...Array(12).fill(1), 1],
+    [1.8, ...Array(11).fill(1), 1.7],
+    [2.3, ...Array(10).fill(1), 2.2],
+    [1, 1, 1, 1.25, 5.25, 1.25, 1, 1, 2],
+  ]
+  let y = ky0
+  rows.forEach((row, i) => {
+    const h = i === 0 ? unit * 0.55 : unit
+    const scale = 14.5 / row.reduce((a, b) => a + b, 0)
+    let x = kx0
+    for (const k of row) {
+      const w = k * scale * unit
+      box(x + gap / 2, y + gap / 2, w - gap, h - gap, unit * 0.12)
+      ctx.fill()
+      x += w
+    }
+    y += h
+  })
+  // The trackpad: a wide, barely darker glass rectangle with a fine edge.
+  const tw = 12.8 * px
+  const th = 7.6 * px
+  const tx = (c.width - tw) / 2
+  const ty = c.height - th - 0.9 * px
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'
+  box(tx, ty, tw, th, 0.5 * px)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = anisotropy
+  return tex
+}
+
+/** The laptop's screen, drawn: the Subtext setup page with its QR ('connect'), a dim "Not connected" ('offline'),
+ * or the QR dimmed and crossed out in amber, "Link expired" ('expired'). */
+function screenTexture(T: Three, anisotropy: number, which: LaptopScreen) {
+  const c = document.createElement('canvas')
+  const W = (c.width = SCREEN_PX.w)
+  const H = (c.height = SCREEN_PX.h)
+  const ctx = c.getContext('2d')!
+  const font = (weight: number, size: number) => `${weight} ${size}px "Inter Variable", -apple-system, system-ui, sans-serif`
+  const box = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath()
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
+    else ctx.rect(x, y, w, h)
+  }
+  const offline = which !== 'connect' // the dim, amber look of both error screens
+  ctx.fillStyle = offline ? '#030404' : '#040706'
+  ctx.fillRect(0, 0, W, H)
+  // A soft glow behind the middle (green; a faint warm one when offline), and the lens's dot grid.
+  const g = ctx.createRadialGradient(W / 2, H * 0.5, 0, W / 2, H * 0.5, H * 0.75)
+  g.addColorStop(0, offline ? 'rgba(243,201,105,0.05)' : 'rgba(77,255,136,0.13)')
+  g.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = offline ? 'rgba(255,255,255,0.025)' : 'rgba(77,255,136,0.05)'
+  for (let y = 36; y < H; y += 48) for (let x = 36; x < W; x += 48) ctx.fillRect(x - 2, y - 2, 4, 4)
+
+  // The app's corner: the green dot and "Subtext".
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = offline ? '#4a514c' : '#4dff88'
+  ctx.beginPath()
+  ctx.arc(118, 118, 15, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.font = font(600, 64)
+  ctx.fillStyle = offline ? '#6b736d' : '#e9efeb'
+  ctx.fillText('Subtext', 150, 122)
+
+  ctx.textAlign = 'center'
+  // The QR on a tile (decorative: a QR-like pattern, not a real code): light, or dimmed for an expired link.
+  const qr = (tile: number, ty: number, dim: boolean) => {
+    const n = 29
+    const tx = (W - tile) / 2
+    ctx.fillStyle = dim ? '#3a403d' : '#c8d2cd'
+    box(tx, ty, tile, tile, tile * 0.073)
+    ctx.fill()
+    const q = 2.4 // quiet zone, in modules
+    const m = tile / (n + 2 * q)
+    ctx.fillStyle = dim ? '#101413' : '#07100b'
+    const grid = qrPattern(n)
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (grid[r][k]) ctx.fillRect(Math.round(tx + (q + k) * m), Math.round(ty + (q + r) * m), Math.ceil(m), Math.ceil(m))
+  }
+  if (which === 'connect') {
+    const tile = 600
+    const ty = H * 0.42 - tile / 2
+    qr(tile, ty, false)
+    ctx.font = font(600, 74)
+    ctx.fillStyle = '#4dff88'
+    ctx.fillText('Scan with your phone', W / 2, ty + tile + 118)
+  } else if (which === 'expired') {
+    // The setup QR, dimmed, with a bold amber X across it: the link no longer works (not a network problem).
+    const tile = 520
+    const cx = W / 2
+    const ty = H * 0.44 - tile / 2
+    const cy = ty + tile / 2
+    qr(tile, ty, true)
+    ctx.lineCap = 'round'
+    const cross = (w: number, style: string) => {
+      ctx.strokeStyle = style
+      ctx.lineWidth = w
+      const r = tile * 0.36
+      ctx.beginPath()
+      ctx.moveTo(cx - r, cy - r)
+      ctx.lineTo(cx + r, cy + r)
+      ctx.moveTo(cx + r, cy - r)
+      ctx.lineTo(cx - r, cy + r)
+      ctx.stroke()
+    }
+    cross(96, '#030404') // a gap either side of the strokes, so the X reads over the pattern
+    cross(44, 'rgba(243,201,105,0.9)')
+    ctx.font = font(600, 78)
+    ctx.fillStyle = '#f3c969'
+    ctx.fillText('Link expired', W / 2, ty + tile + 120)
+  } else {
+    // A Wi-Fi mark with a slash through it.
+    const cx = W / 2
+    const cy = H * 0.47
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = 'rgba(243,201,105,0.82)'
+    ctx.lineWidth = 34
+    for (const r of [250, 165, 82]) {
+      ctx.beginPath()
+      ctx.arc(cx, cy + 40, r, Math.PI * 1.25, Math.PI * 1.75)
+      ctx.stroke()
+    }
+    ctx.fillStyle = 'rgba(243,201,105,0.82)'
+    ctx.beginPath()
+    ctx.arc(cx, cy + 40, 22, 0, Math.PI * 2)
+    ctx.fill()
+    const slash = (w: number, style: string) => {
+      ctx.strokeStyle = style
+      ctx.lineWidth = w
+      ctx.beginPath()
+      ctx.moveTo(cx - 205, cy - 205)
+      ctx.lineTo(cx + 175, cy + 175)
+      ctx.stroke()
+    }
+    slash(78, '#030404') // a gap either side of the slash
+    slash(34, 'rgba(243,201,105,0.82)')
+    ctx.font = font(600, 78)
+    ctx.fillStyle = '#f3c969'
+    ctx.fillText('Not connected', W / 2, cy + 250)
+  }
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = anisotropy
+  return tex
+}
+
+/** A QR-like n x n pattern: the three finder squares, the timing lines, an alignment square, and seeded noise. */
+function qrPattern(n: number): boolean[][] {
+  let seed = 0x5b7e3c1d
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const g = Array.from({ length: n }, () => Array<boolean>(n).fill(false))
+  const fixed = Array.from({ length: n }, () => Array<boolean>(n).fill(false))
+  const square = (r0: number, c0: number, size: number) => {
+    for (let r = -1; r <= size; r++)
+      for (let c = -1; c <= size; c++) {
+        const rr = r0 + r
+        const cc = c0 + c
+        if (rr < 0 || cc < 0 || rr >= n || cc >= n) continue
+        fixed[rr][cc] = true
+        const ring = Math.max(Math.abs(r - (size - 1) / 2), Math.abs(c - (size - 1) / 2))
+        g[rr][cc] = r >= 0 && c >= 0 && r < size && c < size && (size === 7 ? ring !== 2 : ring !== 1)
+      }
+  }
+  square(0, 0, 7)
+  square(0, n - 7, 7)
+  square(n - 7, 0, 7)
+  square(n - 9, n - 9, 5)
+  for (let i = 8; i < n - 8; i++) {
+    g[6][i] = g[i][6] = i % 2 === 0
+    fixed[6][i] = fixed[i][6] = true
+  }
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (!fixed[r][c]) g[r][c] = rand() < 0.48
+  return g
+}
+
+// -- the wordmark (backdrop 'wordmark') -------------------------------------------
+
+let wordmarkIds = 0
+let fontAdded = false
+
+/**
+ * "Subtext" in Unbounded 700, wide across the hero, a muted green that reads clearly on black (about 1.6-2:1) yet stays behind the glasses (a gradient fill and a hairline edge;
+ * the edge is painted under the fill so the font's overlapping contours don't show through).
+ */
+function wordmarkSvg(): SVGElement {
+  if (!fontAdded && typeof document !== 'undefined') {
+    fontAdded = true
+    const style = document.createElement('style')
+    style.id = 'ph-hero-font'
+    style.textContent = `@font-face { font-family: 'Subtext Display'; font-style: normal; font-weight: 700; font-display: block; src: url(${unbounded700}) format('woff2'); }`
+    document.head.appendChild(style)
+  }
+  const NS = 'http://www.w3.org/2000/svg'
+  const id = `ui-hero-wm-${++wordmarkIds}`
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('class', 'ui-hero-wordmark')
+  svg.setAttribute('viewBox', '0 0 1000 230')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2c4e39"/>
+        <stop offset="0.6" stop-color="#21402d"/>
+        <stop offset="1" stop-color="#132419"/>
+      </linearGradient>
+      <linearGradient id="${id}-edge" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#4dff88" stop-opacity="0.38"/>
+        <stop offset="1" stop-color="#4dff88" stop-opacity="0.06"/>
+      </linearGradient>
+    </defs>
+    <text x="500" y="168" text-anchor="middle" textLength="980" lengthAdjust="spacing" fill="url(#${id})" stroke="url(#${id}-edge)" stroke-width="3.2" paint-order="stroke"
+      font-family="'Subtext Display', 'Inter Variable', system-ui, sans-serif" font-weight="700" font-size="196">Subtext</text>`
+  // Shown once the face is in (no flash of a fallback font at this size).
+  const show = () => svg.classList.add('ui-hero-wordmark--in')
+  try {
+    void document.fonts.load('700 196px "Subtext Display"').then(show, show)
+  } catch {
+    show()
+  }
+  return svg
+}
+
 // -- the hand (the 'held' pose) --------------------------------------------------
 // The W3C Immersive Web generic left hand: a smooth skinned mesh with the WebXR joints (wrist, thumb-metacarpal,
 // index-finger-phalanx-proximal, ...). Its joints are all direct children of the armature, each posed in
@@ -1529,18 +2033,47 @@ function addNails(T: Three, skin: import('three').SkinnedMesh, distal: string[])
 
 // -- the drawing (before three.js loads, or without WebGL) ----------------------
 
-function fallbackSvg(): SVGElement {
-  const NS = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(NS, 'svg')
-  svg.setAttribute('viewBox', '0 0 240 120')
-  svg.setAttribute('class', 'ui-hero-svg')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.innerHTML = `
+const GLASSES_SVG = `
     <path d="M44 46 L22 32 M196 46 L218 32" stroke="#2a302d" stroke-width="5" stroke-linecap="round" fill="none"/>
     <path fill="#151918" stroke="#3b433f" stroke-width="1" d="M50 34 H190 Q200 34 200 44 V60 Q200 84 178 84 H140 Q128 84 126 70 Q120 58 114 70 Q112 84 100 84 H62 Q40 84 40 60 V44 Q40 34 50 34 Z"/>
     <path fill="#0b1a13" d="M58 41 H108 Q113 41 113 46 V66 Q113 78 101 78 H64 Q51 78 51 64 V48 Q51 41 58 41 Z"/>
     <path fill="#0b1a13" d="M182 41 H132 Q127 41 127 46 V66 Q127 78 139 78 H176 Q189 78 189 64 V48 Q189 41 182 41 Z"/>
-    <path d="M62 68 H84 M62 72 H76" stroke="#4dff88" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+    <path d="M62 68 H84 M62 72 H76" stroke="#4dff88" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`
+
+/** The flat drawing: the glasses (and, for scene 'laptop', a laptop behind them showing its screen). */
+function fallbackSvg(laptop: LaptopScreen | null): SVGElement {
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('class', 'ui-hero-svg')
+  svg.setAttribute('aria-hidden', 'true')
+  if (!laptop) {
+    svg.setAttribute('viewBox', '0 0 240 120')
+    svg.innerHTML = `${GLASSES_SVG}
     <text x="120" y="108" text-anchor="middle" fill="#8b938d" font-family="'Inter Variable', system-ui, sans-serif" font-size="11" font-weight="600" letter-spacing="1.5">SUBTEXT</text>`
+    return svg
+  }
+  // A laptop (lid, screen, base) with the glasses in front of its base, a little smaller.
+  const screen =
+    laptop === 'expired'
+      ? `<rect x="106" y="22" width="28" height="28" rx="3" fill="#3a403d"/>
+    <path fill="#101413" d="M109 25h7v7h-7z M124 25h7v7h-7z M109 40h7v7h-7z M119 35h3v3h-3z M125 42h3v3h-3z"/>
+    <path d="M110 26 L130 46 M130 26 L110 46" stroke="#030404" stroke-width="6" stroke-linecap="round"/>
+    <path d="M110 26 L130 46 M130 26 L110 46" stroke="#f3c969" stroke-width="2.6" stroke-linecap="round" opacity=".9"/>
+    <rect x="102" y="62" width="36" height="3" rx="1.5" fill="#f3c969" opacity=".7"/>`
+      : laptop === 'connect'
+      ? `<rect x="104" y="24" width="32" height="32" rx="3" fill="#cfd8d3"/>
+    <path fill="#07100b" d="M107 27h8v8h-8z M125 27h8v8h-8z M107 45h8v8h-8z M118 38h4v4h-4z M122 46h3v3h-3z M127 41h3v5h-3z M117 29h4v3h-4z"/>
+    <rect x="102" y="62" width="36" height="3" rx="1.5" fill="#4dff88"/>`
+      : `<g fill="none" stroke="#f3c969" stroke-width="3" stroke-linecap="round" opacity=".8">
+      <path d="M106 42 a20 20 0 0 1 28 0 M111 47 a13 13 0 0 1 18 0"/><path d="M108 32 L132 58"/></g>
+    <circle cx="120" cy="53" r="2.2" fill="#f3c969" opacity=".8"/>
+    <rect x="100" y="64" width="40" height="3" rx="1.5" fill="#f3c969" opacity=".7"/>`
+  svg.setAttribute('viewBox', '0 0 240 150')
+  svg.innerHTML = `
+    <rect x="58" y="8" width="124" height="78" rx="6" fill="#1b1f1f" stroke="#343b38" stroke-width="1"/>
+    <rect x="62" y="12" width="116" height="70" rx="3" fill="${laptop === 'connect' ? '#050a07' : '#030404'}"/>
+    ${screen}
+    <path d="M46 88 H194 L204 96 Q204 98 200 98 H40 Q36 98 36 96 Z" fill="#262b2b" stroke="#343b38" stroke-width="1"/>
+    <g transform="translate(66 82) scale(.45)">${GLASSES_SVG}</g>`
   return svg
 }

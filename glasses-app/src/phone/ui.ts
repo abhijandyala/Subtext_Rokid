@@ -290,7 +290,7 @@ const CSS = `
   #phone .ph-main > .ui-screen { animation: none; }
   .ui-screen > .ui-hero--large { margin: auto auto 0; }
   /* The held glasses fill the space between the top bar and the sheet, the hand and glasses in its middle. */
-  .ui-screen > .ui-hero--held { flex: 1 1 auto; margin: 0; }
+  .ui-screen > .ui-hero--held, .ui-screen > .ui-hero--laptop { flex: 1 1 auto; margin: 0; }
   .ui-screen > .ui-hero--large + .ui-sheet { margin-top: auto; }
   .ui-sheet { margin-top: auto; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; background: var(--sheet, #0c0f0e);
     border-radius: 28px 28px 0 0; border-top: 1px solid rgba(255,255,255,0.07); padding: 26px 20px calc(22px + env(safe-area-inset-bottom));
@@ -390,36 +390,54 @@ const CSS = `
   .ui-info[open] summary { color: var(--text, #f2f5f3); }
   .ui-info p { margin: 4px 0 0; font-size: 13px; color: var(--muted, #8b938d); }
 
-  /* The glasses hero (hero.ts) */
-  .ui-hero { position: relative; flex: none; }
+  /* The glasses hero (hero.ts). --pill: the strip kept at the bottom for the status pill (0 without one). */
+  .ui-hero { position: relative; flex: none; --pill: 0px; }
   .ui-hero--large { width: 100%; height: 220px; }
   .ui-hero--small { display: inline-block; width: 96px; height: 64px; vertical-align: middle; }
   .ui-hero--held { height: auto; min-height: clamp(220px, 36vh, 300px); }
+  /* A laptop behind the glasses needs more room: it takes the free space, like the held pose. */
+  .ui-hero--laptop { height: auto; min-height: clamp(250px, 38vh, 330px); }
+  /* One pill under the glasses (status + statusLabel): where Home's "Glasses ready" pill sits. */
+  .ui-hero--pill { --pill: 46px; }
+  .ui-hero--large.ui-hero--pill:not(.ui-hero--held):not(.ui-hero--laptop) { height: calc(220px + var(--pill)); }
+  .ui-hero--held.ui-hero--pill { min-height: calc(clamp(220px, 36vh, 300px) + var(--pill)); }
+  .ui-hero--laptop.ui-hero--pill { min-height: calc(clamp(250px, 38vh, 330px) + var(--pill)); }
+  .ui-hero-pill { position: absolute; left: 0; right: 0; bottom: 14px; height: 32px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  /* The laptop scene is drawn at most 340 px tall, centred in a taller hero, with its pill right under it. */
+  .ui-hero--laptop .ui-hero-canvas { top: max(0px, (100% - var(--pill) - 340px) / 2); height: min(340px, 100% - var(--pill)); }
+  .ui-hero--laptop .ui-hero-pill { bottom: calc(14px + max(0px, (100% - var(--pill) - 340px) / 2)); }
   /* The held pose's arm runs off the canvas: fade it out at the bottom and left instead of a hard cut. */
   .ui-hero--held .ui-hero-canvas { -webkit-mask-image: linear-gradient(#000 70%, transparent 98%), linear-gradient(to right, transparent 1%, #000 20%); -webkit-mask-composite: source-in; mask-image: linear-gradient(#000 70%, transparent 98%), linear-gradient(to right, transparent 1%, #000 20%); mask-composite: intersect; }
-  .ui-hero-canvas, .ui-hero-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* With the laptop the arm still fades at the left, but sooner, so the laptop's edges stay whole. */
+  .ui-hero--held.ui-hero--laptop .ui-hero-canvas { -webkit-mask-image: linear-gradient(#000 78%, transparent 99%), linear-gradient(to right, transparent 0%, #000 13%); mask-image: linear-gradient(#000 78%, transparent 99%), linear-gradient(to right, transparent 0%, #000 13%); }
+  .ui-hero-canvas, .ui-hero-svg { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--pill)); display: block; }
   /* Until the first 3D frame only the glow shows, then the canvas fades in. The drawing (--flat) is a fallback
      only: no WebGL, or no 3D frame after several seconds; if the 3D then arrives, the two cross-fade. */
   .ui-hero-canvas { opacity: 0; transition: opacity .3s ease; }
   .ui-hero-svg { opacity: 0; transition: opacity .3s ease; }
-  .ui-hero--large .ui-hero-svg { inset: 18% 14%; width: 72%; height: 64%; }
+  .ui-hero--large .ui-hero-svg { left: 14%; top: 18%; width: 72%; height: calc(64% - var(--pill)); }
+  .ui-hero--laptop .ui-hero-svg { left: 8%; top: 6%; width: 84%; height: calc(88% - var(--pill)); }
   .ui-hero--flat .ui-hero-svg { opacity: 1; }
   .ui-hero--3d .ui-hero-canvas { opacity: 1; }
   .ui-hero--instant .ui-hero-canvas, .ui-hero--instant .ui-hero-svg { transition: none; }
   .ui-hero--3d .ui-hero-svg { opacity: 0; }
-  .ui-hero-glow { position: absolute; left: 50%; bottom: 8%; width: 64%; height: 24%; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
+  .ui-hero-glow { position: absolute; left: 50%; bottom: calc(8% + var(--pill)); width: 64%; height: 24%; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
     background: radial-gradient(closest-side, rgba(77,255,136,0.24), rgba(77,255,136,0.07) 55%, transparent); filter: blur(8px); }
   .ui-hero--small .ui-hero-glow { bottom: 2%; filter: blur(4px); }
   /* Held up in the air there's no floor: the glow is a soft light behind the glasses instead. */
   .ui-hero--held .ui-hero-glow { bottom: auto; top: 50%; left: 64%; width: 62%; height: 40%; transform: translate(-50%, -50%);
     background: radial-gradient(closest-side, rgba(77,255,136,0.13), rgba(77,255,136,0.045) 60%, transparent); filter: blur(22px); opacity: 0; transition: opacity .3s ease; }
   .ui-hero--held.ui-hero--3d .ui-hero-glow { opacity: 1; }
-  .ui-hero-status { position: absolute; left: 50%; bottom: 4%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--hud, #4dff88); box-shadow: 0 0 10px rgba(77,255,136,0.9); }
-  .ui-hero-status.warn { background: var(--warn, #f3c969); box-shadow: 0 0 10px rgba(243,201,105,0.7); }
-  .ui-hero-status.off { background: #5d655f; box-shadow: none; }
-  .ui-hero--small .ui-hero-status { left: auto; right: 2px; bottom: auto; top: 4px; margin: 0; width: 7px; height: 7px; }
+  /* With the laptop the glow is the screen's light on the dark around it: wide, faint, behind the laptop. */
+  .ui-hero--laptop .ui-hero-glow { bottom: auto; top: calc((100% - var(--pill)) * 0.45); left: 52%; width: 86%; height: 56%; transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, rgba(77,255,136,0.09), rgba(77,255,136,0.03) 60%, transparent); filter: blur(26px); opacity: 0; transition: opacity .3s ease; }
+  .ui-hero--laptop.ui-hero--3d .ui-hero-glow { opacity: 1; }
+  /* The wordmark backdrop: a big quiet "Subtext" behind the glasses, a little wider than the screen. */
+  .ui-hero-wordmark { position: absolute; left: 50%; top: 27%; width: calc(100% - 28px); height: auto; transform: translate(-50%, -50%); pointer-events: none; overflow: visible;
+    opacity: 0; transition: opacity .6s ease; }
+  .ui-hero-wordmark--in { opacity: 1; }
 
   @keyframes ui-sheet-in { from { transform: translateY(28px); opacity: 0; } }
   @keyframes ui-fade { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .ui-sheet, .ui-menu, .ui-menu-backdrop { animation: none !important; } .ui-hero-canvas, .ui-hero-svg { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .ui-sheet, .ui-menu, .ui-menu-backdrop { animation: none !important; } .ui-hero-canvas, .ui-hero-svg, .ui-hero-wordmark { transition: none; } }
 `

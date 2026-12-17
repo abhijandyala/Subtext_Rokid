@@ -9,7 +9,8 @@ import { addSample, materialTab, pasteScreen, SAMPLES, sourceScreen, type Materi
 import { beforeStartScreen, liveScreen, startTalk, type LiveContext, type SessionControl } from './live'
 import { conflictsTab, outlineTab, waiting, type GlassesControl, type PrepContext } from './prep-screens'
 import { reviewScreen } from './review'
-import { settingsTab } from './settings-tab'
+import { defaultSettingsTab, settingsTab } from './settings-tab'
+import { headerPill } from './header-status'
 import { glassesLiveScreen } from './glasses-live'
 import type { GlassesView } from './api'
 import { teamTab } from './team'
@@ -18,11 +19,11 @@ import { doneBar, openEdits } from './done'
 import type { LensMirror } from './g2-lens'
 import { setupSteps } from './setup-steps'
 import { lastOpened, openedHere, openedLabel, readOpened, recordOpened, sortByOpened } from './opened'
-import { createSamplePitch, newTalkScreen, SAMPLE_PITCH_TITLE } from './new-talk'
+import { newTalkScreen } from './new-talk'
 import { icon } from './icons'
 import { FONT_FACE } from './look'
 import { glassesHero } from './hero'
-import { actions, emptyState, field, fieldMessage, iconButton, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, stepper, textButton, topBar, type MenuItem } from './ui'
+import { actions, emptyState, field, fieldMessage, iconButton, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, stepper, textButton, topBar } from './ui'
 
 export type { LiveStatus } from './live'
 import { automaticChecks, environment, type Check } from './probe'
@@ -80,11 +81,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   const main = h('div', { class: 'ph-main' })
   render(root, header, main)
 
+  /** The screen showing says the laptop's state itself, in the pill under its glasses (the error screens):
+   *  then the header stays empty. Reset on every route; errorCard sets it. */
+  let heroSaysStatus = false
   /** No brand row and no status sentence: one tiny pill, top centre, only when something is wrong. */
   async function drawHeader() {
     const health = api ? await api.health() : null
-    const problem = !api ? null : !health ? pill('Offline', 'warn') : health.assistant === 'connected' ? (health.assistant_simulated ? pill('AI simulated', 'warn') : null) : health.assistant === 'offline' ? pill('AI offline', 'warn') : pill('No AI', 'off')
-    render(header, problem)
+    const p = headerPill(!!api, health, heroSaysStatus)
+    render(header, p && pill(p.label, p.tone))
   }
 
   /** Go to a screen (re-render if it's the one already showing). */
@@ -95,6 +99,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?')
     const parts = path.split('/').map(decodeURIComponent)
     const q = new URLSearchParams(query)
+    heroSaysStatus = false
     void drawHeader()
     if (parts[0] === 'probe') return probeScreen()
     if (parts[0] === 'setup' || !api) return setupScreen()
@@ -108,6 +113,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]))
         return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'))
       }
+      if (parts[0] === 'settings' && opts.rehearse) return await defaultsScreen()
       if (parts[0] === 'new') return newTalkScreen(main, { api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
       if (parts[0] === 'live') return await liveScreen(main, live())
       if (parts[0] === 'glasses' && parts[1] && opts.rehearse) return await glassesLiveScreen(main, { api: api!, go }, parts[1])
@@ -124,20 +130,26 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     return notice && location.hash === noticeHash ? note(notice, 'ok') : null
   }
 
-  /** A screen that couldn't load: a short title, one line, Retry (and a way back to setup). */
+  /** A screen that couldn't load: a short title, one line, Retry (and a way back to setup). The glasses held
+   *  in front of the laptop, its screen showing no connection (or, for an expired link, the QR crossed out),
+   *  the lens dimmed, and one pill under them (not in the header). */
   function errorCard(err: unknown) {
     const status = err instanceof ApiError ? err.status : -1
-    const [title, line]: [string, string] =
+    const [title, line, label]: [string, string, string] =
       status === 0
-        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.']
+        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.', 'Offline']
         : status === 401
-          ? ['Setup link expired', 'Run npm run phone-setup again on the laptop.']
-          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.']
+          ? ['Setup link expired', 'Run npm run phone-setup on the laptop.', 'Link expired']
+          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.', 'Couldn’t load']
+    heroSaysStatus = true
+    render(header)
     return page(
       topBar(),
-      glassesHero({ status: 'warn', statusLabel: title }),
+      // The laptop's screen tells the story (no Wi-Fi, or the setup QR crossed out), and the lens is dimmed:
+      // nothing is reaching the glasses.
+      glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: status === 401 ? 'expired' : 'offline', display: false, status: 'warn', statusLabel: label }),
       sheet(
-        emptyState({ title, line, action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
+        emptyState({ title, line: keepCommand(line), action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
         status === 401 ? null : actions(textButton('Laptop connection', () => go('#/setup'))),
       ),
     )
@@ -157,11 +169,12 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       main,
       page(
         topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
-        glassesHero({ size: 'large', pose: 'held' }),
+        // The glasses held up in front of the laptop they're connecting to (its screen shows Subtext).
+        glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: 'connect' }),
         sheet(
-          linkProblem && note(linkProblem, link.error ? 'danger' : 'ok'),
+          linkProblem && note(keepCommand(linkProblem), link.error ? 'danger' : 'ok'),
           screenTitle('Connect to your laptop'),
-          oneLiner('Scan the QR from npm run phone-setup.'),
+          oneLiner(...keepCommand('Scan the QR from npm run phone-setup.')),
           field('Laptop address', service, serviceMsg),
           field('Phone token', token, tokenMsg),
           actions(
@@ -187,8 +200,9 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
 
   // ── talks ──────────────────────────────────────────────────────────────────
   // Home: the glasses on top (their state is a dot and a short pill, not a sentence), then one sheet: the
-  // pitches as rows and one button, New pitch. Past pitches, the sample, the phone check and the laptop
-  // connection are behind the ⋯ menu.
+  // pitches as rows and one button, New pitch. Past pitches, Settings, the phone check and the laptop
+  // connection are behind the ⋯ menu. The first time (no pitches): the Subtext wordmark behind the glasses,
+  // what it is in one line, Upload your deck, and Settings.
   async function talksScreen(flash: string | null = null) {
     ensureHomeStyles()
     const all = await api!.talks()
@@ -201,12 +215,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const opened = readOpened()
     const talks = sortByOpened(all, opened)
     const [preps, glassesView] = await Promise.all([Promise.all(talks.map(t => api!.prep(t.talk_id).catch(() => null))), opts.rehearse ? api!.glasses().catch(() => null) : Promise.resolve(undefined)])
-    // Making the sample pitch reports here (one line in the sheet).
-    const sampleStatus = h('p', { class: 'ui-note', role: 'status' })
     const status = glassesStatus(glassesView)
     const menu = overflowMenu([
       talks.length > 0 && { label: 'Past pitches', href: '#/live' },
-      opts.rehearse && sampleItem(talks, sampleStatus),
+      opts.rehearse && { label: 'Settings', href: '#/settings' },
       { label: 'Phone check', href: '#/probe' },
       { label: 'Laptop connection', href: '#/setup' },
       opts.dev && { label: 'Live', href: '#/live' },
@@ -216,7 +228,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       page(
         topBar({ actions: [menu] }),
         // Glasses that aren't connected show their display dimmed (the cue isn't live).
-        glassesHero({ size: 'large', display: status?.lit !== false }),
+        glassesHero({ size: 'large', display: status?.lit !== false, ...(talks.length ? {} : { backdrop: 'wordmark' as const }) }),
         status && h('div', { class: 'hm-status' }, status.el, status.hint && info(status.hint, 'How to connect')),
         sheet(
           noticeCard(),
@@ -228,20 +240,14 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
                 actions(primaryButton('New pitch', () => go('#/new'))),
               ]
             : [
-                screenTitle('Never lose your place'),
+                screenTitle('Your AI presentation helper'),
                 oneLiner('Pause, and your glasses show your next point.'),
-                actions(
-                  primaryButton('Upload your deck', () => go('#/new')),
-                  opts.rehearse && SAMPLES.includes('sample-pitch') && textButton('Try the sample pitch', () => void createSamplePitch(newTalkCtx(), sampleStatus)),
-                ),
+                actions(primaryButton('Upload your deck', () => go('#/new')), opts.rehearse && textButton('Settings', () => go('#/settings'))),
               ],
-          sampleStatus,
         ),
       ),
     )
   }
-
-  const newTalkCtx = () => ({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
 
   /** The glasses' state (GET /glasses) as one short pill under the hero; a running pitch links to Live. */
   /** The glasses' state on Home: a pill (and a hint), and whether their display is lit (lit: false dims the hero's cue). */
@@ -256,14 +262,6 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     if (!v.connected) return { el: pill('Glasses not connected', 'off'), hint: 'Say “Hi Rokid, open Subtext” on the glasses.', lit: false }
     const battery = typeof v.device?.battery === 'number' ? ` · ${Math.round(v.device.battery)}%` : ''
     return { el: pill(`Glasses ready${battery}`, 'ok'), lit: true }
-  }
-
-  /** The sample pitch, in the ⋯ menu: opens it, or makes it first (reporting in `status`). */
-  function sampleItem(talks: Talk[], status: HTMLElement): MenuItem | null {
-    if (!SAMPLES.includes('sample-pitch')) return null
-    const sample = talks.find(t => t.title === SAMPLE_PITCH_TITLE)
-    if (sample) return { label: 'Sample pitch', href: `#/talk/${encodeURIComponent(sample.talk_id)}/start` }
-    return { label: 'Try the sample pitch', onclick: () => void createSamplePitch(newTalkCtx(), status) }
   }
 
   /**
@@ -456,6 +454,24 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         if (location.hash === here && !main.querySelector('.ph-editing')) void route()
         else if (location.hash === here) refreshTimer = setTimeout(() => pc.refresh(), 1500)
       }, 1500)
+  }
+
+  // ── settings ───────────────────────────────────────────────────────────────
+  // The phone-level Settings: the defaults every new pitch starts on. The pitch's Settings tab (⚙ inside a
+  // pitch) changes one pitch; this is the same screen on GET/PUT /settings/default, without the pitch lock.
+  async function defaultsScreen() {
+    ensureHomeStyles()
+    const body = h('div', { class: 'ph-tabbody hm-body' })
+    render(
+      main,
+      page(
+        topBar({ back: '#/', backLabel: 'Pitches' }),
+        h('div', { class: 'hm-pitch-head' }, h('h1', { class: 'hm-pitch-title' }, 'Settings'), oneLiner('Defaults for new pitches.')),
+        body,
+      ),
+    )
+    const here = location.hash
+    await defaultSettingsTab(body, api!, () => void (location.hash === here && route()))
   }
 
   // ── phone check ────────────────────────────────────────────────────────────
@@ -805,6 +821,7 @@ function ensureHomeStyles() {
     /* The pitch shell: back, ⚙, ⋯; the title; the stepper; then the step's own content. */
     .hm-pitch-head { display: grid; gap: 10px; padding: 2px 20px 14px; }
     #phone .hm-pitch-head h1.hm-pitch-title { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+    .hm-pitch-head .ui-oneliner { margin: -6px 0 0; }
     .hm-pitch-kicker { margin: 0 0 -6px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .hm-pitch-head .ui-pill { justify-self: start; }
     .hm-flash { padding: 0 20px 10px; }
@@ -827,4 +844,11 @@ function ensureHomeStyles() {
     .hm-dense .ui-row .ui-row-sub { white-space: normal; }
   `
   document.head.appendChild(style)
+}
+
+/** A shell command in a message never breaks across lines (it wraps at its hyphen otherwise). */
+function keepCommand(text: string): (string | HTMLElement)[] {
+  const cmd = 'npm run phone-setup'
+  const at = text.indexOf(cmd)
+  return at < 0 ? [text] : [text.slice(0, at), h('span', { class: 'ph-nowrap' }, cmd), text.slice(at + cmd.length)]
 }

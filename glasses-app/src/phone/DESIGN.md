@@ -44,7 +44,8 @@ emptyState({ title, line, action })  // errors and empty lists: 2–4 words, one
 pill('Offline', 'ok'|'warn'|'off'|'danger'|'neutral')  // status is a pill or a dot, never a sentence
 note('Saved.', tone)                 // a one-line flash / link error (role status/alert)
 info('The mic records. Tell the room.')    // (i) that folds out one extra line
-glassesHero({ size: 'large'|'small', status?: 'ok'|'warn'|'off', statusLabel?, spin?, pose?: 'held', display? })
+glassesHero({ size: 'large'|'small', status?: 'ok'|'warn'|'off', statusLabel?, spin?, pose?: 'held', display?,
+              scene?: 'laptop', laptopScreen?: 'connect'|'offline'|'expired', backdrop?: 'wordmark' })
 ```
 
 All blocks inject their CSS once (`#ph-ui-style`).
@@ -60,7 +61,10 @@ aria-label) and the › chevrons on rows and links. Add a Lucide name to `icons.
   space above the sheet.
 - `small` (96×64): dense screens (Deck list, What it learned, Facts, Team, Settings, Review details), beside
   the title. Or none.
-- `status` puts a dot under the glasses (green ok, amber warn, grey off). Use it instead of a status line.
+- `status` + `statusLabel` show ONE pill centred under the glasses (`pill(statusLabel, status)`, the same
+  place and look as Home's "Glasses ready · 78%"); the hero grows by a 46 px strip for it. Use it instead
+  of a status line. `status` without a label only goes in the hero's accessible name: there is no separate
+  status dot any more (small heroes never show a pill).
 - `display: false` dims the green cue in the lens (glasses that aren't connected; Home passes it from the
   glasses pill). It defaults to off when `status` is `'off'`.
 - `pose: 'held'` (Connect only): a hand pinches the right temple behind "Subtext" (thumb under, index
@@ -72,6 +76,27 @@ aria-label) and the › chevrons on rows and links. Add a Lucide name to `icons.
   the fingertips and knuckles, adds joint creases and gives it nails; its material adds a pore-scale bump,
   uneven shine and a warm red edge (`skinDetail()`). The far lens stays well inside the right edge (the
   hand runs off the left). Snapshots and reduced motion show it still.
+- `scene: 'laptop'` (Connect, the laptop error screens): a thin space-grey laptop, built in code (no model
+  files), stands still behind and below the glasses, lid open ~108 degrees; the glasses stay in front (held
+  and bobbing with `pose: 'held'`, else floating in a slow three-quarter sway, no full turn). Its screen is a
+  drawn CanvasTexture, unlit by the scene (it glows): `laptopScreen: 'connect'` (default) shows the green dot +
+  "Subtext", a decorative QR tile (a seeded QR-like pattern) and "Scan with your phone" in the green;
+  `'offline'` dims it to a slashed Wi-Fi mark and "Not connected" in amber (laptop unreachable); `'expired'`
+  dims the QR and crosses it out with an amber X, "Link expired" (setup link refused, a 401: not a network
+  problem, so no Wi-Fi mark). The error screens also pass `display: false`, so the lens cue is dimmed and the
+  whole scene reads as disconnected. Over it is black glass with soft
+  reflections; the deck has drawn keys and a trackpad; a small light from the screen (green, or amber when
+  offline) lands on the back of the glasses. The laptop sits further back so the glasses stay the hero. The
+  hero takes the free space like `held`, but the 3D is drawn at most 340 px tall, centred, with its pill right
+  under it. The arm's left fade is shorter so the laptop's edges stay whole. The flat drawing is a laptop
+  with the glasses in front. Layout numbers: `LAPTOP` in `hero.ts`.
+- `backdrop: 'wordmark'` (Home, first time): a big, quiet "Subtext" behind the glasses (an SVG `<text>`
+  in Unbounded 700, `@fontsource/unbounded` 5.3.1, OFL-1.1, the Latin 700 woff2 only, ~21 KB, fetched only
+  when a wordmark shows), the width of the screen less 14 px each side, at the glasses' top edge: a
+  muted-green gradient fill (#2c4e39 at the top to #132419 where the glasses cross it; about 1.6-2:1 on
+  black, so it reads on a real phone yet stays behind the glasses) and a faint green hairline (painted under
+  the fill). It fades in once the face
+  has loaded. This is the only place Unbounded is used; everything else stays Inter.
 - One WebGL context is shared by all heroes; heroes removed from the DOM are cleaned up automatically.
   Reduced motion → still 3/4 view. The turn starts at that 3/4 view, swings to the front, lingers there and
   hurries through side and back views. Until its first 3D frame a hero shows only its glow, then the canvas
@@ -114,7 +139,9 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
    content in the sheet (it grows and the page scrolls).
 3. Black, one green, white text, one grey. Red only for destructive/error. Amber only for status dots.
 4. Header: no brand row, no status text. Back chevron (not on Home) + at most two icon buttons right
-   (⚙ settings, ⋯ more). Laptop/AI problems show as a tiny pill top-centre (`drawHeader`, already done).
+   (⚙ settings, ⋯ more). Laptop/AI problems show as a tiny pill top-centre (`drawHeader`, already done),
+   except on a screen whose glasses already say it in their pill (the laptop error screens: `errorCard`
+   sets `heroSaysStatus`; the rule is `headerPill()` in `header-status.ts`).
 5. No text tab bars. A pitch is a path: `stepper()` Deck → What it learned → Start. Settings is a ⚙
    icon. Team/timing/teammate notes, Facts that disagree, Past pitches, Phone check, Setup, Delete,
    Notion, What's recorded → `overflowMenu()` or one quiet `row()`. Facts that disagree keeps a `badge`
@@ -126,7 +153,12 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
    `opened.ts`, localStorage `phone.opened`; never opened here: "Added today …", from when it was made),
    newest first; the glasses' state stays the pill under the hero.
 8. Errors / empty: `emptyState`, e.g. "Laptop offline · Check the laptop is on and on this Wi-Fi · Try again"
-   (see `errorCard` in `phone.ts`).
+   (see `errorCard` in `phone.ts`: the held glasses in front of the laptop, its screen showing no connection
+   or, for an expired link, the crossed-out QR; the lens dimmed; one short pill under them). Sheet subtitles
+   fit one line at 393 px.
+11. Settings: ⚙ inside a pitch changes that pitch (`settingsTab`); `#/settings` (Home's Settings button
+   and ⋯ menu) is the same screen on the defaults for new pitches (`defaultSettingsTab`, GET/PUT
+   /settings/default), without the pitch-day lock and "Save as my default".
 9. Keep every function reachable and working: behaviour, API calls, validation, hold-to-end, undo,
    locks. Buttons stay buttons; icon buttons have aria-labels.
 10. Mobile-first at 393×852, no horizontal scroll.
@@ -136,7 +168,7 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
 ```ts
 render(main, page(
   topBar({ actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
-  glassesHero({ size: 'large' }),
+  glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: 'connect' }),
   sheet(
     linkProblem && note(linkProblem, 'danger'),
     screenTitle('Connect to your laptop'),

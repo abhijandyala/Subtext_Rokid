@@ -1,11 +1,13 @@
 // Design states: Settings (the Settings tab, #/talk/:id/settings; only in rehearse mode). Each is a
 // DesignState (../types.ts) over the base world (../world.ts), in the order a speaker meets them: a new
 // pitch on their default, the three presets, each folded group open, changes, saving, the lock, errors.
+// Last, the phone-level Settings (#/settings, from Home): the defaults for new pitches.
 import type { DesignState } from '../types'
 import { click, open, sleep, waitFor } from '../helpers'
 import { CAMPUS, settingsDoc, type ApiWorld, type MockRoute } from '../world'
 
 const ROUTE = `#/talk/${CAMPUS}/settings`
+const DEFAULTS = '#/settings'
 const GROUP = 'details.ph-sx-group'
 
 /** Campus Crate's settings: a preset, saved for this pitch, optionally changed. */
@@ -213,5 +215,55 @@ export const states: DesignState[] = [
     route: ROUTE,
     api: route({ method: 'GET', path: '/talks/:id/settings', reply: 'offline' }),
     note: 'The talk loaded, then the laptop dropped.',
+  },
+
+  // ── the defaults for new pitches (#/settings, from Home) ──────────────────
+  {
+    id: 'settings-defaults',
+    group: 'settings',
+    title: 'Defaults · built-in',
+    route: DEFAULTS,
+    note: 'From Home (Settings, or the ⋯ menu). Nobody saved defaults yet: Standard, no save word. No pitch lock, no “Save as my default”.',
+  },
+  {
+    id: 'settings-defaults-saved',
+    group: 'settings',
+    title: 'Defaults · saved',
+    route: DEFAULTS,
+    api: w => void (w.defaultSettings = settingsDoc('coach', true, s => void (s.lens.text_size = 'large'))),
+    after: openGroup('Lens'),
+    note: 'Saved defaults (Coach me, larger text): the caption says Saved. Lens open to show the change dot.',
+  },
+  {
+    id: 'settings-defaults-saving',
+    group: 'settings',
+    title: 'Defaults · saving',
+    route: DEFAULTS,
+    api: route({ method: 'PUT', path: '/settings/default', reply: 'hang' }),
+    after: async d => {
+      await click(d, '.ph-preset', 'Calm')
+      await sleep(800)
+    },
+    note: 'Picked Calm; PUT /settings/default never answers.',
+  },
+  {
+    id: 'settings-defaults-not-saved',
+    group: 'settings',
+    title: 'Defaults · not saved',
+    route: DEFAULTS,
+    api: route({ method: 'PUT', path: '/settings/default', reply: 'offline' }),
+    after: async d => {
+      await click(d, '.ph-preset', 'Calm')
+      await waitFor(d, '.ph-sx-save', 'Not saved')
+    },
+    note: 'Picked Calm while the laptop was unreachable.',
+  },
+  {
+    id: 'settings-defaults-load-error',
+    group: 'settings',
+    title: 'Defaults · couldn’t load',
+    route: DEFAULTS,
+    api: route({ method: 'GET', path: '/settings/default', reply: 'offline' }),
+    note: 'GET /settings/default didn’t answer.',
   },
 ]

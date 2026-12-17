@@ -422,7 +422,8 @@ export function world(over: Partial<ApiWorld> = {}): ApiWorld {
     glasses: glassesReady(),
     lensEvents: { [RUN_SESSION]: liveCueEvents() },
     settings: { [CAMPUS]: settingsDoc('standard') },
-    defaultSettings: settingsDoc('standard'),
+    // As notes-service answers before anyone saved defaults: the built-in Standard, saved: false.
+    defaultSettings: settingsDoc('standard', false),
     sessions: {
       [CAMPUS]: [
         { session_id: PAST_SESSION, talk_id: CAMPUS, state: 'ended', started_at: ago(60 * 20), ended_at: ago(60 * 20 - 4), notes: 1, review: true },

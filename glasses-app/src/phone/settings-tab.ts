@@ -3,9 +3,10 @@
 // segmented control, the pitch-day lock as one toggle row, and the five groups as rows that fold open.
 // A green dot marks a row changed from its preset. Every change saves itself (PUT /talks/:id/settings,
 // debounced); Lock for pitch day makes the rows read-only. The rules live in settings-model.ts; this
-// only draws them.
+// only draws them. The same screen, in 'defaults' mode, is the phone-level Settings (#/settings): the
+// defaults for new pitches (GET/PUT /settings/default), without the pitch-only lock and "Save as my default".
 import { PRESETS, normalizeSettings, type PresetName, type SubtextSettings } from '../contract/settings'
-import { ApiError } from './api'
+import { ApiError, type PhoneApi, type SettingsDoc } from './api'
 import { h, render } from './dom'
 import { icon } from './icons'
 import { lensClasses, linesFor, SAMPLE_VIEW } from './lens-settings'
@@ -65,14 +66,55 @@ export function settingsSaved(): Promise<void> {
   )
 }
 
-export async function settingsTab(body: HTMLElement, c: PrepContext) {
-  ensureStyles()
+/** Where the screen reads and saves: one pitch's settings, or the defaults for new pitches. */
+interface SettingsTarget {
+  /** 'defaults': the phone-level Settings: no pitch-day lock, no "Save as my default". */
+  mode: 'pitch' | 'defaults'
+  load(): Promise<SettingsDoc>
+  put(s: SubtextSettings): Promise<unknown>
+  /** Pitch mode: "Save as my default". */
+  putDefault?(s: SubtextSettings): Promise<unknown>
+  refresh(): void
+  /** Pitch mode: the Done bar waits for the last change to be saved. */
+  beforeDone?: Array<() => Promise<string | null>>
+  /** Pitch mode: the pitch's time limit (Timing says to set one when there's none). */
+  timeLimit?: number | null
+}
+
+/** One pitch's Settings tab (#/talk/:id/settings). */
+export function settingsTab(body: HTMLElement, c: PrepContext) {
   const talkId = c.talk.talk_id
+  return settingsScreen(body, {
+    mode: 'pitch',
+    load: () => c.api.talkSettings(talkId),
+    put: s => c.api.putTalkSettings(talkId, s),
+    putDefault: s => c.api.putDefaultSettings({ ...s, locked: false }),
+    refresh: () => c.refresh(),
+    beforeDone: c.beforeDone,
+    timeLimit: c.talk.time_limit_s,
+  })
+}
+
+/** The phone-level Settings (#/settings): the defaults every new pitch starts on. Never locked. */
+export function defaultSettingsTab(body: HTMLElement, api: PhoneApi, refresh: () => void) {
+  return settingsScreen(body, {
+    mode: 'defaults',
+    load: () => api.getDefaultSettings(),
+    put: s => api.putDefaultSettings({ ...s, locked: false }),
+    refresh,
+  })
+}
+
+async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
+  ensureStyles()
+  const defaults = c.mode === 'defaults'
   let s: SubtextSettings
   let saved = true
   try {
-    const doc = await c.api.talkSettings(talkId)
+    const doc = await c.load()
     s = normalizeSettings(doc.settings)
+    // Defaults are never locked (a pitch is locked on its own Settings tab).
+    if (defaults) s = { ...s, locked: false }
     saved = doc.saved
   } catch (err) {
     // Unreachable (status 0) gets the short line; an answer from the laptop shows its own words.
@@ -95,7 +137,8 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
   const open = new Set<Group>()
   const preview = h('div', { class: 'ph-sx-preview' })
   const content = h('section', { class: 'ph-sx-sheet', 'aria-label': 'Settings' })
-  const saveState = h('span', { class: 'ph-pill ph-sx-save', role: 'status' }, saved ? 'Saved' : 'Your default')
+  // A pitch with nothing saved runs on your default; defaults never saved are the built-in ones (no word).
+  const saveState = h('span', { class: 'ph-pill ph-sx-save', role: 'status' }, saved ? 'Saved' : defaults ? '' : 'Your default')
   const toast = h('div', { class: 'ph-toast ph-sx-toast', role: 'status', hidden: true })
   let confirmUnlock = false
 
@@ -107,13 +150,13 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
     const snapshot = s
     const p = saveChain
       .catch(() => {})
-      .then(() => c.api.putTalkSettings(talkId, snapshot))
+      .then(() => c.put(snapshot))
       .then(
         () => ((saveState.className = 'ph-pill ph-sx-save ok'), (saveState.textContent = 'Saved'), null),
         err => {
           saveState.className = 'ph-pill ph-sx-save warn'
           saveState.textContent = 'Not saved'
-          return err instanceof ApiError ? `Settings not saved: ${err.message}` : 'Settings not saved. Try again.'
+          return err instanceof ApiError ? `${defaults ? 'Defaults' : 'Settings'} not saved: ${err.message}` : `${defaults ? 'Defaults' : 'Settings'} not saved. Try again.`
         },
       )
     saveChain = p
@@ -264,7 +307,7 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
       h(
         'div',
         { class: 'ph-sx-body' },
-        g === 'timing' && !c.talk.time_limit_s && note('These need a time limit. Set one under Team.'),
+        g === 'timing' && (defaults ? note('Used when a pitch has a time limit.') : !c.timeLimit && note('These need a time limit. Set one under Team.')),
         rows.map((r, i) => [i === firstType && h('p', { class: 'ph-sx-subhead' }, 'Cue types'), itemEl(r)]),
         n > 0 && !s.locked && textButton(`Reset ${label.toLowerCase()} to preset`, () => change(resetGroup(s, g))),
       ),
@@ -346,18 +389,19 @@ export async function settingsTab(body: HTMLElement, c: PrepContext) {
         }),
       ),
       h('p', { class: 'ph-sx-blurb' }, active === 'custom' ? `Custom · ${plural(changes(s).length, 'change')} from ${PRESETS[basePreset(s)].label}` : PRESETS[active].blurb),
-      h('div', { class: 'ph-sx-list' }, lockEl(), GROUPS.map(g => groupEl(g.id, g.label))),
+      h('div', { class: 'ph-sx-list' }, !defaults && lockEl(), GROUPS.map(g => groupEl(g.id, g.label))),
       h(
         'div',
         { class: 'ph-sx-foot' },
-        textButton('Save as my default', async () => {
-          try {
-            await c.api.putDefaultSettings({ ...s, locked: false })
-            showToast('Saved as your default for new pitches.')
-          } catch (err) {
-            showToast(err instanceof ApiError ? err.message : 'Couldn’t save your default.', undefined, true)
-          }
-        }),
+        c.putDefault &&
+          textButton('Save as my default', async () => {
+            try {
+              await c.putDefault!(s)
+              showToast('Saved as your default for new pitches.')
+            } catch (err) {
+              showToast(err instanceof ApiError ? err.message : 'Couldn’t save your default.', undefined, true)
+            }
+          }),
         resetBtn,
       ),
     )
@@ -384,6 +428,7 @@ const CSS = `
   #phone .ph-sx-preview .lens { border-radius: 22px; }
   #phone .ph-sx-preview .lens-caption { padding: 10px 16px; }
   .ph-sx-save { margin-left: auto; }
+  .ph-sx-save:empty { display: none; }
   .ph-sx-locked { color: var(--text, #f2f5f3); font-weight: 500; }
 
   /* The sheet: black surface, rounded top. Inside a design-system sheet already, it goes flat. */

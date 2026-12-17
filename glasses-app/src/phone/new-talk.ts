@@ -1,15 +1,14 @@
 // A new pitch, made on the phone (Rokid Step 5: upload deck → it learns your points and numbers → Start).
 // The main button picks the deck: the pitch is created (named after the file unless a name is typed),
-// the deck is read and saved, and the phone goes straight to "What it learned". "Try the sample pitch"
-// does the same with the demo-day sample. One PUT /talks/:id (notes-service relays it to the assistant
-// as talk_upsert), then the material. "Add the deck later" is the old way: create, then the Deck step.
+// the deck is read and saved, and the phone goes straight to "What it learned". One PUT /talks/:id
+// (notes-service relays it to the assistant as talk_upsert), then the material. "Add the deck later" is the old way: create, then the Deck step.
 // On screen: the glasses, one field (your name), the rest folded under Options, one button.
 import type { PhoneApi, Talk } from './api'
 import { h, render } from './dom'
 import { icon } from './icons'
 import { glassesHero } from './hero'
 import { actions, field, oneLiner, page, primaryButton, screenTitle, sheet, textButton, topBar } from './ui'
-import { fileProblem, saveFile, saveSample, type MaterialContext } from './material'
+import { fileProblem, saveFile, type MaterialContext } from './material'
 import { nameFromFile } from './extract'
 
 export interface NewTalkContext {
@@ -53,8 +52,6 @@ export function learnedHash(talkId: string, read: string): string {
   return `#/talk/${encodeURIComponent(talkId)}/outline?flash=${encodeURIComponent(`Deck read (${read}).`)}`
 }
 
-export const SAMPLE_PITCH_TITLE = 'Campus Crate · demo day (sample)'
-
 export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
   ensureNewTalkStyles()
   const name = h('input', { placeholder: 'Your first name', maxlength: '40', autocomplete: 'given-name' })
@@ -67,9 +64,8 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
   const status = h('p', { class: 'ui-note', role: 'status' })
   const fileIn = h('input', { type: 'file', accept: '.pdf,application/pdf,.pptx,.docx', class: 'ph-hidden' })
   const upload = primaryButton('Upload your deck', undefined)
-  const sample = textButton('Try the sample pitch')
   const later = textButton('Add the deck later')
-  const buttons = [upload, sample, later]
+  const buttons = [upload, later]
   const warn = (text: string) => ((status.className = 'ui-note warn'), (status.textContent = text))
   const busy = (on: boolean, label?: string) => {
     for (const b of buttons) b.disabled = on
@@ -123,12 +119,6 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
       render(status, status.textContent, ' ', h('a', { href: `#/talk/${encodeURIComponent(mc.talkId)}/material` }, 'Open the pitch'))
     }
   })
-  sample.addEventListener('click', async () => {
-    const mc = await create(SAMPLE_PITCH_TITLE)
-    if (!mc) return
-    await saveSample(mc, 'sample-pitch', null, status)
-    if (location.hash.startsWith('#/new')) busy(false)
-  })
   later.addEventListener('click', async () => {
     const mc = await create('')
     if (mc) c.go(`#/talk/${encodeURIComponent(mc.talkId)}/material`)
@@ -159,7 +149,7 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
         field('You wear the glasses', name),
         options,
         status,
-        actions(upload, sample, later),
+        actions(upload, later),
         fileIn,
       ),
     ),
@@ -184,20 +174,4 @@ function ensureNewTalkStyles() {
     @media (prefers-reduced-motion: reduce) { .nt-chev { transition: none; } }
   `
   document.head.appendChild(style)
-}
-
-/** One tap from the pitches list (Rokid plan 5 #7): the sample pitch with a 2:00 limit, its deck saved the
- *  same way New pitch saves it, then "What it learned". Problems show in `status`. */
-export async function createSamplePitch(c: Pick<NewTalkContext, 'api' | 'go' | 'useTalk' | 'running'>, status: HTMLElement): Promise<void> {
-  const made = newTalkBody(SAMPLE_PITCH_TITLE, 'You', '2')
-  if (typeof made === 'string') return void (status.textContent = made)
-  status.textContent = 'Making the sample pitch…'
-  try {
-    await c.api.call<Talk>('PUT', `/talks/${encodeURIComponent(made.talkId)}`, made.body)
-  } catch (err) {
-    status.textContent = `Couldn’t create it: ${err instanceof Error ? err.message : String(err)}`
-    return
-  }
-  if (!c.running()) c.useTalk?.(made.talkId, made.wearer)
-  await saveSample({ api: c.api, talkId: made.talkId, go: c.go, next: (_id, read) => learnedHash(made.talkId, read) }, 'sample-pitch', null, status)
 }

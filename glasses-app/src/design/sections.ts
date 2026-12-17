@@ -17,7 +17,7 @@ export const SECTIONS: Section[] = [
   {
     group: 'home',
     title: 'Home · your pitches',
-    ids: ['home-ready', 'home-set-up-notice', 'home-with-sample', 'home-flash', 'home-deleted-notice', 'home-glasses-off', 'home-glasses-running', 'home-cue-server-unreachable', 'home-glasses-laptop-offline', 'home-rehearsal-running', 'home-ai-offline', 'home-ai-simulated', 'home-no-ai'],
+    ids: ['home-ready', 'home-set-up-notice', 'home-flash', 'home-deleted-notice', 'home-glasses-off', 'home-glasses-running', 'home-cue-server-unreachable', 'home-glasses-laptop-offline', 'home-rehearsal-running', 'home-ai-offline', 'home-ai-simulated', 'home-no-ai'],
   },
   { group: 'home', title: 'Laptop errors', ids: ['home-laptop-offline-error', 'home-link-expired-error'] },
   {
@@ -30,7 +30,6 @@ export const SECTIONS: Section[] = [
 
   // ── 2. Deck & what it learned ──
   { group: 'deck-learned', title: 'Deck tab', ids: ['deck-empty', 'deck-formats-open', 'deck-uploading', 'deck-with-files', 'deck-unreadable-file', 'deck-flash-removed'] },
-  { group: 'deck-learned', title: 'Sample pitch loading', ids: ['deck-sample-loading', 'deck-sample-failed'] },
   { group: 'deck-learned', title: 'Paste text / add a note', ids: ['deck-paste-text', 'deck-paste-filled', 'deck-paste-note', 'deck-paste-replace'] },
   {
     group: 'deck-learned',
@@ -55,6 +54,7 @@ export const SECTIONS: Section[] = [
   { group: 'settings', title: 'One group open', ids: ['settings-open-lens', 'settings-open-cues', 'settings-open-timing', 'settings-timing-no-limit', 'settings-open-controls', 'settings-open-review'] },
   { group: 'settings', title: 'Saving, reset and lock', ids: ['settings-reset-toast', 'settings-not-saved', 'settings-saved-default', 'settings-default-error', 'settings-locked', 'settings-unlock-confirm'] },
   { group: 'settings', title: 'Couldn’t load', ids: ['settings-load-error'] },
+  { group: 'settings', title: 'Defaults for new pitches (from Home)', ids: ['settings-defaults', 'settings-defaults-saved', 'settings-defaults-saving', 'settings-defaults-not-saved', 'settings-defaults-load-error'] },
 
   // ── 4. Start ──
   {
