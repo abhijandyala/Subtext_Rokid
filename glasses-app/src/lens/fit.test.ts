@@ -129,5 +129,6 @@ describe('fitLine property: always fits, never silently loses protected tokens',
         for (const token of must) expect(r.text, `${text} @${width} → ${r.text}`).toContain(token)
       }
     }
-  })
+    // 2,000 fits take about a second alone, and past the default 5 s on a busy machine.
+  }, 30_000)
 })

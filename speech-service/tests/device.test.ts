@@ -453,3 +453,59 @@ describe('two devices on one token', () => {
     expect(glasses.of('device_replaced')).toHaveLength(1)
   })
 })
+
+// Rokid (Dec 18): the Rokid page has no notes relay, so a teammate note comes from notes-service (a
+// controller) and goes on to the glasses; what the glasses say about it goes back to the controllers.
+describe('teammate notes for a pitch on the glasses', () => {
+  const note = (session_id: string, note_id = 'n1', revision = 1, text = 'Mention the pilot') => ({
+    type: 'teammate_note', session_id, note_id, revision, sender: { name: 'Adhvik' }, recipient_presenter_id: 'p1', text, sent_wall: new Date().toISOString(),
+  })
+
+  it('a controller’s note reaches the glasses, and their report reaches the controllers', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-note')
+    phone.send(note('s-note'))
+    await waitFor(() => glasses.of('teammate_note').length === 1)
+    expect(glasses.of('teammate_note')[0]).toMatchObject({ note_id: 'n1', revision: 1, text: 'Mention the pilot', sender: { name: 'Adhvik' } })
+    expect(validateMessage(glasses.of('teammate_note')[0])).toMatchObject({ ok: true })
+
+    glasses.send({ type: 'note_state', session_id: 's-note', note_id: 'n1', revision: 1, state: 'shown' })
+    await waitFor(() => phone.of('note_state').length === 1)
+    expect(phone.of('note_state')[0]).toMatchObject({ session_id: 's-note', note_id: 'n1', revision: 1, state: 'shown' })
+
+    phone.send({ type: 'teammate_note_withdrawn', session_id: 's-note', note_id: 'n1' })
+    await waitFor(() => glasses.of('teammate_note_withdrawn').length === 1)
+  })
+
+  it('a reopened page gets the notes it never showed, and not the ones already seen or withdrawn', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-note2')
+    phone.send(note('s-note2', 'seen'))
+    phone.send(note('s-note2', 'waiting', 1, 'Say the price'))
+    phone.send(note('s-note2', 'gone', 1, 'Skip this'))
+    await waitFor(() => glasses.of('teammate_note').length === 3)
+    glasses.send({ type: 'note_state', session_id: 's-note2', note_id: 'seen', revision: 1, state: 'shown' })
+    glasses.send({ type: 'note_state', session_id: 's-note2', note_id: 'waiting', revision: 1, state: 'delivered' })
+    phone.send({ type: 'teammate_note_withdrawn', session_id: 's-note2', note_id: 'gone' })
+    await waitFor(() => phone.of('note_state').length === 2 && glasses.of('teammate_note_withdrawn').length === 1)
+    glasses.ws.close()
+    await waitFor(() => lastStatus(phone)?.connected === false)
+
+    const again = await open(server!.port)
+    again.send({ ...hello, device_id: 'rokid-reopened' })
+    await waitFor(() => again.of('device_start').length === 1)
+    again.send({ ...sessionStart('s-note2'), resumed: 'app_restart' })
+    await waitFor(() => again.of('teammate_note').length > 0)
+    expect(again.of('teammate_note').map(m => m.note_id)).toEqual(['waiting'])
+  })
+
+  it('a note_state from anyone but the pitch’s glasses is dropped', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-note3')
+    const stranger = await open(server!.port)
+    stranger.send({ type: 'note_state', session_id: 's-note3', note_id: 'n1', revision: 1, state: 'shown' })
+    glasses.send({ type: 'note_state', session_id: 's-note3', note_id: 'n2', revision: 1, state: 'shown' })
+    await waitFor(() => phone.of('note_state').length === 1)
+    expect(phone.of('note_state').map(m => m.note_id)).toEqual(['n2'])
+  })
+})

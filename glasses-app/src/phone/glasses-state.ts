@@ -2,7 +2,7 @@
 // what the Start tab offers for a GET /glasses answer, what the glasses live screen shows for each poll,
 // and the lens mirror, which runs the copies of what speech-service sent the glasses through the same
 // SessionModel the G2 app uses.
-import type { AdhvikToAbhi } from '../contract/events'
+import type { AdhvikToAbhi, TeammateNote } from '../contract/events'
 import type { SubtextSettings } from '../contract/settings'
 import type { LensView } from '../lens/view'
 import { SessionModel } from '../session/model'
@@ -148,6 +148,9 @@ export class GlassesMirror {
       if (e.seq <= this.lastSeq) continue
       this.lastSeq = e.seq
       if (typeof e.msg.type === 'string' && LENS_TYPES.has(e.msg.type)) this.model.receive(e.msg as unknown as AdhvikToAbhi, atMs(e.at, now))
+      // Teammate notes that went to the Rokid lens through notes-service (it mirrors what it sent).
+      else if (e.msg.type === 'teammate_note') this.model.receiveNote(e.msg as unknown as TeammateNote, atMs(e.at, now))
+      else if (e.msg.type === 'teammate_note_withdrawn' && typeof e.msg.note_id === 'string') this.model.withdrawNote(e.msg.note_id, atMs(e.at, now))
     }
     this.since = Math.max(this.since, p.next)
     const run = p.run && p.run.session_id === this.sessionId ? p.run : null

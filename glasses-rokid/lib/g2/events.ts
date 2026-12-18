@@ -277,7 +277,19 @@ export interface DeviceStatus extends Base<'device_status'> {
   about_session_id?: string
 }
 
-export type DeviceMessage = DeviceHello | ControllerHello | DeviceStart | DeviceEnd | LensAction | DeviceStatus | DeviceReplaced
+/** Teammate notes on Rokid (Dec 18). The Rokid page has no notes relay of its own, so a note travels
+ *  notes-service → speech-service (teammate_note, as a controller) → glasses, and this comes back the
+ *  same way: glasses → speech-service → controllers, when the note is on the lens. notes-service then
+ *  marks it shown, as the Even app's relay report does. */
+export interface NoteStateReport extends Base<'note_state'> {
+  session_id: string
+  note_id: string
+  revision: number
+  /** delivered: the glasses hold it (it waits for a pause). shown: it is on the lens. */
+  state: 'delivered' | 'shown'
+}
+
+export type DeviceMessage = DeviceHello | ControllerHello | DeviceStart | DeviceEnd | LensAction | DeviceStatus | DeviceReplaced | NoteStateReport
 
 export type AbhiToAdhvik =
   | TalkUpsert

@@ -94,6 +94,8 @@ export const newSessionId = () => `rk-${Date.now().toString(36)}-${randomBytes(3
 interface Mirror { talk_id: string; seq: number; events: MirroredEvent[]; simulated: boolean }
 
 export class GlassesRelay {
+  /** Rokid: the glasses hold a teammate note (delivered), show it (shown), or the wearer said it (spoken). */
+  onNoteState?: (sessionId: string, noteId: string, state: 'delivered' | 'shown' | 'spoken', revision?: number) => void
   private device: DeviceView | null = null
   private runs = new Map<string, Run>()
   private mirrors = new Map<string, Mirror>()
@@ -188,6 +190,12 @@ export class GlassesRelay {
     if (NOT_MIRRORED.has(String(m.type))) return
     const mirror = this.mirrors.get(m.session_id)
     if (!mirror) return // not a session we started
+    // The glasses' report on a teammate note: state for the note's record, nothing for the lens mirror.
+    if (m.type === 'note_state') {
+      if (typeof m.note_id === 'string' && (m.state === 'delivered' || m.state === 'shown')) this.onNoteState?.(m.session_id, m.note_id, m.state, typeof m.revision === 'number' ? m.revision : undefined)
+      return
+    }
+    if (m.type === 'note_spoken' && typeof m.note_id === 'string') this.onNoteState?.(m.session_id, m.note_id, 'spoken')
     mirror.events.push({ seq: ++mirror.seq, at: Date.now(), msg: m })
     if (m.simulated === true) mirror.simulated = true
     if (mirror.events.length > MAX_EVENTS) trim(mirror.events)
@@ -255,6 +263,28 @@ export class GlassesRelay {
     if (!run || !(run.state === 'starting' || run.state === 'live')) throw new GlassesFail(409, 'No pitch is running', 'not_running')
     const msg = { v: 0, type: 'lens_action', msg_id: `la-${run.session_id}-${++this.n}`, session_id: run.session_id, action }
     if (!this.opts.link.sendDevice(msg)) throw new GlassesFail(503, 'Cue server unreachable', 'offline')
+  }
+
+  /** Is this session a pitch on the Rokid glasses that is running now? Its notes travel through here. */
+  runsSession(sessionId: string): boolean {
+    const run = this.runOf(sessionId)
+    return !!run && (run.state === 'starting' || run.state === 'live')
+  }
+
+  /** The Rokid pitches running now (one at most). */
+  runningSessions(): string[] {
+    return [...this.runs.values()].filter(r => r.state === 'starting' || r.state === 'live').map(r => r.session_id)
+  }
+
+  /** A teammate note (the contract's teammate_note or teammate_note_withdrawn) for a running Rokid pitch:
+   *  to the glasses through speech-service, and into the mirror so the phone's lens shows it too. Resends
+   *  go to the glasses only. False when it could not be sent. */
+  sendNote(msg: Record<string, unknown> & { type: string; msg_id: string; session_id: string }, resend = false): boolean {
+    if (!this.runsSession(msg.session_id)) return false
+    if (!this.opts.link.sendDevice(msg)) return false
+    const mirror = this.mirrors.get(msg.session_id)
+    if (mirror && !resend) mirror.events.push({ seq: ++mirror.seq, at: Date.now(), msg })
+    return true
   }
 
   /** GET /glasses: the link, the glasses, and the run that changed last (or this talk's). */

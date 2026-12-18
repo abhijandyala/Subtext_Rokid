@@ -444,3 +444,23 @@ test('device_replaced mid-pitch: no session_end (the pitch moved), audio stops, 
   assert.equal(sockets.length, 1)
   assert.equal(calls.done, 0)
 })
+
+// Teammate notes on Rokid (Dec 18): from notes-service through the server, shown at a pause.
+test('a teammate note waits for a pause, shows on the teammate line, and is reported delivered then shown', () => {
+  const { live, last } = started()
+  const s = { session_id: 'sess-1' }
+  const states = () => last().json().filter(m => m.type === 'note_state').map(m => `${m.note_id} r${m.revision} ${m.state}`)
+  last().push({ ...s, type: 'teammate_note', note_id: 'n1', revision: 1, sender: { name: 'Adhvik' }, recipient_presenter_id: 'p1', text: 'Mention the pilot', sent_wall: '2026-12-18T20:00:00Z' })
+  assert.equal(live.view().mate, null) // speaking: it waits
+  assert.deepEqual(states(), ['n1 r1 delivered'])
+  last().push({ ...s, type: 'pause_start', pause_id: 'pz-1', turn_id: 1, at_ms: 200 })
+  assert.deepEqual(live.view().mate, { sender: 'Adhvik', text: 'Mention the pilot' })
+  assert.deepEqual(states(), ['n1 r1 delivered', 'n1 r1 shown'])
+  // A resend of the same note is acknowledged again and changes nothing on the lens.
+  last().push({ ...s, type: 'teammate_note', note_id: 'n1', revision: 1, sender: { name: 'Adhvik' }, recipient_presenter_id: 'p1', text: 'Mention the pilot', sent_wall: '2026-12-18T20:00:00Z' })
+  assert.deepEqual(states(), ['n1 r1 delivered', 'n1 r1 shown', 'n1 r1 delivered'])
+  assert.deepEqual(live.view().mate, { sender: 'Adhvik', text: 'Mention the pilot' })
+  // Withdrawn by its sender: off the lens.
+  last().push({ ...s, type: 'teammate_note_withdrawn', note_id: 'n1' })
+  assert.equal(live.view().mate, null)
+})

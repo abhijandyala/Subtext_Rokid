@@ -23,7 +23,7 @@ import { interpretCorrection, transcribeClip } from './voice'
 import { cachedExtractor, TalkStore, toConflicts, toPrepResult, type Extractor, type PrepMessage } from './prep/talk-store'
 
 const PREP_TYPES = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed'])
-const INBOUND = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed', 'session_start', 'capture_gap', 'capture_status', 'ui_feedback', 'teammate_note', 'teammate_note_withdrawn', 'teammate_handoff', 'session_end', 'device_hello', 'controller_hello', 'device_start', 'device_end', 'lens_action'])
+const INBOUND = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed', 'session_start', 'capture_gap', 'capture_status', 'ui_feedback', 'teammate_note', 'teammate_note_withdrawn', 'note_state', 'teammate_handoff', 'session_end', 'device_hello', 'controller_hello', 'device_start', 'device_end', 'lens_action'])
 const REATTACH_MS = 60_000
 /** Rejoin: a pitch whose glasses sent audio this recently still has them. A hello from another socket
  *  is then a second device; after a longer silence it is the same glasses with Subtext reopened. */
@@ -79,6 +79,8 @@ interface SessionEntry {
   settings: Record<string, unknown>
   /** Added to every frame's sample_offset: a build that rejoins without resume_at_ms counts from 0 again. */
   rebaseSamples: number
+  /** Rokid: teammate notes passed to the glasses and not yet on the lens. A reopened page gets them again. */
+  notes: Map<string, Extract<AbhiToAdhvik, { type: 'teammate_note' }>>
 }
 
 /** Used when no speech-to-text key is configured: pauses and section cues still work. */
@@ -224,6 +226,8 @@ export async function startServer(opts: ServerOptions) {
       existing.conn = c
       c.session = existing.session
       existing.lastAudioAt = Date.now()
+      // A new page starts with an empty lens: the notes it never showed go to it again.
+      if (old !== c) for (const note of existing.notes.values()) sendTo(c, note)
       log(`[session] ${m.session_id} reattached${m.resumed === 'app_restart' ? ' (Subtext reopened)' : existing.rebaseSamples ? ' (new page, audio rebased)' : ''}`)
       return
     }
@@ -240,7 +244,7 @@ export async function startServer(opts: ServerOptions) {
     pendingSettings.delete(m.session_id)
     // No settings at all: today's behaviour exactly (not DEFAULT_SETTINGS).
     const tuned = sessionSettings(raw)
-    const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now(), startedAt: Date.now(), settings: (raw as Record<string, unknown> | undefined) ?? {}, rebaseSamples: 0 }
+    const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now(), startedAt: Date.now(), settings: (raw as Record<string, unknown> | undefined) ?? {}, rebaseSamples: 0, notes: new Map() }
     entry.session = new LiveSession({
       start: m,
       store,
@@ -248,6 +252,7 @@ export async function startServer(opts: ServerOptions) {
       ...(tuned ? { pause: tuned.pause, vad: tuned.vad, cues: tuned.cues } : {}),
       // The glasses' socket, plus a copy for every controller (the phone mirrors the lens from it).
       send: msg => {
+        if (msg.type === 'note_spoken') entry.notes.delete(msg.note_id)
         sendTo(entry.conn, msg)
         for (const k of controllers) if (k !== entry.conn) sendTo(k, msg)
       },
@@ -402,10 +407,25 @@ export async function startServer(opts: ServerOptions) {
       }
       return
     }
+    // Rokid: the glasses say a teammate note is on the lens. For the controllers (notes-service marks it shown).
+    if (m.type === 'note_state') {
+      const of = sessions.get(String(m.session_id))
+      if (!of || of.conn !== c) return
+      if (m.state === 'shown') of.notes.delete(String(m.note_id))
+      for (const k of controllers) if (k !== c) sendTo(k, m)
+      return
+    }
     const msg = m as AbhiToAdhvik
-    const session = 'session_id' in msg ? sessions.get(msg.session_id)?.session : undefined
-    if (!session) return log(`[ws] ${msg.type} for unknown session`)
-    session.handleMessage(msg)
+    const entry = 'session_id' in msg ? sessions.get(msg.session_id) : undefined
+    if (!entry) return log(`[ws] ${msg.type} for unknown session`)
+    entry.session.handleMessage(msg)
+    // Rokid: a teammate note comes from notes-service (a controller), not from the glasses' own app as
+    // on the Even G2. Pass it on to the glasses, which show it at the next pause.
+    if ((msg.type === 'teammate_note' || msg.type === 'teammate_note_withdrawn') && c !== entry.conn && !entry.session.ended) {
+      if (msg.type === 'teammate_note') entry.notes.set(msg.note_id, msg)
+      else entry.notes.delete(msg.note_id)
+      sendTo(entry.conn, msg)
+    }
   }
 
   function handleBinary(c: Conn, data: Buffer) {

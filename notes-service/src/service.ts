@@ -169,8 +169,17 @@ export async function startService(
     }
     store.deleteKv('app_token') // the old all-talks token (before T9) no longer opens anything
     if (config.seedDemo !== false) seedDemoTalk(store, log)
-    relay = new NotesRelay({ store: db, authorize, log, resendMs: config.resendMs, onStateChange: note => cardUpdater.update(note.note_id) })
+    relay = new NotesRelay({
+      store: db,
+      authorize,
+      log,
+      resendMs: config.resendMs,
+      onStateChange: note => cardUpdater.update(note.note_id),
+      // Rokid: a pitch started from the phone has no app on this relay; its notes ride the cue server link.
+      glasses: { runs: sid => glasses.runsSession(sid), running: () => glasses.runningSessions(), send: (msg, resend) => glasses.sendNote(msg, resend) },
+    })
     const notesRelay = relay
+    glasses.onNoteState = (sid, noteId, state, revision) => notesRelay.glassesReport(sid, noteId, state, revision)
     relayForCleanup = relay
 
     // T8: a note not shown within the window has missed its moment. It is never

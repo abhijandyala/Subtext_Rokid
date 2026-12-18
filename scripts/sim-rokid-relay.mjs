@@ -60,6 +60,7 @@ async function main() {
   const { ScriptedTranscriber } = await imp('speech-service/src/live/transcriber.ts')
   const { startService } = await imp('notes-service/src/service.ts')
   const { FakeTelegram } = await imp('notes-service/tools/fake-telegram/server.ts')
+  const { createInvite, joinWithInvite } = await imp('notes-service/src/pairing.ts')
   const { LiveSession } = await imp('glasses-rokid/lib/live.ts')
   const { AGENT_VERSION } = await imp('glasses-rokid/lib/config.ts')
   const { PhoneApi, ApiError } = await imp('glasses-app/src/phone/api.ts')
@@ -586,6 +587,25 @@ async function main() {
     check('phone: same pitch, glasses connected again', screen.last?.run?.session_id === sid5 && screen.last.run.state === 'live', screen.last?.run?.session_id)
     const hide5 = await rest(`POST /talks/${TALK}/glasses/lens hide (after the rejoin)`, () => api.lensAction(TALK, 'hide'))
     check('phone Hide reaches the reopened glasses', hide5.status === 204 && !!(await waitFor('lens_action on the new page', () => glasses.lensActions.find(a => a.session_id === sid5), 3000)))
+
+    // 5i. A teammate's Telegram note reaches the Rokid lens (Dec 18): notes-service → speech-service →
+    // glasses, shown at the next pause, and the glasses' report marks it shown for its sender.
+    if (!external) {
+      const MATE = { id: 501, first_name: 'Adhvik' }
+      joinWithInvite(svc.store, createInvite(svc.store, { talk_id: TALK, recipient_presenter_id: 'p-abhi' }).token, { id: MATE.id, chat_id: MATE.id, first_name: MATE.first_name })
+      const upd = tg.text(MATE, 'Mention the pilot')
+      const noteId = `tg-${MATE.id}-${upd.message.message_id}`
+      say('teammate → Telegram', '"Mention the pilot"')
+      await waitFor('note stored', () => svc.store.getNote(noteId), 5000)
+      const onGlasses = await waitFor('teammate_note on the glasses', () => glasses.got.find(m => m.type === 'teammate_note' && m.note_id === noteId && m.session_id === sid5), 5000)
+      check('teammate note reaches the glasses through the cue server', onGlasses.text === 'Mention the pilot' && onGlasses.sender?.name === 'Adhvik', onGlasses.text)
+      await waitFor('note on the lens at a pause', () => glasses.live.view().mate?.text === 'Mention the pilot', 12_000)
+      check('glasses lens shows it on the teammate line at a pause', true, `${glasses.live.view().mate.sender} · ${glasses.live.view().mate.text}`)
+      await waitFor('note marked shown', () => svc.store.getNote(noteId)?.state === 'shown', 5000)
+      check('its sender’s record says shown', true, svc.store.getNote(noteId).state)
+      await waitFor('phone mirror shows the note', () => screen.mirror.view().mate?.text === 'Mention the pilot', 6000)
+      check('phone mirror lens shows the note too', true)
+    }
     await endPitch('pitch 5 (rejoined)', sid5, 10_000)
   } catch (e) {
     failed = e

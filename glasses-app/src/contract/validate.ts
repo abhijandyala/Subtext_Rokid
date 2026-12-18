@@ -42,6 +42,7 @@ const REQUIRED: Record<MessageType, Spec> = {
   lens_action: { ...SESSION, action: 'string' },
   device_status: { connected: 'boolean' },
   device_replaced: { reason: 'string' },
+  note_state: { ...SESSION, note_id: 'string', revision: 'number', state: 'string' },
 }
 
 const ADHVIK_TYPES = new Set<MessageType>([

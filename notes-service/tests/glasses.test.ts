@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { DEFAULT_SETTINGS, normalizeSettings, presetSettings } from '../../glasses-app/src/contract/settings.ts'
 import { GlassesRelay, newSessionId, type DeviceLink } from '../src/glasses.ts'
+import { createInvite, joinWithInvite } from '../src/pairing.ts'
 import { Store } from '../src/store.ts'
 import { running, until, type Running } from './helpers.ts'
 
@@ -447,5 +448,64 @@ describe('GlassesRelay on its own', () => {
     const a = newSessionId()
     expect(a).toMatch(/^rk-[0-9a-z]+-[0-9A-Za-z]{4}$/)
     expect(newSessionId()).not.toBe(a)
+  })
+})
+
+// Rokid (Dec 18): a pitch the phone started on the Rokid glasses has no app on the notes relay, so a
+// teammate's Telegram note rides the cue-server link to the glasses, and their report comes back on it.
+describe('teammate notes for a pitch on the Rokid glasses', () => {
+  const ADHVIK = { id: 501, first_name: 'Adhvik' }
+  async function withTeammate() {
+    const { r, speech } = await setup()
+    const s = r.svc.store
+    joinWithInvite(s, createInvite(s, { talk_id: 'talk-1', recipient_presenter_id: 'p1' }).token, { id: ADHVIK.id, chat_id: ADHVIK.id, first_name: ADHVIK.first_name })
+    const sid = await startLive(r, speech)
+    return { r, speech, sid }
+  }
+  async function note(r: Running, text: string) {
+    const u = r.tg.text(ADHVIK, text)
+    await r.settle()
+    const id = `tg-${ADHVIK.id}-${u.message.message_id}`
+    await until('card', () => r.svc.store.getNote(id)?.status_message_id != null)
+    return { id, card: r.svc.store.getNote(id)!.status_message_id! }
+  }
+  const state = (r: Running, id: string) => r.svc.store.getNote(id)?.state
+  const cardOf = (r: Running, n: { card: number }) => r.tg.textOf(ADHVIK.id, n.card) ?? ''
+
+  it('goes to the glasses through the cue server, shows on the phone’s mirror, and follows their report', async () => {
+    const { r, speech, sid } = await withTeammate()
+    const n = await note(r, 'Mention the pilot')
+    await until('teammate_note sent', () => speech.of('teammate_note').length > 0)
+    expect(speech.of('teammate_note')[0]).toMatchObject({ v: 0, session_id: sid, note_id: n.id, revision: 1, text: 'Mention the pilot', sender: { name: 'Adhvik' }, recipient_presenter_id: 'p1' })
+    // Resent until the glasses say they hold it.
+    await until('resent', () => speech.of('teammate_note').length >= 2)
+    // The phone's lens mirror gets it once, however often it is resent.
+    const poll = await call(r, 'GET', '/talks/talk-1/glasses?since=0')
+    expect((poll.json!.events as Array<{ msg: Msg }>).filter(e => e.msg.type === 'teammate_note')).toHaveLength(1)
+
+    speech.send({ type: 'note_state', session_id: sid, note_id: n.id, revision: 1, state: 'delivered' })
+    await until('delivered', () => state(r, n.id) === 'delivered')
+    const sentSoFar = speech.of('teammate_note').length
+    speech.send({ type: 'note_state', session_id: sid, note_id: n.id, revision: 1, state: 'shown' })
+    await until('shown', () => state(r, n.id) === 'shown')
+    await until('card says shown', () => cardOf(r, n).startsWith('Shown to Abhi.'), 4000)
+    expect(speech.of('teammate_note').length).toBe(sentSoFar) // no more resends once delivered
+
+    // The cue server hears it said: the note is spoken.
+    speech.send({ type: 'note_spoken', session_id: sid, note_id: n.id, evidence_utterance_id: 'u1' })
+    await until('spoken', () => state(r, n.id) === 'spoken')
+  })
+
+  it('a withdrawn note is taken off the glasses; a report for another pitch’s note is ignored', async () => {
+    const { r, speech, sid } = await withTeammate()
+    const n = await note(r, 'Mention the pilot')
+    await until('teammate_note sent', () => speech.of('teammate_note').length > 0)
+    speech.send({ type: 'note_state', session_id: 'some-other-session', note_id: n.id, revision: 1, state: 'shown' })
+    speech.send({ type: 'note_state', session_id: sid, note_id: n.id, revision: 1, state: 'delivered' })
+    await until('delivered', () => state(r, n.id) === 'delivered')
+    r.tg.press(ADHVIK, n.card, `wd:${n.id}`)
+    await r.settle()
+    expect(state(r, n.id)).toBe('withdrawn')
+    await until('withdrawn sent', () => speech.of('teammate_note_withdrawn').some(m => m.note_id === n.id && m.session_id === sid))
   })
 })

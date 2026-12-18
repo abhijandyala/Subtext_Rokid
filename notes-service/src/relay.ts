@@ -32,6 +32,10 @@ export interface RelayOptions {
   pingMs?: number
   /** A note changed state because of the app (T6 edits the sender's card). */
   onStateChange?: (note: Note) => void
+  /** Rokid (Dec 18): a pitch the phone started on the Rokid glasses has no app on this relay. Its notes
+   *  go through speech-service instead. `runs`: is this session such a pitch, running now? `send`: the
+   *  contract message, false when it could not go out. */
+  glasses?: { runs: (sessionId: string) => boolean; running: () => string[]; send: (msg: Record<string, unknown> & { type: string; msg_id: string; session_id: string }, resend: boolean) => boolean }
 }
 
 interface Conn {
@@ -84,6 +88,7 @@ export class NotesRelay {
    */
   noteChanged(note: Note) {
     const conn = this.bySession.get(note.session_id)
+    if (!conn && this.opts.glasses?.runs(note.session_id)) return this.toGlasses(note, false)
     if (FINAL_STATES.has(note.state)) {
       if (conn && (note.state === 'withdrawn' || note.state === 'expired')) this.sendWithdrawn(conn, note)
       return
@@ -167,6 +172,32 @@ export class NotesRelay {
     this.advance(note, m.state, m.revision)
   }
 
+  /** Rokid: the glasses' report on a note, as it came back through speech-service. */
+  glassesReport(sessionId: string, noteId: string, state: AppState, revision?: number) {
+    const note = this.opts.store.getNote(noteId)
+    if (!note || note.session_id !== sessionId) return
+    this.advance(note, state, revision ?? note.revision)
+  }
+
+  private toGlasses(note: Note, resend: boolean) {
+    const send = this.opts.glasses!.send
+    if (FINAL_STATES.has(note.state)) {
+      if (note.state === 'withdrawn' || note.state === 'expired')
+        send({ v: 0, type: 'teammate_note_withdrawn', msg_id: this.msgId(), session_id: note.session_id, note_id: note.note_id, ...(note.state === 'expired' ? { reason: 'expired' } : {}) }, resend)
+      return
+    }
+    const sent = send(
+      { v: 0, type: 'teammate_note', msg_id: this.msgId(), session_id: note.session_id, note_id: note.note_id, revision: note.revision, sender: { name: note.sender_name }, recipient_presenter_id: note.recipient_presenter_id, text: note.text, sent_wall: new Date(note.created_at).toISOString() },
+      resend,
+    )
+    // Not sent (the cue server is away): it waits, and the resend below tries again.
+    if (!sent && note.state === 'received') this.opts.store.setNoteState(note.note_id, 'pending', 'service')
+  }
+
+  private msgId() {
+    return `ns-${this.prefix}-${++this.counter}`
+  }
+
   /** Apply an app report. A report that skips `delivered` (its ack was lost) implies it. */
   private advance(note: Note, to: AppState, revision: number) {
     const { store } = this.opts
@@ -201,6 +232,12 @@ export class NotesRelay {
   private resendUnacked() {
     for (const [sessionId, conn] of this.bySession) {
       for (const n of this.opts.store.listNotes(sessionId)) if (n.state === 'received' || n.state === 'pending') this.sendNote(conn, n)
+    }
+    // Rokid: the same for a pitch on the glasses, until they say they hold the note.
+    if (!this.opts.glasses) return
+    for (const sessionId of this.opts.glasses.running()) {
+      if (this.bySession.has(sessionId)) continue
+      for (const n of this.opts.store.listNotes(sessionId)) if (n.state === 'received' || n.state === 'pending') this.toGlasses(n, true)
     }
   }
 

@@ -136,6 +136,8 @@ export class LiveSession {
   rejoined = false
   /** device_replaced: another device has the glasses' place. */
   replaced = false
+  /** The teammate note (id#revision) last reported as shown. */
+  reportedNote = ''
   attempts = 0
   retryTimer: unknown = null
   endTimer: unknown = null
@@ -243,6 +245,16 @@ export class LiveSession {
     return visibleMainCue(this.model.state)?.cue_id ?? null
   }
 
+  /** Tell the server once when a teammate note (this revision) reaches the lens, so its sender's
+   *  card can say "Shown". */
+  reportNote() {
+    const n = visibleNote(this.model.state)
+    const key = n ? `${n.note_id}#${n.revision}` : ''
+    if (key === this.reportedNote) return
+    this.reportedNote = key
+    if (n) this.sendJson({ type: 'note_state', session_id: this.sessionId, note_id: n.note_id, revision: n.revision, state: 'shown' })
+  }
+
   /** Changes when a different cue or teammate note takes the lens: the page then shows
    *  every line again (a new cue on G2 always shows, even after a tap hid the last one). */
   contentKey(): string {
@@ -346,7 +358,17 @@ export class LiveSession {
           this.seenSet.add(m.msg_id)
           if (this.seen.length > MAX_SEEN_IDS) this.seenSet.delete(this.seen.shift()!)
         }
-        this.model.receive(m, this.opts.clock.now(), this.audioMs())
+        // Teammate notes (from notes-service, through the server) go in by their own doors, as in the
+        // Even app; everything else is the server's.
+        const any = m as unknown as Record<string, unknown>
+        if (any.type === 'teammate_note') {
+          this.model.receiveNote(any as never, this.opts.clock.now())
+          // Held for the next pause. Said every time: the sender's side resends until it hears this.
+          this.sendJson({ type: 'note_state', session_id: this.sessionId, note_id: any.note_id, revision: any.revision, state: 'delivered' })
+        }
+        else if (any.type === 'teammate_note_withdrawn' && typeof any.note_id === 'string') this.model.withdrawNote(any.note_id, this.opts.clock.now())
+        else this.model.receive(m, this.opts.clock.now(), this.audioMs())
+        this.reportNote()
         if (m.type === 'session_review') {
           this.reviewed = true
           if (this.ended) this.closeSocket()

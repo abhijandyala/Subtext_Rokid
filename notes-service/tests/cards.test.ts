@@ -48,7 +48,7 @@ describe('T6 status card', () => {
     await waitCard(r, n, 'On Abhi’s glasses, waiting for a pause.')
     app.report(n.id, 1, 'shown')
     await waitCard(r, n, 'Shown to Abhi.')
-    expect(r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`)).toBe('👀')
+    await until('👀 reaction', () => r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`) === '👀') // set right after the card edit
     app.report(n.id, 1, 'hidden')
     await waitCard(r, n, 'Shown to Abhi, then hidden from the lens. (Hiding doesn’t mean it was used or ignored.)')
     app.report(n.id, 1, 'spoken')
@@ -149,14 +149,14 @@ describe('T7 correct and withdraw', () => {
     const n = await note(r, 'Mention the pilot')
     app.report(n.id, 1, 'shown')
     await waitCard(r, n, 'Shown to Abhi.') // 👀 is on the teammate's message now
-    expect(r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`)).toBe('👀')
+    await until('👀 reaction', () => r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`) === '👀') // set right after the card edit
     r.tg.press(ADHVIK, n.card, `wd:${n.id}`)
     await r.settle()
     expect(state(r, n.id)).toBe('withdrawn')
     expect(r.tg.callsTo('answerCallbackQuery').at(-1)?.payload.text).toBe(copy.withdrawnOk)
     await until('app told', () => app.got.some(m => m.type === 'teammate_note_withdrawn' && m.note_id === n.id))
     await waitCard(r, n, 'Withdrawn and taken off Abhi’s lens.')
-    expect(r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`)).toBe('') // 👀 removed
+    await until('👀 removed', () => r.tg.reactions.get(`${ADHVIK.id}:${n.msg}`) === '') // cleared right after the card edit
     // The button is gone, but an old client can still send the press.
     r.tg.messages.set(`${ADHVIK.id}:${n.card}`, { text: 'old', buttons: [`wd:${n.id}`] })
     r.tg.press(ADHVIK, n.card, `wd:${n.id}`)
