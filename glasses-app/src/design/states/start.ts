@@ -18,11 +18,11 @@ const settledPrep = () => {
 /** POST /talks/:id/glasses/start answers `reply` (a refusal, or never). */
 const startReplies = (reply: MockReply) => ({ method: 'POST', path: '/talks/:id/glasses/start', reply })
 
-/** Once the settings line is in, press "Start on the glasses" (then, if given, wait for the message). */
+/** Once the settings are in, press Start (then, if given, wait for the message). */
 const pressStart = (expect?: string) => async (d: Document) => {
-  await waitFor(d, '.ph-start-meta', 'Settings:')
-  await click(d, 'button.ph-orb')
-  if (expect) await waitFor(d, '.ph-start-msg', expect)
+  await waitFor(d, '[data-settings] button.st-go:not(:disabled)')
+  await click(d, 'button.st-go')
+  if (expect) await waitFor(d, '.st-msg', expect)
 }
 
 export const states: DesignState[] = [

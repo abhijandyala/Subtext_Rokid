@@ -2,15 +2,12 @@
 // In the order a speaker meets them: connect the phone, the empty home, New pitch, the pitches list with
 // each glasses chip, header pills, errors, then Past pitches and the phone check.
 import type { Health } from '../../phone/api'
-import { SAMPLE_PITCH_TITLE } from '../../phone/new-talk'
 import { click, fakeSession, sleep, typeInto, waitFor } from '../helpers'
 import { SERVICE } from '../mock'
 import type { DesignState } from '../types'
 import {
   ago,
   CAMPUS,
-  campusPrep,
-  campusTalk,
   cueServerOffline,
   glassesRunning,
   notConnected,
@@ -31,16 +28,28 @@ const health = (over: Partial<Health>) => (w: ApiWorld) => {
   w.health = { ...w.health!, ...over }
 }
 
-/** The sample pitch made from the home list ("Try the sample pitch"): ready, the same deck and points. */
-const SAMPLE = 'talk-sample'
-function withSamplePitch(w: ApiWorld) {
-  w.talks.push(campusTalk({ talk_id: SAMPLE, title: SAMPLE_PITCH_TITLE, created_at: ago(8), time_limit_s: 120, section_budgets: undefined }))
-  w.sources[SAMPLE] = w.sources[CAMPUS].map(s => ({ ...s, source_id: 'src-sample', name: 'Sample pitch deck · Campus Crate', updated_at: ago(8) }))
-  w.prep[SAMPLE] = campusPrep({ conflicts: [], unresolved: 0 })
+const NAME = 'input[placeholder="Your first name"]'
+const TITLE = 'input[placeholder="The deck’s file name"]'
+const STATUS = 'p[role="status"]'
+
+/** New pitch with a name and a pitch name typed, then "Add the deck later" (it creates the pitch). */
+async function addLater(d: Document, minutes?: string) {
+  await typeInto(d, NAME, 'Maya')
+  await typeInto(d, TITLE, 'Campus Crate · demo day')
+  if (minutes) await typeInto(d, 'input[type="number"]', minutes)
+  await click(d, 'button', 'Add the deck later')
 }
 
-const NAME = 'input[placeholder="Your first name"]'
-const STATUS = 'p[role="status"]'
+/** Picks the demo-day PDF (public/fixtures) in New pitch's file input, as the picker would. */
+async function pickDeck(d: Document) {
+  await typeInto(d, NAME, 'Maya')
+  const input = await waitFor<HTMLInputElement>(d, 'input[type="file"]')
+  const res = await fetch(`${import.meta.env.BASE_URL}fixtures/demo-day-pitch.pdf`)
+  const dt = new DataTransfer()
+  dt.items.add(new File([await res.arrayBuffer()], 'Campus-Crate-demo-day.pdf', { type: 'application/pdf' }))
+  input.files = dt.files
+  input.dispatchEvent(new Event('change'))
+}
 
 // ── states ──────────────────────────────────────────────────────────────────
 
@@ -52,7 +61,7 @@ export const states: DesignState[] = [
     title: 'Connect this phone',
     route: '#/setup',
     connection: null,
-    note: 'No saved laptop: every route shows this. Header says Not set up.',
+    note: 'No saved laptop: every route shows this. A hand holds the glasses up in front of the laptop, its screen showing Subtext.',
   },
   {
     id: 'home-setup-bad-link-address',
@@ -109,7 +118,7 @@ export const states: DesignState[] = [
     title: 'Home · no pitches yet',
     route: '#/',
     api: { talks: [] },
-    note: 'Hero, the lens preview typing in, four steps. No footer link.',
+    note: 'The Subtext wordmark behind the glasses, what it is in one line, Upload your deck, and Settings (the defaults for new pitches).',
   },
   {
     id: 'home-new-pitch',
@@ -122,18 +131,14 @@ export const states: DesignState[] = [
     group: 'home',
     title: 'New pitch · first name missing',
     route: '#/new',
-    after: d => click(d, 'button.primary', 'Upload your pitch deck').then(() => {}),
+    after: d => click(d, 'button.primary', 'Upload your deck').then(() => {}),
   },
   {
     id: 'home-new-pitch-bad-minutes',
     group: 'home',
     title: 'New pitch · time limit out of range',
     route: '#/new',
-    after: async d => {
-      await typeInto(d, NAME, 'Maya')
-      await typeInto(d, 'input[type="number"]', '500')
-      await click(d, 'button', 'Try the sample pitch')
-    },
+    after: d => addLater(d, '500'),
   },
   {
     id: 'home-new-pitch-wrong-file',
@@ -160,10 +165,7 @@ export const states: DesignState[] = [
       w.routes.push({ method: 'PUT', path: '/talks/:id', reply: 'hang' })
     },
     note: 'PUT /talks/:id never answers: buttons disabled, “Creating your pitch…”.',
-    after: async d => {
-      await typeInto(d, NAME, 'Maya')
-      await click(d, 'button', 'Try the sample pitch')
-    },
+    after: d => addLater(d),
   },
   {
     id: 'home-new-pitch-saving',
@@ -173,10 +175,9 @@ export const states: DesignState[] = [
     api: w => {
       w.routes.push({ method: 'POST', path: '/talks/:id/sources', reply: 'hang' })
     },
-    note: 'The sample PDF is read for real (Opening… Reading n of N…), then saving never answers.',
+    note: 'The picked PDF is read for real (Opening… Reading n of N…), then saving never answers.',
     after: async d => {
-      await typeInto(d, NAME, 'Maya')
-      await click(d, 'button', 'Try the sample pitch')
+      await pickDeck(d)
       await waitFor(d, STATUS, 'Saving…', 20_000)
     },
   },
@@ -189,8 +190,7 @@ export const states: DesignState[] = [
       w.routes.push({ method: 'PUT', path: '/talks/:id', reply: { status: 500, body: { error: 'database is locked' } } })
     },
     after: async d => {
-      await typeInto(d, NAME, 'Maya')
-      await click(d, 'button', 'Try the sample pitch')
+      await addLater(d)
       await waitFor(d, STATUS, 'Couldn’t create it')
     },
   },
@@ -204,13 +204,7 @@ export const states: DesignState[] = [
     },
     note: 'The pitch was made, then saving the deck failed: the error and a link to the new pitch’s Deck tab.',
     after: async d => {
-      await typeInto(d, NAME, 'Maya')
-      const input = await waitFor<HTMLInputElement>(d, 'input[type="file"]')
-      const res = await fetch(`${import.meta.env.BASE_URL}fixtures/demo-day-pitch.pdf`)
-      const dt = new DataTransfer()
-      dt.items.add(new File([await res.arrayBuffer()], 'Campus-Crate-demo-day.pdf', { type: 'application/pdf' }))
-      input.files = dt.files
-      input.dispatchEvent(new Event('change'))
+      await pickDeck(d)
       await waitFor(d, STATUS, 'Open the pitch', 20_000)
     },
   },
@@ -220,7 +214,7 @@ export const states: DesignState[] = [
     title: 'New pitch · while a pitch runs',
     route: '#/new',
     opts: { session: fakeSession({ running: true }) },
-    note: '“Use it on the glasses” unchecked and disabled.',
+    note: 'Options open: “Use it on the glasses” off and disabled.',
   },
 
   // Your pitches
@@ -229,15 +223,7 @@ export const states: DesignState[] = [
     group: 'home',
     title: 'Your pitches · glasses ready',
     route: '#/',
-    note: 'Four pitches at different steps: Start, upload your deck, check what it learned, Start. Glasses at 78 %.',
-  },
-  {
-    id: 'home-with-sample',
-    group: 'home',
-    title: 'Your pitches · with the sample',
-    route: '#/',
-    api: w => withSamplePitch(w),
-    note: 'A pitch titled as the sample turns the footer’s “Try the sample pitch” into “Sample pitch”.',
+    note: 'Four pitches as rows: the name and when this phone last opened it (today, yesterday, a date), newest first. Glasses at 78 %: a pill under the hero.',
   },
   {
     id: 'home-flash',
@@ -252,11 +238,12 @@ export const states: DesignState[] = [
     title: 'Your pitches · pitch deleted',
     route: `#/talk/${CAMPUS}/team`,
     after: async d => {
-      const btn = await waitFor(d, 'button.danger', 'Delete this pitch')
+      const btn = await waitFor(d, 'button.danger', 'Delete this pitch', 15_000)
       btn.click()
       await sleep(60)
       btn.click()
-      await waitFor(d, '.ph-notice', 'Deleted')
+      // Long wait: under the whole canvas's load (every frame drawing at once) the delete can take a while.
+      await waitFor(d, '.ui-note', 'Deleted', 15_000)
     },
     note: 'Team → Delete this pitch, tapped twice, lands here. Campus Crate is gone, so the glasses move to another pitch.',
   },
@@ -273,7 +260,7 @@ export const states: DesignState[] = [
     title: 'Pitch running on the glasses',
     route: '#/',
     api: { glasses: glassesRunning('live') },
-    note: 'The chip links to the glasses live screen.',
+    note: 'The pill under the glasses links to the glasses live screen.',
   },
   {
     id: 'home-cue-server-unreachable',
@@ -330,13 +317,14 @@ export const states: DesignState[] = [
     title: 'Laptop offline',
     route: '#/',
     api: { offline: true },
-    note: 'Nothing answers: the error card and the Laptop offline pill.',
+    note: 'Nothing answers: the glasses held in front of the laptop, its screen showing no connection; one Offline pill under them (none in the header).',
   },
   {
     id: 'home-link-expired-error',
     group: 'home',
     title: 'Setup link no longer valid',
     route: '#/',
+    note: 'A 401: the laptop’s screen shows the setup QR crossed out, “Link expired” (not the Wi-Fi mark); the lens dimmed; one Link expired pill.',
     api: w => {
       w.routes.push({ method: 'GET', path: '/talks', reply: { status: 401, body: { error: 'unauthorized' } } })
     },
@@ -381,6 +369,6 @@ export const states: DesignState[] = [
     title: 'Phone check',
     route: '#/probe',
     note: 'Automatic checks, then the report sent to the laptop.',
-    after: d => waitFor(d, 'p.ph-muted', 'Report sent').then(() => {}),
+    after: d => waitFor(d, 'p[role=status]', 'Report sent').then(() => {}),
   },
 ]

@@ -9,18 +9,23 @@ import { addSample, materialTab, pasteScreen, SAMPLES, sourceScreen, type Materi
 import { beforeStartScreen, liveScreen, startTalk, type LiveContext, type SessionControl } from './live'
 import { conflictsTab, outlineTab, waiting, type GlassesControl, type PrepContext } from './prep-screens'
 import { reviewScreen } from './review'
-import { settingsTab } from './settings-tab'
+import { defaultSettingsTab, settingsTab } from './settings-tab'
+import { headerPill } from './header-status'
 import { glassesLiveScreen } from './glasses-live'
-import { glassesChip } from './glasses-state'
 import type { GlassesView } from './api'
 import { teamTab } from './team'
 import { startTab } from './start-tab'
 import { doneBar, openEdits } from './done'
 import type { LensMirror } from './g2-lens'
 import { setupSteps } from './setup-steps'
-import { createSamplePitch, newTalkScreen, SAMPLE_PITCH_TITLE } from './new-talk'
+import { lastOpened, openedHere, openedLabel, readOpened, recordOpened, sortByOpened } from './opened'
+import { newTalkScreen } from './new-talk'
 import { icon } from './icons'
-import { FONT_FACE, lensPreview, ring } from './look'
+import { FONT_FACE } from './look'
+import { glassesHero } from './hero'
+import { fadeIn, installFolds, layerIn, layerOut, screenMotion } from './motion'
+import { watchDrafts } from './drafts'
+import { actions, emptyState, field, fieldMessage, iconButton, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, stepper, textButton, topBar } from './ui'
 
 export type { LiveStatus } from './live'
 import { automaticChecks, environment, type Check } from './probe'
@@ -42,22 +47,24 @@ export interface PhoneOptions {
   useTalk?: (talkId: string, wearer: string | null) => boolean
 }
 
-// Rokid Step 5: the main path is three tabs, upload → what it learned → Start (plus Settings before Start
-// in a plain browser, for the Rokid glasses). Team (presenters, timing, Telegram teammate notes) and facts
-// that disagree stay, as "More" links under the tabs.
+// Rokid Step 5: the main path is three steps, upload → what it learned → Start (a stepper). Settings (the
+// Rokid glasses, run from a plain browser) is the ⚙; team (presenters, timing, Telegram teammate notes) and
+// facts that disagree are in the pitch's ⋯ menu.
 const TABS = [
   ['material', 'Deck'],
   ['outline', 'What it learned'],
   ['settings', 'Settings'],
   ['start', 'Start'],
 ] as const
-/** Settings are for the Rokid glasses run from a plain browser; the Even G2 app keeps its three tabs. */
-const tabsFor = (rehearse: boolean) => TABS.filter(([id]) => rehearse || id !== 'settings')
 const MORE = [
   ['team', 'Team, timing and teammate notes'],
   ['conflicts', 'Facts that disagree'],
 ] as const
 type Tab = (typeof TABS)[number][0] | (typeof MORE)[number][0]
+/** The three steps; screens opened from one of them go back to it (`?from=`). */
+const STEPS = ['material', 'outline', 'start'] as const
+type Step = (typeof STEPS)[number]
+const STEP_NAME: Record<Step, string> = { material: 'Deck', outline: 'What it learned', start: 'Start' }
 const ALL_TABS: readonly Tab[] = [...TABS.map(t => t[0]), ...MORE.map(t => t[0])]
 
 export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
@@ -79,21 +86,23 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   const header = h('header', { class: 'ph-head' })
   const main = h('div', { class: 'ph-main' })
   render(root, header, main)
+  // Motion (motion.ts): a real navigation brings the next screen in (top fades, sheet slides up); a redraw of
+  // the same screen doesn't move. Every fold under the phone opens and closes smoothly.
+  const motion = screenMotion(main)
+  // Typed-but-unsaved text survives the phone reloading the page (drafts.ts).
+  const drafts = watchDrafts(main)
+  installFolds(root)
 
+  /** The screen showing says the laptop's state itself, in the pill under its glasses (the error screens):
+   *  then the header stays empty. Reset on every route; errorCard sets it. */
+  let heroSaysStatus = false
+  /** No brand row and no status sentence: one tiny pill, top centre, only when something is wrong. */
   async function drawHeader() {
     const health = api ? await api.health() : null
-    const pill = (text: string, kind: 'ok' | 'warn' | 'off') => h('span', { class: `ph-pill ${kind}` }, text)
-    render(
-      header,
-      h('a', { class: 'ph-brand', href: '#/' }, 'Subtext'),
-      // Quiet when all is well: only a problem is worth a word in the header.
-      h(
-        'div',
-        { class: 'ph-pills' },
-        !api ? pill('Not set up', 'off') : !health ? pill('Laptop offline', 'warn') : null,
-        health && (health.assistant === 'connected' ? (health.assistant_simulated ? pill('AI simulated', 'warn') : null) : health.assistant === 'offline' ? pill('AI offline', 'warn') : pill('No AI', 'off')),
-      ),
-    )
+    const p = headerPill(!!api, health, heroSaysStatus)
+    const before = header.textContent
+    render(header, p && pill(p.label, p.tone))
+    if (p && header.textContent !== before) fadeIn(header.firstElementChild) // only when it changes, not every route
   }
 
   /** Go to a screen (re-render if it's the one already showing). */
@@ -104,18 +113,23 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?')
     const parts = path.split('/').map(decodeURIComponent)
     const q = new URLSearchParams(query)
+    motion.route(location.hash)
+    drafts.route(location.hash)
+    heroSaysStatus = false
     void drawHeader()
     if (parts[0] === 'probe') return probeScreen()
     if (parts[0] === 'setup' || !api) return setupScreen()
     try {
       if (parts[0] === 'talk' && parts[1]) {
+        recordOpened(parts[1])
         const c = ctx(parts[1])
         if (parts[2] === 'paste') return await pasteScreen(main, c, parts[3] === 'note' ? 'note' : parts[3] === 'replace' && parts[4] ? { replace: parts[4] } : 'text')
-        if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'))
+        if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'), q.get('from'))
         if (parts[2] === 'add' && SAMPLES.includes(parts[3] as SampleKind)) return await addSample(main, c, parts[3] as SampleKind, parts[4] ?? null)
-        if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]))
-        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'))
+        if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]), STEPS.find(t => t === q.get('from')) ?? 'start')
+        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'), q.get('from'))
       }
+      if (parts[0] === 'settings' && opts.rehearse) return await defaultsScreen()
       if (parts[0] === 'new') return newTalkScreen(main, { api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
       if (parts[0] === 'live') return await liveScreen(main, live())
       if (parts[0] === 'glasses' && parts[1] && opts.rehearse) return await glassesLiveScreen(main, { api: api!, go }, parts[1])
@@ -129,213 +143,221 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
   /** A setup notice belongs to the screen the link opened, and nowhere else. */
   let noticeHash = location.hash
   function noticeCard() {
-    return notice && location.hash === noticeHash ? h('div', { class: 'ph-card ph-notice' }, notice) : null
+    return notice && location.hash === noticeHash ? note(notice, 'ok') : null
   }
 
+  /** A screen that couldn't load: a short title, one line, Retry (and a way back to setup). The glasses held
+   *  in front of the laptop, its screen showing no connection (or, for an expired link, the QR crossed out),
+   *  the lens dimmed. No pill: the title already says what's wrong. */
   function errorCard(err: unknown) {
-    const msg = err instanceof ApiError ? err.message : 'Something went wrong loading this screen.'
-    return h('div', { class: 'ph-card ph-error' }, h('p', null, msg), h('button', { onclick: () => void route() }, 'Try again'), ' ', h('a', { href: '#/setup' }, 'Setup'))
+    const status = err instanceof ApiError ? err.status : -1
+    const [title, line]: [string, string] =
+      status === 0
+        ? ['Laptop offline', 'Check the laptop is on and on this Wi-Fi.']
+        : status === 401
+          ? ['Setup link expired', 'Run npm run phone-setup on the laptop.']
+          : ['Couldn’t load this', err instanceof ApiError ? err.message : 'Something went wrong.']
+    heroSaysStatus = true
+    render(header)
+    return page(
+      topBar(),
+      // The laptop's screen tells the story (no Wi-Fi, or the setup QR crossed out), and the lens is dimmed:
+      // nothing is reaching the glasses.
+      glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: status === 401 ? 'expired' : 'offline', display: false }),
+      sheet(
+        emptyState({ title, line: keepCommand(line), action: status === 401 ? { label: 'Set up again', onclick: () => go('#/setup') } : { label: 'Try again', onclick: () => void route() } }),
+        status === 401 ? null : actions(textButton('Laptop connection', () => go('#/setup'))),
+      ),
+    )
   }
 
   // ── setup ────────────────────────────────────────────────────────────────
+  // THE TEMPLATE SCREEN (see DESIGN.md): the glasses on top, one sheet with a title, one line, the fields,
+  // one primary button. Everything else (the phone check) is behind the ⋯ menu.
   function setupScreen() {
-    const service = h('input', { type: 'url', placeholder: 'http://192.168.1.20:8790', value: conn?.service ?? '', autocomplete: 'off' })
-    const token = h('input', { type: 'password', placeholder: 'phone token', autocomplete: 'off' })
-    const msg = h('p', { class: 'ph-muted' })
+    const service = h('input', { type: 'url', inputmode: 'url', placeholder: 'http://192.168.1.20:8790', value: conn?.service ?? '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+    const token = h('input', { type: 'password', placeholder: conn ? 'Saved · leave blank to keep' : 'Phone token', autocomplete: 'off' })
+    const serviceMsg = fieldMessage()
+    const tokenMsg = fieldMessage()
+    // A setup link that was refused shows here, once (the notice belongs to the screen the link opened).
+    const linkProblem = notice && location.hash === noticeHash ? notice : null
     render(
       main,
-      noticeCard(),
-      h(
-        'section',
-        { class: 'ph-card' },
-        h('h2', null, 'Connect this phone to your laptop'),
-        h('p', null, 'On the laptop, in ', h('code', null, 'notes-service'), ', run ', h('code', null, 'npm run phone-setup'), ' and open the link it prints (or scan its QR code) on this phone.'),
-        h('p', { class: 'ph-muted' }, 'Or paste the two values here:'),
-        h('label', null, 'Laptop service address', service),
-        h('label', null, 'Phone token', token),
-        h(
-          'div',
-          { class: 'ph-row' },
-          h(
-            'button',
-            {
-              class: 'primary',
-              onclick: async () => {
-                const s = service.value.trim().replace(/\/+$/, '')
-                const t = token.value.trim() || conn?.token || ''
-                if (!acceptableService(`${s}/`)) return void (msg.textContent = 'That address isn’t this laptop (or https).')
-                if (!acceptableToken(t)) return void (msg.textContent = 'That token looks wrong.')
-                conn = { service: s, token: t }
-                api = new PhoneApi(conn)
-                await saveConnection(opts.host, conn)
-                location.hash = '#/'
-                void route()
-              },
-            },
-            'Connect',
+      page(
+        // Already connected (opened from the home ⋯ menu): back to your pitches. Not yet: nowhere to go back to.
+        topBar({ back: api ? '#/' : undefined, backLabel: 'Pitches', actions: [overflowMenu([{ label: 'Check what this phone can do', href: '#/probe' }])] }),
+        // The glasses held up in front of the laptop they're connecting to (its screen shows Subtext).
+        glassesHero({ size: 'large', pose: 'held', scene: 'laptop', laptopScreen: 'connect' }),
+        sheet(
+          linkProblem && note(keepCommand(linkProblem), link.error ? 'danger' : 'ok'),
+          screenTitle('Connect to your laptop'),
+          oneLiner(...keepCommand('Scan the QR from npm run phone-setup.')),
+          field('Laptop address', service, serviceMsg),
+          field('Phone token', token, tokenMsg),
+          actions(
+            primaryButton('Connect', async () => {
+              const s = service.value.trim().replace(/\/+$/, '')
+              const t = token.value.trim() || conn?.token || ''
+              serviceMsg.textContent = ''
+              tokenMsg.textContent = ''
+              if (!acceptableService(`${s}/`)) return void (serviceMsg.textContent = 'That address isn’t this laptop (or https).')
+              if (!acceptableToken(t)) return void (tokenMsg.textContent = 'That token looks wrong.')
+              conn = { service: s, token: t }
+              api = new PhoneApi(conn)
+              await saveConnection(opts.host, conn)
+              location.hash = '#/'
+              void route()
+            }),
+            conn && textButton('Forget this laptop', async () => (await saveConnection(opts.host, null), (conn = null), (api = null), void route())),
           ),
-          conn && h('button', { onclick: async () => (await saveConnection(opts.host, null), (conn = null), (api = null), void route()) }, 'Forget this laptop'),
         ),
-        msg,
       ),
-      h('p', { class: 'ph-muted' }, h('a', { href: '#/probe' }, 'Check what this phone can do')),
     )
   }
 
   // ── talks ──────────────────────────────────────────────────────────────────
+  // Home: the glasses on top (their state is a dot and a short pill, not a sentence), then one sheet: the
+  // pitches as rows and one button, New pitch. Past pitches, Settings, the phone check and the laptop
+  // connection are behind the ⋯ menu. The first time (no pitches): the Subtext wordmark behind the glasses,
+  // what it is in one line, Upload your deck, and Settings.
   async function talksScreen(flash: string | null = null) {
+    ensureHomeStyles()
     const all = await api!.talks()
     // The glasses remember a talk this laptop no longer has (a fresh database): use the default one, or the newest.
     if (all.length && !all.some(t => t.talk_id === opts.glassesTalkId) && !opts.session?.running()) {
       const t = all.find(x => x.talk_id === 'talk-demo') ?? all[all.length - 1]
       opts.useTalk?.(t.talk_id, t.wearer_presenter_id)
     }
-    // The glasses' talk first, then the newest.
-    const talks = all.sort((a, b) => Number(b.talk_id === opts.glassesTalkId) - Number(a.talk_id === opts.glassesTalkId) || b.created_at.localeCompare(a.created_at))
+    // The one this phone opened last first (never opened here: when it was made).
+    const opened = readOpened()
+    const talks = sortByOpened(all, opened)
     const [preps, glassesView] = await Promise.all([Promise.all(talks.map(t => api!.prep(t.talk_id).catch(() => null))), opts.rehearse ? api!.glasses().catch(() => null) : Promise.resolve(undefined)])
+    const status = glassesStatus(glassesView)
+    const menu = overflowMenu([
+      talks.length > 0 && { label: 'Past pitches', href: '#/live' },
+      opts.rehearse && { label: 'Settings', href: '#/settings' },
+      { label: 'Phone check', href: '#/probe' },
+      { label: 'Laptop connection', href: '#/setup' },
+      opts.dev && { label: 'Live', href: '#/live' },
+    ])
     render(
       main,
-      noticeCard(),
-      flash && h('p', { class: 'ph-ok', role: 'status' }, flash),
-      talks.length
-        ? h('div', { class: 'ph-row' }, h('h1', null, 'Your pitches'), h('button', { onclick: () => go('#/new') }, icon('Plus'), 'New pitch'))
-        : [h('h1', null, 'Never lose your place mid-pitch.'), h('p', { class: 'ph-lede' }, 'Upload your pitch deck. When you pause, your glasses show a few words from your own slides: your next point, a number, an answer for the judges.')],
-      glassesView !== undefined && glassesChipEl(glassesView),
-      opts.session?.running() && h('a', { class: 'ph-card ph-row ph-link', href: '#/live' }, h('strong', null, 'A pitch is running.'), h('span', null, 'Live ›')),
-      talks.length
-        ? h('ul', { class: 'ph-list' }, talks.map((t, i) => h('li', null, talkCard(t, preps[i]))))
-        : h(
-            'section',
-            { class: 'ph-card ph-talk' },
-            lensPreview({ label: 'Next · slide 5', cue: 'Traction · 1,200 orders a week', mate: null, status: 'Listening' }, { type: true, caption: 'What your glasses show in a pause' }),
-            h(
-              'ol',
-              { class: 'ph-steps' },
-              [
-                ['Upload your pitch deck', 'A PDF from Slides, Keynote or Canva, or a PowerPoint'],
-                ['It learns your points and numbers', 'Each one links back to its slide'],
-                ['Start, and pitch', 'Pause about a second and a cue appears'],
-                ['Review', 'Time per section, judges’ questions, numbers you got wrong, points you missed'],
-              ].map(([label, detail], i) => h('li', { class: `ph-step${i === 0 ? ' next' : ''}` }, h('span', { class: 'ph-step-n', 'aria-hidden': 'true' }, String(i + 1)), h('div', { class: 'ph-step-text' }, h('span', null, label), h('span', { class: 'ph-muted' }, detail)))),
-            ),
-            h('button', { class: 'primary ph-wide', onclick: () => go('#/new') }, 'Upload your pitch deck'),
-          ),
-      opts.dev ? h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Live'), ' · ', h('a', { href: '#/probe' }, 'Phone check'), ' · ', h('a', { href: '#/setup' }, 'Setup')) : talks.length > 0 && h('p', { class: 'ph-muted' }, h('a', { href: '#/live' }, 'Past pitches'), opts.rehearse && sampleLink(talks)),
-    )
-  }
-
-  /** The glasses' state in one line (GET /glasses); a running pitch links to its live screen. */
-  function glassesChipEl(v: GlassesView | null) {
-    const chip = glassesChip(v)
-    const run = v?.run && (v.run.state === 'starting' || v.run.state === 'live' || v.run.state === 'ending') ? v.run : null
-    const body = [h('span', { class: `ph-live-dot${chip.ok ? '' : ' off'}` }), chip.text]
-    if (run) return h('a', { class: 'ph-gchip ok', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, ...body, ' ›')
-    const el = h('p', { class: `ph-gchip${chip.ok ? ' ok' : ''}` }, ...body)
-    // Not connected: how to connect, on its own line.
-    return v && v.link === 'connected' && !v.connected ? [el, h('p', { class: 'ph-gchip-hint' }, 'Say “Hi Rokid, open Subtext” on the glasses.')] : el
-  }
-
-  /** The sample pitch, one tap: opens it, or makes it first. */
-  function sampleLink(talks: Talk[]) {
-    if (!SAMPLES.includes('sample-pitch')) return null
-    const sample = talks.find(t => t.title === SAMPLE_PITCH_TITLE)
-    const status = h('span', { role: 'status' })
-    const a = h('a', { href: sample ? `#/talk/${encodeURIComponent(sample.talk_id)}/start` : '#/' }, sample ? 'Sample pitch' : 'Try the sample pitch')
-    if (!sample)
-      a.addEventListener('click', async e => {
-        e.preventDefault()
-        await createSamplePitch({ api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false }, status)
-      })
-    return [' · ', a, status]
-  }
-
-  /** What the lens would show first for this talk: its first point, or what's missing. */
-  function firstCue(p: PrepView | null) {
-    const s = p?.prep?.sections.find(x => x.points.length)
-    const pt = s?.points[0]
-    if (!s || !pt) return { label: p?.pending ? 'Reading your deck' : 'No cues yet', cue: p?.pending ? 'Learning your points…' : 'Upload your pitch deck', status: 'Waiting' }
-    const ref = pt.sources[0]?.ref
-    // The point's short name, or its text when the name just repeats the section ("Campus Crate · Campus Crate").
-    const [name, text] = pt.summary.split(' · ')
-    const repeats = !!text && name.trim().toLowerCase() === s.title.trim().toLowerCase()
-    return { label: `Next${ref ? ` · ${ref}` : ''}`, cue: repeats ? text : `${s.title} · ${name}`, status: 'Listening' }
-  }
-
-  /** A talk on the home screen: its setup steps, each a link, and one button for the next one. */
-  function talkCard(t: Talk, p: PrepView | null) {
-    const path = `#/talk/${encodeURIComponent(t.talk_id)}`
-    const steps = setupSteps(t, p, t.talk_id === opts.glassesTalkId)
-    const next = steps.find(s => s.state !== 'done' && s.state !== 'optional')
-    // Rokid: one row per pitch. Its title, what's next, and a tap to it; the steps live inside the pitch.
-    if (opts.rehearse)
-      return h(
-        'a',
-        { class: 'ph-card ph-talk-row ph-link', href: next?.href ?? `${path}/start` },
-        h('div', { class: 'ph-grid', style: 'gap:2px' }, h('strong', null, t.title), h('span', { class: next ? 'ph-muted' : 'ph-ready' }, next ? next.label : 'Ready to start')),
-        h('span', { class: 'ph-chev', 'aria-hidden': 'true' }, '›'),
-      )
-    return h(
-      'section',
-      { class: 'ph-card ph-talk' },
-      lensPreview(firstCue(p), { size: 'compact', caption: 'First cue on the lens' }),
-      h(
-        'a',
-        { class: 'ph-row ph-link ph-talk-head', href: `${path}/material` },
-        h('div', { class: 'ph-grid', style: 'gap:4px' }, h('strong', null, t.title), t.talk_id === opts.glassesTalkId && h('span', { class: 'ph-onglasses' }, icon('Glasses', 14), 'On glasses')),
-        // Start isn't counted (it's the goal), and neither is an optional step.
-        ring(steps.filter(x => x.state === 'done').length, steps.filter(x => x.state !== 'optional').length - 1),
-      ),
-      h(
-        'ol',
-        { class: 'ph-steps' },
-        steps.map((s, i) =>
-          h(
-            'li',
-            { class: `ph-step ${s.state}${s === next ? ' next' : ''}` },
-            h('span', { class: 'ph-step-n', 'aria-hidden': 'true' }, s.state === 'done' ? '✓' : String(i + 1)),
-            h('a', { href: s.href }, h('span', null, s.label), h('span', { class: 'ph-muted' }, s.detail)),
-          ),
+      page(
+        topBar({ actions: [menu] }),
+        // Glasses that aren't connected show their display dimmed (the cue isn't live).
+        glassesHero({ size: 'large', display: status?.lit !== false, ...(talks.length ? {} : { backdrop: 'wordmark' as const }) }),
+        status && h('div', { class: 'hm-status' }, status.el, status.hint && info(status.hint, 'How to connect')),
+        sheet(
+          noticeCard(),
+          flash && note(flash, 'ok'),
+          talks.length
+            ? [
+                screenTitle('Your pitches'),
+                list(...talks.map((t, i) => talkCard(t, preps[i], lastOpened(t, opened), openedHere(t, opened)))),
+                actions(primaryButton('New pitch', () => go('#/new'))),
+              ]
+            : [
+                screenTitle('Your AI presentation helper'),
+                oneLiner('Pause, and your glasses show your next point.'),
+                actions(primaryButton('Upload your deck', () => go('#/new')), opts.rehearse && textButton('Settings', () => go('#/settings'))),
+              ],
         ),
       ),
-      next && h('button', { class: 'primary ph-wide', onclick: () => go(next.href) }, next.cta),
-      t.talk_id !== opts.glassesTalkId && opts.useTalk && h('button', { class: 'ph-wide', onclick: () => useOnGlasses(t) }, 'Use this pitch on the glasses'),
     )
   }
 
-  /** The end of the Team tab: delete the talk and everything kept for it. Two taps, like End. */
+  /** The glasses' state (GET /glasses) as one short pill under the hero; a running pitch links to Live. */
+  /** The glasses' state on Home: a pill (and a hint), and whether their display is lit (lit: false dims the hero's cue). */
+  function glassesStatus(v: GlassesView | null | undefined): { el: HTMLElement; hint?: string; lit: boolean } | null {
+    // A rehearsal running on this device comes first: it's what Live shows.
+    if (opts.session?.running()) return { el: h('a', { class: 'hm-pill-link', href: '#/live' }, pill('Pitch running', 'ok'), icon('ChevronRight', 14)), lit: true }
+    if (v === undefined) return null
+    const run = v?.run && (v.run.state === 'starting' || v.run.state === 'live' || v.run.state === 'ending') ? v.run : null
+    if (run) return { el: h('a', { class: 'hm-pill-link', href: `#/glasses/${encodeURIComponent(run.talk_id)}` }, pill('Live on glasses', 'ok'), icon('ChevronRight', 14)), lit: true }
+    if (!v) return { el: pill('Laptop offline', 'warn'), lit: false }
+    if (v.link !== 'connected') return { el: pill('Cue server offline', 'warn'), lit: false }
+    if (!v.connected) return { el: pill('Glasses not connected', 'off'), hint: 'Say “Hi Rokid, open Subtext” on the glasses.', lit: false }
+    const battery = typeof v.device?.battery === 'number' ? ` · ${Math.round(v.device.battery)}%` : ''
+    return { el: pill(`Glasses ready${battery}`, 'ok'), lit: true }
+  }
+
+  /**
+   * A pitch on the home screen: one row, its name and when this phone last opened it ("Added …" if it never
+   * has: then openedAt is when it was made). A tap goes to its next step.
+   */
+  function talkCard(t: Talk, p: PrepView | null, openedAt: number, wasOpened: boolean) {
+    const path = `#/talk/${encodeURIComponent(t.talk_id)}`
+    const next = setupSteps(t, p, t.talk_id === opts.glassesTalkId).find(s => s.state !== 'done' && s.state !== 'optional')
+    return row({ title: t.title, sub: openedLabel(openedAt, new Date(), wasOpened ? 'Opened' : 'Added'), href: next?.href ?? `${path}/start` })
+  }
+
+  /** Delete the talk and everything kept for it: on the Team screen, two taps (like End). */
   function deleteCard(t: Talk) {
-    const msg = h('p', { class: 'ph-warn-text', role: 'status' })
-    const btn = h('button', { class: 'danger ph-wide' }, icon('Trash2'), 'Delete this pitch')
+    const msg = h('p', { class: 'ui-note ui-note--live danger', role: 'status' })
+    const hint = h('p', { class: 'hm-delete-hint', hidden: true }, 'Its deck, sessions and reviews go too. This can’t be undone.')
+    const btn = h('button', { type: 'button', class: 'danger hm-delete-btn' }, 'Delete this pitch')
     let armed = false
     btn.addEventListener('click', async () => {
       if (!armed) {
         armed = true
-        btn.replaceChildren(icon('Trash2'), `Tap again to delete “${t.title}”`)
-        setTimeout(() => ((armed = false), btn.replaceChildren(icon('Trash2'), 'Delete this pitch')), 5000)
+        hint.hidden = false
+        btn.replaceChildren(`Tap again to delete “${t.title}”`)
+        setTimeout(() => ((armed = false), (hint.hidden = true), btn.replaceChildren('Delete this pitch')), 5000)
         return
       }
-      if (opts.session?.running() && t.talk_id === opts.glassesTalkId) return void (msg.textContent = 'This pitch is running. End it first.')
-      btn.disabled = true
-      btn.textContent = 'Deleting…'
-      try {
-        await api!.deleteTalk(t.talk_id)
-        notice = `Deleted “${t.title}”.`
-        noticeHash = '#/'
-        go('#/')
-      } catch (err) {
-        btn.disabled = false
-        btn.replaceChildren(icon('Trash2'), 'Delete this pitch')
-        msg.textContent = `Couldn’t delete it: ${err instanceof Error ? err.message : String(err)}`
-      }
+      await deleteTalk(t, btn, msg, () => btn.replaceChildren('Delete this pitch'))
     })
-    return h(
-      'section',
-      { class: 'ph-card' },
-      h('h2', null, 'Delete this pitch'),
-      h('p', { class: 'ph-muted' }, 'Its material, sessions, reviews and Telegram links go too. This can’t be undone.'),
+    return h('div', { class: 'hm-delete' }, btn, hint, msg)
+  }
+
+  /** DELETE the talk; home says so. A running pitch can't go. */
+  async function deleteTalk(t: Talk, btn: HTMLButtonElement, msg: HTMLElement, reset: () => void) {
+    if (opts.session?.running() && t.talk_id === opts.glassesTalkId) return void (msg.textContent = 'This pitch is running. End it first.')
+    btn.disabled = true
+    btn.textContent = 'Deleting…'
+    try {
+      await api!.deleteTalk(t.talk_id)
+      notice = `Deleted “${t.title}”.`
+      noticeHash = '#/'
+      go('#/')
+    } catch (err) {
+      btn.disabled = false
+      reset()
+      msg.textContent = `Couldn’t delete it: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+
+  /** From the pitch's ⋯ menu: a small sheet that asks once more, then deletes. */
+  function confirmDelete(t: Talk) {
+    ensureHomeStyles()
+    const host = document.getElementById('phone') ?? document.body
+    const msg = h('p', { class: 'ui-note ui-note--live danger', role: 'status' })
+    const btn = h('button', { type: 'button', class: 'danger hm-confirm-btn' }, 'Delete this pitch')
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    const close = () => {
+      // Slides back down (it stops taking taps at once).
+      if (layer.isConnected) void layerOut(layer, backdrop, panel)
+      removeEventListener('hashchange', close)
+      document.removeEventListener('keydown', onKey)
+    }
+    btn.addEventListener('click', () => void deleteTalk(t, btn, msg, () => btn.replaceChildren('Delete this pitch')))
+    const backdrop = h('div', { class: 'ui-menu-backdrop', onclick: close })
+    const panel = h(
+      'div',
+      { class: 'ui-menu hm-confirm', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Delete this pitch' },
+      h('p', { class: 'hm-confirm-title' }, `Delete “${t.title}”?`),
+      h('p', { class: 'hm-confirm-line' }, 'Its deck, sessions and reviews go too. This can’t be undone.'),
       btn,
       msg,
+      h('button', { type: 'button', class: 'ui-menu-item ui-menu-cancel', onclick: close }, 'Cancel'),
     )
+    const layer = h('div', { class: 'ui-menu-layer' }, backdrop, panel)
+    host.appendChild(layer)
+    // The dim fades in and the sheet slides up from the bottom (motion.ts).
+    layerIn(backdrop, panel)
+    addEventListener('hashchange', close)
+    document.addEventListener('keydown', onKey)
+    btn.focus()
   }
 
   /** Switch the glasses to this talk, unless one is running. */
@@ -363,43 +385,61 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     start: (noticeShown?: boolean) => startTalk(live(), opts.glassesTalkId, noticeShown),
   }
 
-  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null) {
+  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null, fromParam: string | null = null) {
     if (refreshTimer) clearTimeout(refreshTimer)
+    ensureHomeStyles()
     const [talk, prep, sources] = await Promise.all([api!.talk(talkId), api!.prep(talkId), api!.sources(talkId)])
     const path = `#/talk/${encodeURIComponent(talkId)}`
     const points = prep.prep?.sections.reduce((n, s) => n + s.points.length, 0) ?? 0
-    const tabs = h(
-      'nav',
-      { class: 'ph-tabs' },
-      tabsFor(!!opts.rehearse).map(([id, label]) => h('a', { href: `${path}/${id}`, class: `${id === tab ? 'on' : ''}${id === 'start' ? ' ph-tab-start' : ''}` }, label)),
+    // The pitch is a path, Deck → What it learned → Start (a stepper, not tabs). Team, facts that disagree,
+    // what's recorded and delete are behind ⋯; the glasses' settings (Rokid, a plain browser) behind ⚙.
+    const onPath = tab === 'material' || tab === 'outline' || tab === 'start'
+    // Where ⚙ and ⋯ were opened from, so their back arrow returns there.
+    const from = STEPS.find(t => t === fromParam) ?? null
+    const fromHere = onPath ? `?from=${tab}` : from ? `?from=${from}` : ''
+    const offBack: Step = from ?? (tab === 'conflicts' ? 'outline' : points > 0 ? 'start' : 'material')
+    const stepState = (id: Tab, done: boolean) => (id === tab ? 'current' : done ? 'done' : 'todo') as 'current' | 'done' | 'todo'
+    const facts = prep.unresolved
+    const steps = stepper(
+      [
+        { label: 'Deck', href: `${path}/material`, state: stepState('material', sources.length > 0) },
+        { label: 'What it learned', short: 'Learned', href: `${path}/outline`, state: stepState('outline', points > 0), badge: facts || null },
+        { label: 'Start', href: `${path}/start`, state: stepState('start', false) },
+      ],
+      'Pitch steps',
     )
-    // Off the main path, but one tap away. Facts that disagree only when there are some (or it's open).
-    const more = h(
-      'p',
-      { class: 'ph-more-links' },
-      MORE.filter(([id]) => id !== 'conflicts' || prep.unresolved > 0 || prep.conflicts.length > 0 || tab === 'conflicts').map(([id, label], i) => [
-        i > 0 ? ' · ' : null,
-        // The link and its count stay on one line.
-        h(
-          'span',
-          { class: 'ph-nowrap' },
-          id === tab ? h('strong', null, label) : h('a', { href: `${path}/${id}` }, label),
-          id === 'conflicts' && prep.unresolved ? h('span', { class: 'ph-badge' }, String(prep.unresolved)) : null,
-        ),
-      ]),
+    const showFacts = facts > 0 || prep.conflicts.length > 0 || tab === 'conflicts'
+    const menu = overflowMenu(
+      [
+        { label: 'Team and timing', href: `${path}/team${fromHere}` },
+        showFacts && { label: 'Facts that disagree', href: `${path}/conflicts${fromHere}`, badge: facts || null },
+        { label: 'What’s recorded', href: `${path}/before-start${fromHere}` },
+        { label: 'Delete this pitch', danger: true, onclick: () => confirmDelete(talk) },
+      ],
+      { label: 'More for this pitch' },
     )
-    const body = h('div', { class: 'ph-tabbody' })
-    render(
-      main,
-      h('a', { href: '#/', class: 'ph-back' }, '‹ Pitches'),
-      h('h1', null, talk.title),
-      tabs,
-      more,
-      prep.simulated && h('div', { class: 'ph-sim' }, 'SIMULATED · the assistant’s side is a stand-in until Adhvik’s service is connected'),
-      flash && tab !== 'material' && h('p', { class: 'ph-ok', role: 'status' }, flash),
+    if (facts) menu.classList.add('hm-has-dot')
+    const offTitle = tab === 'team' ? 'Team and timing' : tab === 'conflicts' ? 'Facts that disagree' : tab === 'settings' ? 'Glasses settings' : ''
+    const body = h('div', { class: 'ph-tabbody hm-body' })
+    const screen = page(
+      topBar({
+        // On the steps, back is the step before (Start → What it learned → Deck → your pitches).
+        // A step's back is the step before. Settings, team and facts (opened from ⚙ or ⋯) go back to the step they
+        // were opened from; facts default to What it learned, the others to Start (or Deck before there are points).
+        back: onPath ? (tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/') : `${path}/${offBack}`,
+        backLabel: onPath ? (tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches') : STEP_NAME[offBack],
+        actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings${fromHere}`), menu],
+      }),
+      h(
+        'div',
+        { class: 'hm-pitch-head' },
+        onPath ? h('h1', { class: 'hm-pitch-title' }, talk.title) : [h('p', { class: 'hm-pitch-kicker' }, talk.title), h('h1', { class: 'hm-pitch-title' }, offTitle)],
+        onPath && steps,
+      ),
+      flash && tab !== 'material' && h('div', { class: 'hm-flash' }, note(flash, 'ok')),
       body,
-      more,
     )
+    render(main, screen)
     const here = location.hash
     const beforeDone: Array<() => Promise<string | null>> = []
     const pc: PrepContext = { api: api!, talk, prep, sources, go, glasses, refresh: () => void (location.hash === here && route()), beforeDone }
@@ -414,9 +454,10 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     }
     // Done (not on Start, whose button is the next step): save what's pending, then move on. From the deck
     // and from what it learned, once there are points, the next step is Start.
-    const toStart = (tab === 'outline' || tab === 'material' || tab === 'settings') && points > 0
-    if (tab !== 'start')
-      main.appendChild(
+    const toStart = (tab === 'outline' || tab === 'material') && points > 0
+    // Not on Start (its button is the next step), nor on an empty Deck (Upload is that screen's one action).
+    if (tab !== 'start' && !(tab === 'material' && sources.length === 0))
+      screen.appendChild(
         doneBar(
           async () => {
             for (const save of beforeDone) {
@@ -424,7 +465,8 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
               if (problem) return problem
             }
             if (openEdits(body)) return 'Finish or cancel the change you’re making first.'
-            go(toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`)
+            // Settings, team and facts return to the step they were opened from; never to the pitch list.
+            go(!onPath ? `${path}/${offBack}` : toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`)
             return null
           },
           toStart ? 'Looks right: go to Start' : 'Done',
@@ -438,25 +480,43 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       }, 1500)
   }
 
-  // ── WebView probe (P0) ─────────────────────────────────────────────────────
+  // ── settings ───────────────────────────────────────────────────────────────
+  // The phone-level Settings: the defaults every new pitch starts on. The pitch's Settings tab (⚙ inside a
+  // pitch) changes one pitch; this is the same screen on GET/PUT /settings/default, without the pitch lock.
+  async function defaultsScreen() {
+    ensureHomeStyles()
+    const body = h('div', { class: 'ph-tabbody hm-body' })
+    render(
+      main,
+      page(
+        topBar({ back: '#/', backLabel: 'Pitches' }),
+        h('div', { class: 'hm-pitch-head' }, h('h1', { class: 'hm-pitch-title' }, 'Settings'), oneLiner('Defaults for new pitches.')),
+        body,
+      ),
+    )
+    const here = location.hash
+    await defaultSettingsTab(body, api!, () => void (location.hash === here && route()))
+  }
+
+  // ── phone check ────────────────────────────────────────────────────────────
+  // What this phone's browser can do (file picker, paste, storage...), reported to the laptop. A dense screen:
+  // no hero, the checks as rows, one button.
   async function probeScreen() {
-    const rows = h('tbody')
+    ensureHomeStyles()
+    const rows = h('div', { class: 'ui-list' })
     const manual: Check[] = []
-    const status = h('p', { class: 'ph-muted' }, 'Checking…')
+    const status = h('p', { class: 'ui-oneliner hm-probe-status', role: 'status' }, 'Checking…')
     const fileIn = h('input', { type: 'file', accept: '.pdf,application/pdf,.txt,text/plain', class: 'ph-hidden' })
     const paste = h('textarea', { rows: 2, placeholder: 'Paste any text here' })
     let auto: Check[] = []
-    const draw = () =>
-      render(
-        rows,
-        [...auto, ...manual].map(c => h('tr', null, h('td', null, c.name), h('td', { class: `ph-res ${c.result}` }, c.result), h('td', { class: 'ph-muted' }, c.detail))),
-      )
+    const mark = (r: Check['result']) => pill(r, r === 'yes' ? 'ok' : r === 'no' ? 'danger' : 'off')
+    const draw = () => render(rows, [...auto, ...manual].map(c => row({ title: c.name, sub: c.detail || null, trailing: mark(c.result) })))
     const report = async () => {
       const body = { env: environment(), checks: [...auto, ...manual] }
-      if (!api) return void (status.textContent = 'Not set up, so the report stays on this phone.')
+      if (!api) return void (status.textContent = 'Not connected: the report stays on this phone.')
       try {
         await api.sendProbe(body)
-        status.textContent = 'Report sent to the laptop (GET /probe).'
+        status.textContent = 'Report sent to the laptop.'
       } catch (e) {
         status.textContent = e instanceof ApiError ? e.message : 'Couldn’t send the report.'
       }
@@ -477,16 +537,12 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       const text = e.clipboardData?.getData('text/plain') ?? ''
       setManual({ name: 'Paste into a text box', result: text ? 'yes' : 'no', detail: `${text.length} characters` })
     })
-    render(
-      main,
-      h('a', { href: '#/', class: 'ph-back' }, '‹ Back'),
-      h('h1', null, 'Phone check'),
-      h('p', { class: 'ph-muted' }, 'What this screen can do. The report goes to the laptop so the upload design can rely on it.'),
-      h('table', { class: 'ph-table' }, rows),
-      h('div', { class: 'ph-row' }, h('button', { class: 'primary', onclick: () => fileIn.click() }, 'Try picking a PDF'), fileIn),
-      paste,
-      status,
+    const screen = page(
+      topBar({ back: api ? '#/' : '#/setup', backLabel: api ? 'Pitches' : 'Connect to your laptop' }),
+      sheet(screenTitle('Phone check'), status, rows, field('Try a paste', paste), actions(primaryButton('Try picking a PDF', () => fileIn.click())), fileIn),
     )
+    screen.classList.add('hm-dense')
+    render(main, screen)
     auto = await automaticChecks(opts.host, conn?.service ?? null)
     draw()
     await report()
@@ -502,29 +558,33 @@ function injectStyles() {
   const style = h('style', { id: 'ph-style' })
   style.textContent = `
     ${FONT_FACE}
-    /* After Even Realities (the lens: green HUD on a dot grid), Subvocal (soft rounded surfaces, sage-tinted
-       darks, pill buttons, words that type in) and Rokid (a quiet gradient glow). Green belongs to the glasses;
-       white pills are actions; red only deletes or ends. */
-    html, body { background: #0d0f0e !important; }
-    #phone { --bg: #0d0f0e; --surface: #161917; --surface-2: #1d211f; --line: rgba(255,255,255,0.075); --line-2: rgba(255,255,255,0.12);
-      --text: #eef2ee; --muted: #98a19a; --faint: #69716b; --hud: #4dff88; --hud-soft: #b6ffcf; --lime: #e4ff3a;
+    /* Black, one green, white text (DESIGN.md). Green belongs to the glasses and the one main action; red only
+       deletes, ends or errs; amber only marks a status dot. The tokens below are the design system's. */
+    html, body { background: #000 !important; }
+    #phone { --bg: #000; --sheet: #0c0f0e; --surface: #0c0f0e; --surface-2: #151917; --line: rgba(255,255,255,0.08); --line-2: rgba(255,255,255,0.12);
+      --text: #f2f5f3; --muted: #8b938d; --faint: #5d655f; --hud: #4dff88; --hud-soft: #b6ffcf; --lime: #4dff88;
       --warn: #f3c969; --danger: #ff8f85; --r: 22px; --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+      position: relative; display: block;
       font-family: 'Inter Variable', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 15px; line-height: 1.45;
       color: var(--text); letter-spacing: -0.006em; font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; }
-    #app { background: radial-gradient(90% 38% at 50% -6%, rgba(77,255,136,0.10), transparent 70%), radial-gradient(60% 30% at 105% 2%, rgba(140,200,255,0.07), transparent 70%), #0d0f0e; min-height: 100%; }
+    #app { background: #000; min-height: 100%; }
+    /* A design-system screen (ui.ts page()) fills the viewport edge to edge: no page padding around it. */
+    #app:has(.ui-screen) { padding: 0; }
+    .ph-main:has(> .ui-screen) { display: block; }
     .ph-ic { flex: none; vertical-align: -3px; }
-    .ph-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0 18px; min-height: 24px; }
-    .ph-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; color: var(--text); text-decoration: none; letter-spacing: -0.015em; }
-    .ph-brand::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--hud); box-shadow: 0 0 12px rgba(77,255,136,0.7); }
-    .ph-pills { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+    /* The header is only a status pill, top centre, when something is wrong (drawHeader). */
+    .ph-head { position: absolute; z-index: 4; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; pointer-events: none; }
+    .ph-head:empty { display: none; }
+    /* A screen not yet on the design system keeps the pill clear of its first line. */
+    #phone:has(> .ph-head:not(:empty)) .ph-main:not(:has(> .ui-screen)) { padding-top: 36px; }
     .ph-pill { font: 500 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; justify-self: start; }
     .ph-pill.ok { color: var(--hud); } .ph-pill.warn { color: var(--warn); } .ph-pill.off { color: var(--faint); }
     .ph-main { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
     .ph-card, .ph-grid, .ph-tabbody { grid-template-columns: minmax(0, 1fr); }
-    .ph-main h1 { font-size: 32px; line-height: 1.08; font-weight: 560; margin: 2px 0 0; letter-spacing: -0.035em; }
+    .ph-main h1 { font-size: 28px; line-height: 1.12; font-weight: 600; margin: 2px 0 0; letter-spacing: -0.035em; }
     .ph-main h2 { font: 500 11px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0; }
     .ph-lede { margin: -8px 0 0; color: var(--muted); font-size: 16px; line-height: 1.4; letter-spacing: -0.01em; }
-    .ph-card { display: grid; gap: 12px; background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.012)), var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; color: var(--text); }
+    .ph-card { display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; color: var(--text); }
     .ph-card > p { margin: 0; }
     .ph-link { text-decoration: none; color: inherit !important; }
     .ph-notice { background: rgba(77,255,136,0.08); border-color: rgba(77,255,136,0.22); color: var(--hud-soft); }
@@ -552,7 +612,7 @@ function injectStyles() {
     .ph-main button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.06); font-weight: 550; letter-spacing: -0.01em; cursor: pointer; transition: transform .15s, background .2s, opacity .2s; }
     .ph-main button:active { transform: scale(0.98); }
     .ph-main button:disabled { opacity: .5; }
-    .ph-main button.primary { background: var(--text); color: #0d0f0e; border-color: transparent; font-weight: 600; box-shadow: 0 8px 24px -12px rgba(238,242,238,0.45); }
+    .ph-main button.primary { background: var(--hud); color: #000; border-color: transparent; font-weight: 600; box-shadow: 0 10px 28px -14px rgba(77,255,136,0.6); }
     .ph-main input, .ph-main textarea, .ph-main select { border-radius: 14px; border: 1px solid var(--line-2); background: rgba(0,0,0,0.25); padding: 12px 14px; }
     .ph-main input:focus, .ph-main textarea:focus, .ph-main select:focus { outline: none; border-color: rgba(77,255,136,0.6); box-shadow: 0 0 0 3px rgba(77,255,136,0.12); }
     .ph-main input::placeholder, .ph-main textarea::placeholder { color: var(--faint); }
@@ -759,15 +819,57 @@ function injectStyles() {
     .lens.lz-large .lens-label { font-size: 13px; } .lens.lz-xl .lens-label { font-size: 15px; }
     .ph-main button.ph-hold { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
     .ph-hold > :not(.ph-hold-fill) { position: relative; }
-    .ph-hold-fill { position: absolute; inset: 0; background: rgba(255,143,133,0.25); transform: scaleX(0); transform-origin: left; }
+    .ph-hold-fill { position: absolute; inset: 0; background: rgba(255,143,133,0.25); transform: scaleX(0); transform-origin: left; transition: transform var(--m-fast, 160ms) var(--m-exit, ease-in); }
     .ph-hold.holding .ph-hold-fill { transform: scaleX(1); transition: transform .6s linear; }
-    /* A screen settles in: transform and opacity only, short, and off for reduced motion. */
-    .ph-main > * { animation: ph-rise .42s cubic-bezier(.2,.75,.2,1) both; }
-    .ph-main > *:nth-child(2) { animation-delay: .035s; } .ph-main > *:nth-child(3) { animation-delay: .07s; } .ph-main > *:nth-child(4) { animation-delay: .105s; } .ph-main > *:nth-child(n+5) { animation-delay: .14s; }
-    @keyframes ph-rise { from { opacity: 0; transform: translateY(10px); } }
+    /* Screens come in through motion.ts (screenMotion), on real navigation only: no CSS entrance here. */
     @keyframes ph-blink { 50% { opacity: 0; } }
     @keyframes ph-pulse { 50% { opacity: .35; } }
-    @media (prefers-reduced-motion: reduce) { .ph-main > *, .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after, .ph-live-dot.wait { animation: none !important; } }
+    @media (prefers-reduced-motion: reduce) { .ph-main .ph-orb::after, .lens-dot, .lens-cue.typing::after, .ph-live-dot.wait { animation: none !important; } }
   `
   document.head.appendChild(style)
+}
+
+/** The home flow's own styles (home, the pitch shell, delete, phone check), injected once. */
+function ensureHomeStyles() {
+  if (document.getElementById('ph-home-style')) return
+  const style = h('style', { id: 'ph-home-style' })
+  style.textContent = `
+    /* Home: the glasses' state as one pill under the hero (a link while a pitch runs). */
+    .hm-status { display: flex; align-items: center; justify-content: center; gap: 2px; margin: -6px 0 14px; min-height: 32px; }
+    #phone a.hm-pill-link { display: inline-flex; align-items: center; gap: 2px; color: var(--hud); text-decoration: none; }
+    .hm-status .ui-info { position: relative; }
+    .hm-status .ui-info p { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); transform-origin: 0 0; width: max-content; max-width: 260px; z-index: 2; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); text-align: center; }
+    /* The pitch shell: back, ⚙, ⋯; the title; the stepper; then the step's own content. */
+    .hm-pitch-head { display: grid; gap: 10px; padding: 2px 20px 14px; }
+    #phone .hm-pitch-head h1.hm-pitch-title { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+    .hm-pitch-head .ui-oneliner { margin: -6px 0 0; }
+    .hm-pitch-kicker { margin: 0 0 -6px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hm-pitch-head .ui-pill { justify-self: start; }
+    .hm-flash { padding: 0 20px 10px; }
+    .hm-body { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 0 16px 24px; }
+    .hm-body > .ui-sheet { margin-left: -16px; margin-right: -16px; margin-bottom: -24px; }
+    .ui-screen > .ph-donebar { margin: 0; padding-left: 16px; padding-right: 16px; }
+    #phone .ui-icon.hm-has-dot { position: relative; }
+    #phone .ui-icon.hm-has-dot::after { content: ''; position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--hud); box-shadow: 0 0 8px rgba(77,255,136,0.8); }
+    /* Delete: a quiet red text button; the warning only once it's armed. */
+    .hm-delete { display: grid; justify-items: center; gap: 4px; padding-top: 8px; }
+    #phone button.hm-delete-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; border: 0; background: none; box-shadow: none; color: var(--danger); font-size: 14px; font-weight: 500; }
+    .hm-delete-hint { margin: 0; font-size: 13px; color: var(--muted); text-align: center; animation: m-drop var(--m-base) var(--m-ease); }
+    .hm-confirm { gap: 10px; padding: 18px 18px calc(14px + env(safe-area-inset-bottom)); }
+    .hm-confirm-title { margin: 4px 6px 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+    .hm-confirm-line { margin: -4px 6px 6px; font-size: 14px; color: var(--muted); }
+    #phone button.hm-confirm-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; border-radius: 999px; border: 0; background: rgba(255,143,133,0.14); color: var(--danger); font-size: 16px; font-weight: 600; }
+    /* Dense screens (phone check): the sheet starts under the top bar. */
+    .hm-dense > .ui-sheet { margin-top: 8px; flex: 1; }
+    .hm-probe-status { margin: -6px 0 0; }
+    .hm-dense .ui-row .ui-row-sub { white-space: normal; }
+  `
+  document.head.appendChild(style)
+}
+
+/** A shell command in a message never breaks across lines (it wraps at its hyphen otherwise). */
+function keepCommand(text: string): (string | HTMLElement)[] {
+  const cmd = 'npm run phone-setup'
+  const at = text.indexOf(cmd)
+  return at < 0 ? [text] : [text.slice(0, at), h('span', { class: 'ph-nowrap' }, cmd), text.slice(at + cmd.length)]
 }

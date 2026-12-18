@@ -91,6 +91,9 @@ export interface ApiWorld {
   afterStart: 'starting' | 'live'
   /** Overrides and extra routes, checked first, in order. */
   routes: MockRoute[]
+  /** By talk_id: when this phone last opened the pitch (the home list's "Opened …" line and order). Written to
+   *  localStorage `phone.opened` before mount (frame.ts), unless the state's own `storage` sets it. */
+  opened: Record<string, string>
 }
 
 // ── fixed ids and times ─────────────────────────────────────────────────────
@@ -106,6 +109,11 @@ export const OLDER_SESSION = 'sess-campus-1'
 const NOW = Date.now()
 /** An ISO time `min` minutes ago. */
 export const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+/** An ISO time `days` calendar days ago at a local clock time (so "yesterday" is yesterday at any hour). */
+export const daysAgoAt = (days: number, hour: number, minute = 0) => {
+  const d = new Date(NOW)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, hour, minute).toISOString()
+}
 
 // ── settings ────────────────────────────────────────────────────────────────
 
@@ -414,7 +422,8 @@ export function world(over: Partial<ApiWorld> = {}): ApiWorld {
     glasses: glassesReady(),
     lensEvents: { [RUN_SESSION]: liveCueEvents() },
     settings: { [CAMPUS]: settingsDoc('standard') },
-    defaultSettings: settingsDoc('standard'),
+    // As notes-service answers before anyone saved defaults: the built-in Standard, saved: false.
+    defaultSettings: settingsDoc('standard', false),
     sessions: {
       [CAMPUS]: [
         { session_id: PAST_SESSION, talk_id: CAMPUS, state: 'ended', started_at: ago(60 * 20), ended_at: ago(60 * 20 - 4), notes: 1, review: true },
@@ -435,6 +444,8 @@ export function world(over: Partial<ApiWorld> = {}): ApiWorld {
     notion: { configured: false },
     afterStart: 'live',
     routes: [],
+    // Varied "Opened …" lines: today, yesterday, a date. GreenGrid was never opened here (made an hour ago): "Added today".
+    opened: { [CAMPUS]: ago(12), 'talk-thesis': daysAgoAt(1, 18, 40), 'talk-club': daysAgoAt(4, 16, 5) },
   }
   return { ...base, ...over }
 }

@@ -6,7 +6,9 @@ import { ApiError, type PhoneApi, type SourceDetail, type SourceSummary, type So
 import { h, render } from './dom'
 import { toBase64 } from './voice'
 import { doneBar, openEdits } from './done'
-import { icon } from './icons'
+import { actions, emptyState, fieldMessage, info, list, note, oneLiner, overflowMenu, page, pill, primaryButton, row, screenTitle, sheet, textButton, topBar } from './ui'
+import { glassesHero } from './hero'
+import { buttonRow, ensureDeckStyles, heroEmpty, smallButton, thumb } from './deck-ui'
 import { ExtractError, nameFromFile, pasteToUnits, unitStatus, type Unit } from './extract'
 import { docxToUnits, formatOf, pptxToUnits, type DocxLib, type ZipLib } from './office'
 
@@ -23,13 +25,6 @@ const talkPath = (c: MaterialContext) => `#/talk/${encodeURIComponent(c.talkId)}
 /** After saving a file: the source's screen, or where the caller asked to go. */
 const afterSave = (c: MaterialContext, sourceId: string, read: string) =>
   c.go(c.next ? c.next(sourceId, read) : `${talkPath(c)}/source/${encodeURIComponent(sourceId)}?read=${encodeURIComponent(read)}`)
-const FORMATS: Array<[string, string, 'yes' | 'soon' | 'no']> = [
-  ['Your pitch deck as a PDF (export it from Slides, Keynote or Canva)', 'read slide by slide', 'yes'],
-  ['PowerPoint (.pptx)', 'slide by slide; speaker notes kept as your notes', 'yes'],
-  ['Word (.docx)', 'read paragraph by paragraph', 'yes'],
-  ['Pasted text (script, bullet points)', 'read paragraph by paragraph', 'yes'],
-  ['Pages that are only pictures', 'can’t be read: type their text on the page', 'no'],
-]
 
 /** One line saying what was read, e.g. "7 slides: 5 with text, 1 image only, 1 empty". */
 export function summary(units: Unit[]): string {
@@ -41,40 +36,46 @@ export function summary(units: Unit[]): string {
   return `${units.length} ${noun}${units.length === 1 ? '' : 's'}: ${parts.join(', ')}${notes ? ` (${notes} speaker note${notes === 1 ? '' : 's'})` : ''}`
 }
 
-/** The Material tab: add material, and every source with what was read. */
+/** The Deck tab: the files, each a row (cover, name, what was read), and two quiet ways to add another.
+ *  With nothing added yet, one job: upload the deck (or paste or type text). */
 export async function materialTab(body: HTMLElement, c: MaterialContext, flash: string | null) {
+  ensureDeckStyles()
   const sources = await c.api.sources(c.talkId)
-  // Back from a file's screen (Done, or a removal): say what happened, in the success colour.
-  const status = h('p', { class: flash ? 'ph-ok' : 'ph-muted', role: 'status' }, flash ?? '')
+  // Back from a file's screen (Done, or a removal): say what happened, in the success colour. Upload
+  // progress ("Reading 3 of 8…") and problems show here too.
+  const status = note(flash ?? '', flash ? 'ok' : 'neutral')
+  status.classList.add('dl-status')
+  if (!sources.length) status.style.textAlign = 'center'
   const pick = filePicker(c, null, status)
+  // One way in for typed words: a pasted script and a one-line fact are the same screen.
+  const paste = () => c.go(`${talkPath(c)}/paste`)
+  if (!sources.length) {
+    render(
+      body,
+      heroEmpty(
+        { title: 'Add your deck', line: 'PDF, PowerPoint or Word.', action: primaryButton('Upload your deck', () => pick.open()) },
+        pick.input,
+        status,
+        h('div', { class: 'dl-quiet-row' }, textButton('Paste or type text', paste)),
+      ),
+    )
+    return
+  }
   render(
     body,
     h(
-      'section',
-      { class: 'ph-card' },
-      h(
-        'div',
-        { class: 'ph-btns stack' },
-        h('button', { class: 'primary', onclick: () => pick.open() }, icon('Upload'), sources.length ? 'Upload another file' : 'Upload your pitch deck'),
-        pick.input,
-      ),
-      h(
-        'div',
-        { class: 'ph-btns' },
-        h('button', { class: 'ph-small', onclick: () => c.go(`${talkPath(c)}/paste`) }, icon('ClipboardPaste', 14), 'Paste text'),
-        h('button', { class: 'ph-small', onclick: () => c.go(`${talkPath(c)}/paste/note`) }, icon('PenLine', 14), 'Add a note'),
-      ),
+      'div',
+      { class: 'dl-tab' },
       status,
+      list(...sources.map(s => sourceRow(c, s))),
       h(
-        'details',
-        null,
-        h('summary', { class: 'ph-muted' }, 'What can I add?'),
-        h('table', { class: 'ph-table' }, h('tbody', null, FORMATS.map(([what, how, ok]) => h('tr', null, h('td', null, what), h('td', { class: `ph-res ${ok === 'yes' ? 'yes' : ok === 'no' ? 'no' : 'unknown'}` }, ok === 'yes' ? 'yes' : ok), h('td', { class: 'ph-muted' }, how))))),
+        'div',
+        { class: 'dl-add' },
+        h('button', { type: 'button', onclick: () => pick.open() }, 'Upload'),
+        h('button', { type: 'button', onclick: paste }, 'Paste or type text'),
       ),
+      pick.input,
     ),
-    sources.length
-      ? h('ul', { class: 'ph-list' }, sources.map(s => sourceCard(c, s)))
-      : h('p', { class: 'ph-muted' }, 'Nothing added yet. No deck handy? ', h('a', { href: `${talkPath(c)}/add/sample-pitch` }, 'Use the sample pitch')),
   )
 }
 
@@ -114,7 +115,7 @@ function wordPages(c: MaterialContext, s: SourceDetail) {
 }
 /** For a Word file shown as pages, its paragraphs (what the assistant reads) fold under them. */
 function wrapForWord(s: SourceDetail, list: HTMLElement) {
-  return s.format === 'docx' && s.file ? h('details', { class: 'ph-ai-text' }, h('summary', null, `What the AI reads · ${s.units.length} part${s.units.length === 1 ? '' : 's'}`), list) : list
+  return s.format === 'docx' && s.file ? h('details', { class: 'ph-ai-text dl-fold' }, h('summary', null, 'The text it reads'), list) : list
 }
 
 /** A page's picture, fetched a few at a time so a long deck doesn't flood the laptop. */
@@ -140,19 +141,22 @@ function pagePicture(c: MaterialContext, s: SourceDetail, idx: number, u: Source
   return img
 }
 
-function sourceCard(c: MaterialContext, s: SourceSummary) {
-  return h(
-    'li',
-    null,
-    h(
-      'a',
-      { class: 'ph-card ph-link', href: `${talkPath(c)}/source/${encodeURIComponent(s.source_id)}` },
-      s.cover && h('img', { class: 'ph-page slide ph-cover', src: s.cover, alt: `${s.name}: first page` }),
-      h('div', { class: 'ph-row' }, h('strong', null, s.name), h('span', { class: 'ph-muted' }, `${s.format.toUpperCase()} · ${s.units} part${s.units === 1 ? '' : 's'}${s.revision > 1 ? ` · version ${s.revision}` : ''}`)),
-      s.unreadable > 0 && h('span', { class: 'ph-pill warn' }, `${s.unreadable} can’t be read`),
-      s.cover ? null : s.preview ? h('p', { class: 'ph-preview' }, s.preview) : h('p', { class: 'ph-muted' }, 'No readable text.'),
-    ),
-  )
+const FORMAT_NAME: Record<string, string> = { pdf: 'PDF', pptx: 'PowerPoint', docx: 'Word', text: 'Text' }
+const formatName = (f: string) => FORMAT_NAME[f] ?? f.toUpperCase()
+/** On a file's tile when it has no cover picture. */
+const SHORT_FORMAT: Record<string, string> = { pdf: 'PDF', pptx: 'PPT', docx: 'DOC', text: 'TXT' }
+
+/** One file in the Deck tab: its cover (or a plain tile), its name, one line of what was read. */
+function sourceRow(c: MaterialContext, s: SourceSummary) {
+  return row({
+    href: `${talkPath(c)}/source/${encodeURIComponent(s.source_id)}`,
+    leading: thumb(s.cover, `${s.name}: first page`, SHORT_FORMAT[s.format] ?? s.format.slice(0, 4).toUpperCase()),
+    title: s.name,
+    sub: [
+      `${formatName(s.format)} · ${s.units} part${s.units === 1 ? '' : 's'}${s.revision > 1 ? ` · v${s.revision}` : ''}`,
+      s.unreadable > 0 && h('span', { class: 'dl-warn' }, ` · ${s.unreadable} can’t be read`),
+    ],
+  })
 }
 
 /** A hidden file input that reads a PDF and saves it (new source, or a new revision of `replace`). */
@@ -244,92 +248,89 @@ async function savePdf(c: MaterialContext, data: ArrayBuffer, name: string, repl
   }
 }
 
-/** Paste text: a new source, a speaker note, or (with `replaceId`) a new revision. */
+/** Its first line, as a file name: what you pasted or typed names itself (rename it on its own screen). */
+export function nameFromText(value: string): string {
+  const first = value.trim().split('\n')[0].replace(/^notes:\s*/i, '').trim()
+  if (!first) return 'Pasted text'
+  return first.length > 40 ? `${first.slice(0, 39).trimEnd()}…` : first
+}
+
+/** Paste or type text: a script, a fact in your own words (the old "note" route lands here too), or
+ *  (with `replace`) a new version of a pasted file. One box; it names itself from its first line. */
 export async function pasteScreen(main: HTMLElement, c: MaterialContext, mode: 'text' | 'note' | { replace: string }) {
+  ensureDeckStyles()
   const replacing = typeof mode === 'object' ? await c.api.source(c.talkId, mode.replace) : null
-  const name = h('input', { value: replacing?.name ?? (mode === 'note' ? 'Speaker note' : 'Pasted text'), maxLength: 120 })
   const text = h('textarea', {
-    rows: 12,
-    placeholder: mode === 'note' ? 'A fact or correction in your own words, e.g. “We now have 31 paying customers.”' : 'Paste your script or notes. Leave a blank line between paragraphs. Start a paragraph with “Notes:” for your own reminders.',
+    rows: 7,
+    'aria-label': 'Text',
+    placeholder: 'Paste your script, or type a fact like “We now have 31 paying customers.”',
   })
   if (replacing) text.value = replacing.units.map(u => (u.kind === 'speaker_notes' ? `Notes: ${u.text}` : u.text)).join('\n\n')
-  const count = h('p', { class: 'ph-muted', role: 'status' })
+  const count = h('p', { class: 'dl-sub', role: 'status' })
   const update = () => {
     const units = pasteToUnits(text.value)
     const notes = units.filter(u => u.kind === 'speaker_notes').length
-    count.textContent = units.length ? `${units.length} paragraph${units.length === 1 ? '' : 's'}${notes ? `, ${notes} of them your notes` : ''}` : 'Nothing to save yet.'
+    count.textContent = units.length ? `${units.length} paragraph${units.length === 1 ? '' : 's'}${notes ? ` · ${notes} note${notes === 1 ? '' : 's'}` : ''}` : ''
   }
   text.addEventListener('input', update)
   update()
-  const status = h('p', { class: 'ph-muted', role: 'status' })
+  const textMsg = fieldMessage()
+  const status = note('')
+  const save = async () => {
+    const units = pasteToUnits(text.value)
+    textMsg.textContent = ''
+    if (!units.length) return void (textMsg.textContent = 'Paste or type something first.')
+    status.className = 'ui-note neutral'
+    status.textContent = 'Saving…'
+    try {
+      const name = replacing?.name ?? nameFromText(text.value)
+      const saved = await c.api.putSource(c.talkId, { ...(replacing ? { source_id: replacing.source_id } : {}), name, format: 'text', units: units as SourceUnit[] })
+      c.go(`${talkPath(c)}/source/${encodeURIComponent(saved.source_id)}?read=${encodeURIComponent(summary(units))}`)
+    } catch (err) {
+      status.className = 'ui-note danger'
+      status.textContent = err instanceof ApiError ? err.message : 'Couldn’t save that.'
+    }
+  }
   render(
     main,
-    h('a', { href: replacing ? `${talkPath(c)}/source/${encodeURIComponent(replacing.source_id)}` : `${talkPath(c)}/material`, class: 'ph-back' }, '‹ Back'),
-    h('h1', null, replacing ? `Replace “${replacing.name}”` : mode === 'note' ? 'Add a note' : 'Paste text'),
-    h('label', null, 'Name', name),
-    text,
-    count,
-    h(
-      'div',
-      { class: 'ph-btns' },
-      h(
-        'button',
-        {
-          class: 'primary',
-          onclick: async () => {
-            const units = pasteToUnits(text.value)
-            if (!units.length) return void (status.textContent = 'Paste some text first.')
-            if (!name.value.trim()) return void (status.textContent = 'Give it a name.')
-            status.textContent = 'Saving…'
-            try {
-              const saved = await c.api.putSource(c.talkId, { ...(replacing ? { source_id: replacing.source_id } : {}), name: name.value.trim(), format: 'text', units: units as SourceUnit[] })
-              c.go(`${talkPath(c)}/source/${encodeURIComponent(saved.source_id)}?read=${encodeURIComponent(summary(units))}`)
-            } catch (err) {
-              status.textContent = err instanceof ApiError ? err.message : 'Couldn’t save that.'
-            }
-          },
-        },
-        replacing ? 'Save as a new version' : 'Save',
+    page(
+      topBar({ back: replacing ? `${talkPath(c)}/source/${encodeURIComponent(replacing.source_id)}` : `${talkPath(c)}/material`, backLabel: replacing ? replacing.name : 'Deck' }),
+      glassesHero({ size: 'large' }),
+      sheet(
+        screenTitle(replacing ? 'New version' : 'Paste or type text'),
+        h('div', { class: 'ui-field' }, text, textMsg),
+        h('div', { class: 'dl-hint' }, count, info('Start a paragraph with “Notes:” for your own reminders.', 'Notes')),
+        status,
+        actions(primaryButton(replacing ? 'Save as a new version' : 'Save', () => void save())),
       ),
     ),
-    status,
   )
 }
 
-/** One source: every unit as it was read; rename, replace, remove. */
 /** P3: a page that is only a picture can be filled in by typing (or pasting) its words. Saving makes a
  *  new version of the source with that page readable; the file itself isn't touched. */
-function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTMLElement) {
-  const box = h('div', { class: 'ph-grid' })
-  const closed = () => (
-    box.classList.remove('ph-editing'),
-    render(
-      box,
-      h('p', { class: 'ph-muted ph-flat' }, 'A picture: its words aren’t used.'),
-      h('button', { class: 'ph-small', onclick: open }, icon('PenLine', 15), 'Type this page’s text'),
-    )
-  )
+function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTMLElement, from: string | null = null) {
+  const box = h('div', { class: 'dl-type' })
+  const closed = () => (box.classList.remove('ph-editing'), render(box, buttonRow(smallButton('Type its text', open, 'ghost'))))
   function open() {
     box.classList.add('ph-editing')
-    const text = h('textarea', { rows: 4, placeholder: 'What the page says, e.g. “Revenue doubled each quarter.”', 'aria-label': `Text of ${u.ref}` })
+    const text = h('textarea', { rows: 4, placeholder: 'What the page says', 'aria-label': `Text of ${u.ref}` })
     render(
       box,
-      text,
-      h(
-        'div',
-        { class: 'ph-btns' },
-        h('button', { class: 'primary', onclick: async () => {
+      h('div', { class: 'dl-edit' }, text),
+      buttonRow(
+        smallButton('Save as a new version', async () => {
           const value = text.value.trim()
           if (!value) return
           try {
             const units = s.units.map(x => (x.ref === u.ref ? { ...x, text: value.slice(0, 20_000), readable: true } : x))
             await c.api.putSource(c.talkId, { source_id: s.source_id, name: s.name, format: s.format as 'pdf' | 'text' | 'pptx' | 'docx', units })
-            c.go(`${talkPath(c)}/source/${encodeURIComponent(s.source_id)}?read=${encodeURIComponent(`${u.ref} typed in · version ${s.revision + 1}`)}&at=${encodeURIComponent(u.ref)}`)
+            c.go(`${talkPath(c)}/source/${encodeURIComponent(s.source_id)}?read=${encodeURIComponent(`${u.ref} typed in · version ${s.revision + 1}`)}&at=${encodeURIComponent(u.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`)
           } catch (err) {
             status.textContent = err instanceof ApiError ? err.message : 'Couldn’t save it.'
           }
-        } }, 'Save as a new version'),
-        h('button', { onclick: closed }, 'Cancel'),
+        }, 'go'),
+        smallButton('Cancel', closed),
       ),
     )
     text.focus()
@@ -338,90 +339,132 @@ function typeIn(c: MaterialContext, s: SourceDetail, u: SourceUnit, status: HTML
   return box
 }
 
-export async function sourceScreen(main: HTMLElement, c: MaterialContext, sourceId: string, flash: string | null, at: string | null = null) {
+/** One source: every part as it was read (a slide's picture, its text folded under it); rename, replace, remove. */
+export async function sourceScreen(main: HTMLElement, c: MaterialContext, sourceId: string, flash: string | null, at: string | null = null, from: string | null = null) {
+  ensureDeckStyles()
+  // Opened from a slide link (What it learned, Facts that disagree, the review): back and Done return there.
+  const deck = `${talkPath(c)}/material`
+  const origin = from && /^#\/(talk|review)\/[^?]+$/.test(from) && from !== deck ? from : null
+  const back = origin ?? deck
+  const backLabel = !origin ? 'Deck' : origin.endsWith('/conflicts') ? 'Facts that disagree' : origin.endsWith('/outline') ? 'What it learned' : origin.startsWith('#/review/') ? 'Review' : 'Back'
   let s: SourceDetail
   try {
     s = await c.api.source(c.talkId, sourceId)
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return render(main, h('a', { href: `${talkPath(c)}/material`, class: 'ph-back' }, '‹ Deck'), h('div', { class: 'ph-card' }, 'This source was removed.'))
+    if (err instanceof ApiError && err.status === 404)
+      return render(main, page(topBar({ back, backLabel }), glassesHero({ size: 'large' }), sheet(emptyState({ title: 'File removed', line: 'It’s no longer in this pitch.', action: { label: 'Back to Deck', href: deck } }))))
     throw err
   }
-  // `flash` is set right after saving (the summary itself is in the line above).
-  const status = h('p', { class: 'ph-ok', role: 'status' }, flash ? 'Saved.' : '')
+  // `flash` is set right after saving (the summary itself is in the line under the name). Then the sheet
+  // starts low under a big SAVED, and scrolling slides it up over the word. A save that lands on one
+  // slide (`at`, typed-in text) jumps to that slide instead, so it says Saved in the sheet.
+  const savedHero = flash && !at ? h('div', { class: 'dl-saved', role: 'status' }, h('span', null, 'Saved')) : null
+  const status = note(flash && at ? 'Saved.' : '', 'ok')
   const pick = filePicker(c, s, status)
-  const name = h('input', { value: s.name, maxLength: 120, 'aria-label': 'Name' })
+  const name = h('input', { value: s.name, maxLength: 120, 'aria-label': 'Name', class: 'dl-title-input', enterkeyhint: 'done' })
+  // Renames as you leave the name (or press Enter); Done saves it too.
+  const rename = async () => {
+    const typed = name.value.trim()
+    if (!typed || typed === s.name) return
+    try {
+      await c.api.renameSource(c.talkId, s.source_id, typed)
+      s = { ...s, name: typed }
+      status.className = 'ui-note ok'
+      status.textContent = 'Renamed.'
+    } catch (err) {
+      status.className = 'ui-note danger'
+      status.textContent = err instanceof ApiError ? err.message : 'Couldn’t rename it.'
+    }
+  }
+  name.addEventListener('change', () => void rename())
+  name.addEventListener('keydown', e => e.key === 'Enter' && name.blur())
   let removeArmed = false
-  const remove = h('button', { class: 'danger' }, 'Remove from this talk')
-  const removeMsg = h('p', { class: 'ph-warn-text', role: 'status' })
-  remove.addEventListener('click', async () => {
+  const removeMsg = note('', 'warn')
+  const remove = textButton('Remove file', async () => {
     if (!removeArmed) {
       removeArmed = true
       remove.textContent = 'Tap again to remove'
-      removeMsg.textContent = 'The assistant will stop using it, even facts it already took from it.'
+      removeMsg.textContent = 'The assistant stops using it.'
       return
     }
     try {
       await c.api.removeSource(c.talkId, s.source_id)
-      c.go(`${talkPath(c)}/material?flash=${encodeURIComponent(`Removed “${s.name}”.`)}`)
+      c.go(`${deck}?flash=${encodeURIComponent(`Removed “${s.name}”.`)}`)
     } catch (err) {
       removeMsg.textContent = err instanceof ApiError ? err.message : 'Couldn’t remove it.'
     }
-  })
+  }, { danger: true })
   const done = doneBar(async () => {
     const typed = name.value.trim()
     if (typed && typed !== s.name) await c.api.renameSource(c.talkId, s.source_id, typed)
     if (openEdits(main)) return 'Save or close the page text you’re typing first.'
-    c.go(`${talkPath(c)}/material?flash=${encodeURIComponent(`Saved “${typed && typed !== s.name ? typed : s.name}”.`)}`)
+    c.go(origin ?? `${deck}?flash=${encodeURIComponent(`Saved “${typed && typed !== s.name ? typed : s.name}”.`)}`)
     return null
   })
-  const counts = summary(s.units as Unit[])
+  const file = s.format === 'pdf' || s.format === 'pptx' || s.format === 'docx'
+  const units = s.units as Unit[]
+  const unreadable = units.filter(u => unitStatus(u) === 'image_only').length
+  const meta = `${formatName(s.format)} · ${s.units.length} part${s.units.length === 1 ? '' : 's'}${s.revision > 1 ? ` · v${s.revision}` : ''}`
   render(
     main,
-    h('a', { href: `${talkPath(c)}/material`, class: 'ph-back' }, '‹ Deck'),
-    h('div', { class: 'ph-row' }, name, h('button', { onclick: async () => (name.value.trim() && name.value.trim() !== s.name ? (await c.api.renameSource(c.talkId, s.source_id, name.value.trim()), (status.textContent = 'Renamed.')) : null) }, 'Rename')),
-    h('p', { class: 'ph-muted' }, `${s.format.toUpperCase()} · version ${s.revision} · ${counts}`),
-    status,
-    h(
-      'div',
-      { class: 'ph-btns' },
-      s.format === 'pdf' || s.format === 'pptx' || s.format === 'docx'
-        ? h('button', { onclick: () => pick.open() }, `Replace with a new ${s.format === 'pdf' ? 'PDF' : s.format === 'pptx' ? 'PowerPoint' : 'Word file'}`)
-        : h('button', { onclick: () => c.go(`${talkPath(c)}/paste/replace/${encodeURIComponent(s.source_id)}`) }, 'Edit as a new version'),
-      pick.input,
-    ),
-    s.format === 'docx' && s.file ? wordPages(c, s) : null,
-    wrapForWord(
-      s,
-      h(
-      'ol',
-      { class: 'ph-list ph-units' },
-      s.units.map((u, i) => {
-        const st = unitStatus(u as Unit)
-        // A slide or page as it looks (drawn on the phone at upload); the text the assistant uses folds under it.
-        // Pictures are by slide/page number ("notes 3", a PowerPoint's speaker notes, has none).
-        const n = /^(?:slide|page) (\d+)$/.exec(u.ref)
-        const pic = n && s.pages?.includes(Number(n[1]) - 1) ? pagePicture(c, s, Number(n[1]) - 1, u) : null
-        void i
-        return h(
-          'li',
-          { class: `ph-card ph-unit ${st}${pic ? ' has-pic' : ''}`, 'data-ref': u.ref },
-          h('div', { class: 'ph-row' }, h('strong', null, u.ref), st === 'image_only' ? h('span', { class: 'ph-pill warn' }, 'image only · can’t read') : st === 'empty' ? h('span', { class: 'ph-pill' }, 'empty') : u.kind === 'speaker_notes' ? h('span', { class: 'ph-pill' }, 'your notes') : null),
-          pic,
-          st === 'text'
-            ? pic
-              ? h('details', { class: 'ph-ai-text' }, h('summary', null, 'What the AI reads'), h('p', { class: 'ph-unit-text' }, u.text))
-              : h('p', { class: 'ph-unit-text' }, u.text)
-            : st === 'image_only'
-              ? typeIn(c, s, u, status)
-              : null,
-        )
+    page(
+      topBar({
+        back,
+        backLabel,
+        actions: [
+          overflowMenu([
+            file
+              ? { label: `Replace with a new ${s.format === 'pdf' ? 'PDF' : s.format === 'pptx' ? 'PowerPoint' : 'Word file'}`, onclick: () => pick.open() }
+              : { label: 'Edit as a new version', href: `${talkPath(c)}/paste/replace/${encodeURIComponent(s.source_id)}` },
+            { label: 'Rename', onclick: () => (name.focus(), name.select()) },
+          ]),
+        ],
       }),
+      savedHero,
+      sheet(
+        name,
+        oneLiner(meta, unreadable > 0 && h('span', { class: 'dl-warn' }, ` · ${unreadable} can’t be read`)),
+        status,
+        pick.input,
+        s.format === 'docx' && s.file ? wordPages(c, s) : null,
+        wrapForWord(
+          s,
+          h(
+            'ol',
+            { class: 'dl-units ph-units' },
+            s.units.map(u => {
+              const st = unitStatus(u as Unit)
+              // A slide or page as it looks (drawn on the phone at upload); the text the assistant uses folds under it.
+              // Pictures are by slide/page number ("notes 3", a PowerPoint's speaker notes, has none).
+              const n = /^(?:slide|page) (\d+)$/.exec(u.ref)
+              const pic = n && s.pages?.includes(Number(n[1]) - 1) ? pagePicture(c, s, Number(n[1]) - 1, u) : null
+              return h(
+                'li',
+                { class: `ph-unit ${st}${pic ? ' has-pic' : ''}`, 'data-ref': u.ref },
+                h(
+                  'div',
+                  { class: 'dl-unit-head' },
+                  h('span', null, u.ref),
+                  st === 'image_only' ? pill('Can’t read', 'warn') : st === 'empty' ? pill('Empty', 'off') : u.kind === 'speaker_notes' ? pill('Your notes', 'neutral') : null,
+                ),
+                pic,
+                st === 'text'
+                  ? pic
+                    ? h('details', { class: 'ph-ai-text' }, h('summary', null, 'Text'), h('p', { class: 'ph-unit-text' }, u.text))
+                    : h('p', { class: 'ph-unit-text' }, u.text)
+                  : st === 'image_only'
+                    ? typeIn(c, s, u, status, origin)
+                    : null,
+              )
+            }),
+          ),
+        ),
+        // Done: keeps a name typed but not yet saved, then back to the Deck, which says it's saved.
+        done,
+        // Removing is rare and can't be undone: last, quiet, two taps.
+        h('div', { class: 'ui-actions' }, remove, removeMsg),
       ),
     ),
-    // Removing is rare and can't be undone: at the bottom, away from the everyday actions.
-    // Done: keeps a name typed but not yet saved, then back to Material, which says it's saved.
-    done,
-    h('div', { class: 'ph-btns ph-danger-zone' }, remove, removeMsg),
   )
   // `?at=slide 5` opens the source at that part (links from the outline, P4, and the review, P8),
   // and marks it, so the link visibly lands even when everything fits on one screen.
@@ -434,29 +477,31 @@ export async function sourceScreen(main: HTMLElement, c: MaterialContext, source
   }
 }
 
-/** The sample deck or script (public/fixtures), through the same path as a picked file. */
-// 'sample-pitch' is the demo-day deck a student sees first (tools/fixtures/make-demo-day.ts); the others are
-// the older test samples, with a deliberate conflict and unreadable slides (make-fixtures.ts).
-export type SampleKind = 'sample-pitch' | 'sample-deck' | 'sample-script' | 'sample-pptx' | 'sample-docx'
-export const SAMPLES: SampleKind[] = ['sample-pitch', 'sample-deck', 'sample-script', 'sample-pptx', 'sample-docx']
-export const SAMPLE_PITCH_NAME = 'Sample pitch deck · Campus Crate'
-const SAMPLE_TITLE: Record<SampleKind, string> = { 'sample-pitch': 'Sample pitch', 'sample-deck': 'Sample deck', 'sample-script': 'Sample script', 'sample-pptx': 'Sample PowerPoint', 'sample-docx': 'Sample Word file' }
+/** The test samples (public/fixtures, make-fixtures.ts: a deliberate conflict and unreadable slides), through
+ *  the same path as a picked file. Not linked from any screen: dev tools open #/talk/:id/add/<kind>
+ *  (tools/phone-stage.ts, phone-shots.ts, presentation-run.ts). */
+export type SampleKind = 'sample-deck' | 'sample-script' | 'sample-pptx' | 'sample-docx'
+export const SAMPLES: SampleKind[] = ['sample-deck', 'sample-script', 'sample-pptx', 'sample-docx']
+const SAMPLE_TITLE: Record<SampleKind, string> = { 'sample-deck': 'Sample deck', 'sample-script': 'Sample script', 'sample-pptx': 'Sample PowerPoint', 'sample-docx': 'Sample Word file' }
 
 export async function addSample(main: HTMLElement, c: MaterialContext, which: SampleKind, replaceId: string | null) {
-  const status = h('p', { class: 'ph-muted', role: 'status' }, 'Loading the sample…')
-  render(main, h('a', { href: `${talkPath(c)}/material`, class: 'ph-back' }, '‹ Deck'), h('h1', null, SAMPLE_TITLE[which]), status)
+  ensureDeckStyles()
+  const status = note('Loading the sample…')
+  const retry = h('div', { class: 'ui-actions' })
+  render(main, page(topBar({ back: `${talkPath(c)}/material`, backLabel: 'Deck' }), glassesHero({ size: 'large' }), sheet(screenTitle(SAMPLE_TITLE[which]), status, retry)))
   await saveSample(c, which, replaceId, status)
+  // Still here: it didn't save (saving moves on). Say so in red, with one way forward.
+  if (status.isConnected && location.hash.includes('/add/')) {
+    status.className = 'ui-note danger'
+    render(retry, primaryButton('Try again', () => void addSample(main, c, which, replaceId)))
+  }
 }
 
 /** Fetches a sample (public/fixtures) and saves it like a picked file. Shows problems in `status`. */
-export async function saveSample(c: MaterialContext, which: SampleKind, replaceId: string | null, status: HTMLElement) {
+async function saveSample(c: MaterialContext, which: SampleKind, replaceId: string | null, status: HTMLElement) {
   const base = import.meta.env.BASE_URL ?? '/'
   try {
-    if (which === 'sample-pitch') {
-      const res = await fetch(`${base}fixtures/demo-day-pitch.pdf`)
-      if (!res.ok) throw new Error()
-      await savePdf(c, await res.arrayBuffer(), SAMPLE_PITCH_NAME, replaceId, status)
-    } else if (which === 'sample-pptx' || which === 'sample-docx') {
+    if (which === 'sample-pptx' || which === 'sample-docx') {
       // P3: the same deck as PowerPoint (with speaker notes), and the script as Word.
       const res = await fetch(`${base}fixtures/${which === 'sample-pptx' ? 'pitch-deck.pptx' : 'script.docx'}`)
       if (!res.ok) throw new Error()

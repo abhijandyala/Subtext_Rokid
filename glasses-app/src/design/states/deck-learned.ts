@@ -1,10 +1,10 @@
 // Design states: Deck & what it learned. Inside a pitch, in the order a speaker meets it: the Deck tab
-// (#/talk/:id/material) and its add screens (paste, note, sample), one source's screen, What it learned
+// (#/talk/:id/material) and its add screens (paste, note), one source's screen, What it learned
 // (#/talk/:id/outline) with fixes, Facts that disagree (#/talk/:id/conflicts), Team (#/talk/:id/team), and
 // Before you start (#/talk/:id/before-start, from Start's "What's recorded ›"). Each is a DesignState
 // (../types.ts) over the base world (../world.ts): the Campus Crate pitch, changed by the helpers below.
 import type { Correction, SourceDetail, SourceSummary, SourceUnit } from '../../phone/api'
-import { click, open, sleep, typeInto, waitFor } from '../helpers'
+import { click, sleep, typeInto, waitFor } from '../helpers'
 import type { DesignState } from '../types'
 import {
   ABHI,
@@ -139,41 +139,6 @@ async function scriptDocx(): Promise<string> {
   return zip.generateAsync({ type: 'base64' })
 }
 
-/** The sample pitch's PDF (public/fixtures) never arrives, or isn't there. Patches this frame's fetch before
- *  the mock is installed, so the mock passes other URLs on to this. */
-const fixture = (file: string, mode: 'hang' | 'missing'): Edit => () => {
-  const real = window.fetch.bind(window)
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (href.includes(`/fixtures/${file}`)) return mode === 'hang' ? new Promise<Response>(() => {}) : Promise.resolve(new Response('Not found', { status: 404 }))
-    return real(input, init)
-  }
-}
-
-/** A stand-in microphone for "Say it" (voice.ts): getUserMedia and MediaRecorder answer without a real mic.
- *  `finish` false: the clip never ends, so "Recording…" stays. true: a clip ends at once and goes to the
- *  laptop, whose voice route (mock.ts) heard "twelve hundred". */
-const fakeMic = (finish: boolean): Edit => () => {
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) } })
-  class FakeRecorder {
-    state: 'inactive' | 'recording' = 'inactive'
-    mimeType = 'audio/webm'
-    ondataavailable: ((e: { data: Blob }) => void) | null = null
-    onstop: (() => void) | null = null
-    start() {
-      this.state = 'recording'
-      if (finish) setTimeout(() => this.stop(), 50)
-    }
-    stop() {
-      if (!finish || this.state !== 'recording') return
-      this.state = 'inactive'
-      this.ondataavailable?.({ data: new Blob(['clip'], { type: 'audio/webm' }) })
-      this.onstop?.()
-    }
-  }
-  ;(window as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeRecorder
-}
-
 // ── what it learned, conflicts ──────────────────────────────────────────────
 
 const deckRef = (n: number, excerpt: string) => ({ source_id: DECK, revision: 1, ref: `slide ${n}`, excerpt })
@@ -236,10 +201,16 @@ function fakeQr(): string {
 
 // ── steps after mount ───────────────────────────────────────────────────────
 
-/** Press a button on one point of What it learned (`point`: text in that point, e.g. 'Orders · 1,200'). */
+/** Open one point of What it learned and press one of its buttons (`point`: text in that point, e.g. 'Orders · 1,200'). */
 async function onPoint(doc: Document, point: string, label: string) {
-  const li = await waitFor(doc, '.ph-point', point)
-  const b = [...li.querySelectorAll('button')].find(x => x.textContent?.trim() === label)
+  const li = await waitFor(doc, `.ph-point[data-point*="${point}"]`)
+  const find = () => [...li.querySelectorAll('button')].find(x => x.textContent?.trim() === label)
+  // A point's actions show once it's opened (tap the point).
+  if (!find()) {
+    li.querySelector<HTMLElement>('.dl-point-head')?.click()
+    await sleep(60)
+  }
+  const b = find()
   if (!b) throw new Error(`[design] no “${label}” on “${point}”`)
   b.click()
   await sleep(120)
@@ -247,14 +218,14 @@ async function onPoint(doc: Document, point: string, label: string) {
 
 /** Pick the deck in the Deck tab's (hidden) file input, as if chosen in the file picker. */
 async function pickDeck(doc: Document) {
-  const input = await waitFor<HTMLInputElement>(doc, '.ph-card input[type=file]')
+  const input = await waitFor<HTMLInputElement>(doc, '.dl-tab input[type=file]')
   const res = await fetch(`${import.meta.env.BASE_URL}fixtures/demo-day-pitch.pdf`)
   const file = new File([await res.arrayBuffer()], 'Campus-Crate-demo-day.pdf', { type: 'application/pdf' })
   const dt = new DataTransfer()
   dt.items.add(file)
   input.files = dt.files
   input.dispatchEvent(new Event('change'))
-  await waitFor(doc, '.ph-card [role=status]', /Drawing page|Saving/, 15000)
+  await waitFor(doc, '.dl-status', /Drawing page|Saving/, 15000)
 }
 
 /** Click a two-tap button whose first tap reverts after 5 s, and keep it armed (drop that one timer). */
@@ -284,14 +255,6 @@ export const states: DesignState[] = [
     note: 'A new pitch: no files, nothing learned; Done goes home.',
   },
   {
-    id: 'deck-formats-open',
-    group: 'deck-learned',
-    title: 'Deck · what can I add?',
-    route: `${P}/material`,
-    api: using(emptyDeck),
-    after: d => open(d, '.ph-card details', 'What can I add?').then(() => {}),
-  },
-  {
     id: 'deck-uploading',
     group: 'deck-learned',
     title: 'Deck · reading your deck',
@@ -301,41 +264,19 @@ export const states: DesignState[] = [
     note: 'The real PDF read by pdf.js; saving the first page picture never answers, so it stays mid-way.',
   },
   {
-    id: 'deck-sample-loading',
-    group: 'deck-learned',
-    title: 'Sample pitch · loading',
-    route: `${P}/add/sample-pitch`,
-    api: using(emptyDeck, fixture('demo-day-pitch.pdf', 'hang')),
-    note: 'The sample PDF never arrives (this frame never reports ready).',
-  },
-  {
-    id: 'deck-sample-failed',
-    group: 'deck-learned',
-    title: 'Sample pitch · couldn’t load',
-    route: `${P}/add/sample-pitch`,
-    api: using(emptyDeck, fixture('demo-day-pitch.pdf', 'missing')),
-  },
-  {
     id: 'deck-paste-text',
     group: 'deck-learned',
-    title: 'Paste text',
+    title: 'Paste or type text',
     route: `${P}/paste`,
   },
   {
     id: 'deck-paste-filled',
     group: 'deck-learned',
-    title: 'Paste text · script pasted',
+    title: 'Paste or type text · script pasted',
     route: `${P}/paste`,
     after: async d => {
-      await typeInto(d, '.ph-main input', 'Campus Crate · script')
       await typeInto(d, '.ph-main textarea', SCRIPT_PARAS.join('\n\n'))
     },
-  },
-  {
-    id: 'deck-paste-note',
-    group: 'deck-learned',
-    title: 'Add a note',
-    route: `${P}/paste/note`,
   },
   {
     id: 'deck-with-files',
@@ -368,7 +309,14 @@ export const states: DesignState[] = [
     title: 'Source · typing a slide’s text',
     route: `${P}/source/${DECK}`,
     api: using(withGaps),
-    after: d => click(d, '.ph-unit button', 'Type this page’s text').then(() => {}),
+    after: d => click(d, '.ph-unit button', 'Type its text').then(() => {}),
+  },
+  {
+    id: 'deck-source-saved',
+    group: 'deck-learned',
+    title: 'Source · just saved',
+    route: `${P}/source/${DECK}?read=${encodeURIComponent('8 slides: 8 with text')}`,
+    note: 'Right after an upload: a big SAVED on top, the sheet lowered under it. Scrolling slides the sheet up over the word.',
   },
   {
     id: 'deck-source-saved-at',
@@ -413,7 +361,7 @@ export const states: DesignState[] = [
     title: 'Source · remove, tap again',
     route: `${P}/source/${SCRIPT}`,
     api: using(withScript),
-    after: d => click(d, 'button.danger', 'Remove from this talk').then(() => {}),
+    after: d => click(d, 'button.danger', 'Remove file').then(() => {}),
   },
   {
     id: 'deck-flash-removed',
@@ -485,7 +433,7 @@ export const states: DesignState[] = [
     group: 'deck-learned',
     title: 'What it learned · fixing a point',
     route: `${P}/outline`,
-    after: d => onPoint(d, 'Orders · 1,200', 'Fix'),
+    after: d => onPoint(d, 'Orders · 1,200', 'Edit'),
   },
   {
     id: 'learned-fix-readback',
@@ -493,7 +441,7 @@ export const states: DesignState[] = [
     title: 'What it learned · confirm a fix',
     route: `${P}/outline`,
     after: async d => {
-      await onPoint(d, 'Orders · 1,200', 'Fix')
+      await onPoint(d, 'Orders · 1,200', 'Edit')
       await typeInto(d, '.ph-point .ph-editing input', 'Orders · 1,250 a week')
       await click(d, '.ph-point .ph-editing button', 'Check')
     },
@@ -503,7 +451,7 @@ export const states: DesignState[] = [
     group: 'deck-learned',
     title: 'What it learned · stop using a point',
     route: `${P}/outline`,
-    after: d => onPoint(d, 'Next · second dark store', 'Don’t use'),
+    after: d => onPoint(d, 'Next · second dark store', 'Remove'),
   },
   {
     id: 'learned-done-blocked',
@@ -511,7 +459,7 @@ export const states: DesignState[] = [
     title: 'What it learned · Done during a fix',
     route: `${P}/outline`,
     after: async d => {
-      await onPoint(d, 'Orders · 1,200', 'Fix')
+      await onPoint(d, 'Orders · 1,200', 'Edit')
       await click(d, '.ph-donebar button', 'Looks right')
       await waitFor(d, '.ph-donebar [role=status]', 'Finish or cancel')
     },
@@ -572,7 +520,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · confirm a choice',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
-    after: d => click(d, '.ph-option button', 'Use 1,200').then(() => {}),
+    after: d => click(d, '.ph-option button[aria-label^="Use 1,200"]').then(() => {}),
   },
   {
     id: 'conflicts-other-value',
@@ -580,28 +528,7 @@ export const states: DesignState[] = [
     title: 'Facts that disagree · another value',
     route: `${P}/conflicts`,
     api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS])),
-    after: d => click(d, 'button', 'Other value…').then(() => {}),
-  },
-  {
-    id: 'conflicts-voice-recording',
-    group: 'deck-learned',
-    title: 'Facts that disagree · saying a value',
-    route: `${P}/conflicts`,
-    api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(false)),
-    after: d => click(d, '.ph-card button', 'Say it').then(() => {}),
-    note: 'After “Say it”: recording until Done (it stops by itself after 6 s). The microphone is a stand-in here.',
-  },
-  {
-    id: 'conflicts-voice-readback',
-    group: 'deck-learned',
-    title: 'Facts that disagree · what you said',
-    route: `${P}/conflicts`,
-    api: using(withScript, conflicts([ORDERS_CONFLICT, SIGNUPS]), fakeMic(true)),
-    after: async d => {
-      await click(d, '.ph-card button', 'Say it')
-      await waitFor(d, '.ph-readback', 'You said')
-    },
-    note: 'The laptop heard “twelve hundred” and proposes the deck’s 1,200: read back, saved only on Confirm.',
+    after: d => click(d, '.dl-fact button', 'Type a value').then(() => {}),
   },
   {
     id: 'conflicts-stale',
@@ -623,7 +550,7 @@ export const states: DesignState[] = [
       })
     }),
     after: async d => {
-      await click(d, '.ph-option button', 'Use 1,200')
+      await click(d, '.ph-option button[aria-label^="Use 1,200"]')
       await click(d, '.ph-readback button', 'Confirm')
       await waitFor(d, '[role=alert]', 'Telegram')
     },
@@ -670,7 +597,7 @@ export const states: DesignState[] = [
     title: 'Team · adding a presenter',
     route: `${P}/team`,
     after: async d => {
-      await click(d, 'button', '+ Add a presenter')
+      await click(d, 'button', 'Add a presenter')
       const last = [...d.querySelectorAll<HTMLInputElement>('input[aria-label="Presenter name"]')].at(-1)!
       last.value = 'Priya'
       last.dispatchEvent(new Event('input', { bubbles: true }))
@@ -690,8 +617,8 @@ export const states: DesignState[] = [
       const real = win.setTimeout
       win.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => (ms === 1500 ? 0 : (real as (...a: unknown[]) => number)(fn, ms, ...args))) as typeof win.setTimeout
       try {
-        await click(d, 'button.primary', 'Save team and timing')
-        await waitFor(d, 'p', 'Saved. The assistant')
+        await click(d, 'button', 'Save team and timing')
+        await waitFor(d, '.ui-note.ok', 'Saved')
       } finally {
         win.setTimeout = real
       }
@@ -704,7 +631,11 @@ export const states: DesignState[] = [
     title: 'Team · teammate invite',
     route: `${P}/team`,
     api: w => void w.routes.push({ method: 'POST', path: '/talks/:id/invites', reply: { body: { url: 'https://t.me/subtext_notes_bot?start=inv_7Kq2Xb', qr_svg: fakeQr(), expires_at: new Date(Date.now() + 15 * 60_000).toISOString() } } }),
-    after: d => click(d, 'button.primary', 'Invite a teammate').then(() => {}),
+    after: async d => {
+      // With teammates listed, the invite form opens first (one tap), then the invite is made.
+      if (!d.querySelector('.dl-invite-form')) await click(d, 'button', 'Invite a teammate')
+      await click(d, '.dl-invite-form button', 'Invite a teammate')
+    },
     note: 'Checks every 2.5 s for the teammate joining.',
   },
   {

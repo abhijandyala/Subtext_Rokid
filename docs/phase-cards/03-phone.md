@@ -521,6 +521,9 @@ only if Adhvik agrees. Coverage changes come back from him.
   value, "Don't use it." → exclude, in 0.2–1.3 s.
 - Phone read-back: `evidence/p13/phone-readback.jpg`. The clip was fed through the file fallback:
   there's no human voice in this browser.
+- **Dec 17: off the phone.** A conflict card now shows the **Use** buttons and one slim **Type a
+  value**. **Say it** and **Don't use** were taken off the card; the services' `/v0/voice-correction`
+  and `exclude` still work and are tested, they just have no button.
 - Tests in speech-service and notes-service. The audio is never stored or logged.
 
 Correct a conflict by voice, with a read-back (PRD p.8). It needs Adhvik's recognition and a contract

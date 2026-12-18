@@ -2,6 +2,9 @@
 // as main.ts mounts it in a plain browser) with fetch() answered by the fake laptop. It tells the canvas
 // its content height so the iframe can show the whole page.
 import { saveConnection, type Connection } from '../phone/connection'
+import { heroSnapshots } from '../phone/hero'
+import { setMotion } from '../phone/motion'
+import { OPENED_KEY } from '../phone/opened'
 import { mountPhone, type PhoneOptions } from '../phone/phone'
 import { fakeSession } from './helpers'
 import { installMock, SERVICE } from './mock'
@@ -89,6 +92,12 @@ async function boot() {
   document.title = `${state.title} · design`
 
   isolateStorage()
+  // Inside the canvas every frame is a document with its own WebGL context, and the browser keeps only ~16
+  // alive: there the glasses are drawn once and the context handed back. Opened alone, they turn.
+  if (parent !== window) heroSnapshots()
+  // Frames are snapshots: screens, sheets, menus and toasts land in their final state at once (no half-faded
+  // frame). `&motion=1` keeps the app's motion, to watch or record a transition on one frame.
+  setMotion(new URLSearchParams(location.search).get('motion') === '1')
   // The canvas makes each frame as tall as its content, so scrolling into view (review ?at=, source ?at=) or a
   // focus that scrolls would only move the canvas around the frame: keep both inside it.
   Element.prototype.scrollIntoView = function () {}
@@ -104,6 +113,7 @@ async function boot() {
   if (typeof state.api === 'function') w = state.api(w) ?? w
   else if (state.api) w = { ...w, ...state.api }
   installMock(w)
+  if (!state.storage?.[OPENED_KEY] && Object.keys(w.opened ?? {}).length) localStorage.setItem(OPENED_KEY, JSON.stringify(w.opened))
   ;(window as unknown as { __designWorld: ApiWorld }).__designWorld = w // for poking at it from devtools
 
   // The route without a hashchange (mountPhone draws it once it's mounted).

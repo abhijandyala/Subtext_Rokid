@@ -1,12 +1,14 @@
 // Design states: Settings (the Settings tab, #/talk/:id/settings; only in rehearse mode). Each is a
 // DesignState (../types.ts) over the base world (../world.ts), in the order a speaker meets them: a new
 // pitch on their default, the three presets, each folded group open, changes, saving, the lock, errors.
+// Last, the phone-level Settings (#/settings, from Home): the defaults for new pitches.
 import type { DesignState } from '../types'
 import { click, open, sleep, waitFor } from '../helpers'
 import { CAMPUS, settingsDoc, type ApiWorld, type MockRoute } from '../world'
 
 const ROUTE = `#/talk/${CAMPUS}/settings`
-const GROUP = 'details.ph-set-group'
+const DEFAULTS = '#/settings'
+const GROUP = 'details.ph-sx-group'
 
 /** Campus Crate's settings: a preset, saved for this pitch, optionally changed. */
 const withSettings = (preset: 'calm' | 'standard' | 'coach', change?: Parameters<typeof settingsDoc>[2]) => (w: ApiWorld) => {
@@ -20,12 +22,22 @@ const threeChanges = withSettings('standard', s => {
 })
 const route = (r: MockRoute) => (w: ApiWorld) => void w.routes.push(r)
 
-/** Open one folded group by its summary label (Lens, Cues, Timing, Controls; Review sits under More). */
-const openGroup = (label: string) => (d: Document) => open(d, GROUP, label).then(() => {})
+/** Open one folded group by its row label (Lens, Cues, Timing, Controls, Review). */
+const openGroup = (label: string) => async (d: Document) => {
+  const group = await open(d, GROUP, label)
+  // A group low on the page (Timing, Controls, Review) scrolls up to just under the pinned lens preview.
+  const win = d.defaultView
+  const top = group.getBoundingClientRect().top
+  if (!win || top < win.innerHeight * 0.6) return
+  const pinned = d.querySelector('.ph-sx-preview')?.getBoundingClientRect().height ?? 0
+  win.scrollTo(0, win.scrollY + top - pinned - 24)
+}
 
-/** The Reset all toast hides itself after 8 s; a still frame keeps it up until Undo is pressed. */
+/** The toast (Reset all, Save as my default) hides itself after 8 s; a still frame keeps it up until Undo is pressed.
+ *  It shows in place of the buttons that made it, at the bottom of the page: scroll there, as the speaker had. */
 async function keepToast(d: Document) {
   const toast = await waitFor<HTMLElement>(d, '.ph-toast')
+  d.defaultView?.scrollTo(0, d.documentElement.scrollHeight)
   let undone = false
   toast.addEventListener('click', e => ((e.target as Element).closest('button') ? (undone = true) : undefined), true)
   new MutationObserver(() => {
@@ -41,7 +53,7 @@ export const states: DesignState[] = [
     title: 'New pitch · on your default',
     route: ROUTE,
     api: w => void delete w.settings[CAMPUS],
-    note: 'Nothing saved for this pitch yet: the pill reads “Your default”.',
+    note: 'Nothing saved for this pitch yet: the lens caption reads “Your default”.',
   },
   {
     id: 'settings-standard',
@@ -110,12 +122,9 @@ export const states: DesignState[] = [
   {
     id: 'settings-open-review',
     group: 'settings',
-    title: 'More · Review open',
+    title: 'Review open',
     route: ROUTE,
-    after: async d => {
-      await open(d, 'details.ph-more')
-      await open(d, `details.ph-more ${GROUP}`)
-    },
+    after: openGroup('Review'),
     note: 'No filler words yet, so the field shows its placeholder.',
   },
 
@@ -136,7 +145,7 @@ export const states: DesignState[] = [
     route: ROUTE,
     api: threeChanges,
     after: async d => {
-      await click(d, '.ph-btns button', 'Reset all')
+      await click(d, '.ph-sx-foot button', 'Reset all')
       await keepToast(d)
     },
     note: 'The app hides the toast after 8 s; this frame keeps it up.',
@@ -160,8 +169,9 @@ export const states: DesignState[] = [
     route: ROUTE,
     api: withSettings('coach'),
     after: async d => {
-      await click(d, '.ph-btns button', 'Save as my default')
-      await waitFor(d, '.ph-ok', 'Saved as your default')
+      await click(d, '.ph-sx-foot button', 'Save as my default')
+      await waitFor(d, '.ph-toast', 'Saved as your default')
+      await keepToast(d)
     },
   },
   {
@@ -171,8 +181,9 @@ export const states: DesignState[] = [
     route: ROUTE,
     api: route({ method: 'PUT', path: '/settings/default', reply: { status: 500, body: { error: 'internal error' } } }),
     after: async d => {
-      await click(d, '.ph-btns button', 'Save as my default')
-      await waitFor(d, '.ph-warn-text')
+      await click(d, '.ph-sx-foot button', 'Save as my default')
+      await waitFor(d, '.ph-toast.danger')
+      await keepToast(d)
     },
     note: 'The laptop answered 500; the app shows its error text as is.',
   },
@@ -206,5 +217,55 @@ export const states: DesignState[] = [
     route: ROUTE,
     api: route({ method: 'GET', path: '/talks/:id/settings', reply: 'offline' }),
     note: 'The talk loaded, then the laptop dropped.',
+  },
+
+  // ── the defaults for new pitches (#/settings, from Home) ──────────────────
+  {
+    id: 'settings-defaults',
+    group: 'settings',
+    title: 'Defaults · built-in',
+    route: DEFAULTS,
+    note: 'From Home (Settings, or the ⋯ menu). Nobody saved defaults yet: Standard, no save word. No pitch lock, no “Save as my default”.',
+  },
+  {
+    id: 'settings-defaults-saved',
+    group: 'settings',
+    title: 'Defaults · saved',
+    route: DEFAULTS,
+    api: w => void (w.defaultSettings = settingsDoc('coach', true, s => void (s.lens.text_size = 'large'))),
+    after: openGroup('Lens'),
+    note: 'Saved defaults (Coach me, larger text): the caption says Saved. Lens open to show the change dot.',
+  },
+  {
+    id: 'settings-defaults-saving',
+    group: 'settings',
+    title: 'Defaults · saving',
+    route: DEFAULTS,
+    api: route({ method: 'PUT', path: '/settings/default', reply: 'hang' }),
+    after: async d => {
+      await click(d, '.ph-preset', 'Calm')
+      await sleep(800)
+    },
+    note: 'Picked Calm; PUT /settings/default never answers.',
+  },
+  {
+    id: 'settings-defaults-not-saved',
+    group: 'settings',
+    title: 'Defaults · not saved',
+    route: DEFAULTS,
+    api: route({ method: 'PUT', path: '/settings/default', reply: 'offline' }),
+    after: async d => {
+      await click(d, '.ph-preset', 'Calm')
+      await waitFor(d, '.ph-sx-save', 'Not saved')
+    },
+    note: 'Picked Calm while the laptop was unreachable.',
+  },
+  {
+    id: 'settings-defaults-load-error',
+    group: 'settings',
+    title: 'Defaults · couldn’t load',
+    route: DEFAULTS,
+    api: route({ method: 'GET', path: '/settings/default', reply: 'offline' }),
+    note: 'GET /settings/default didn’t answer.',
   },
 ]

@@ -26,9 +26,9 @@ describe('phone connection (P0)', () => {
   it('refuses a link to someone else’s server or with a bad token, and still cleans the address', () => {
     const evil = fromSetupLink(`http://localhost:5173/?service=http%3A%2F%2Fevil.com&phone_token=${TOKEN}`)
     expect(evil.connection).toBeNull()
-    expect(evil.error).toMatch(/won’t use/)
+    expect(evil.error).toMatch(/isn’t this laptop/)
     expect(evil.cleaned).toBe('/')
-    expect(fromSetupLink('http://localhost:5173/?service=http%3A%2F%2Flocalhost%3A8790&phone_token=x').error).toMatch(/token looks wrong/)
+    expect(fromSetupLink('http://localhost:5173/?service=http%3A%2F%2Flocalhost%3A8790&phone_token=x').error).toMatch(/token looks wrong/i)
     expect(fromSetupLink('http://localhost:5173/?autostart=0')).toEqual({ connection: null, cleaned: null, error: null })
   })
 

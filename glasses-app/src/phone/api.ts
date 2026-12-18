@@ -152,6 +152,7 @@ export class PhoneApi {
   lensAction = (id: string, action: 'hide' | 'show') => this.call<null>('POST', `/talks/${encodeURIComponent(id)}/glasses/lens`, { action })
   talkSettings = (id: string) => this.call<SettingsDoc>('GET', `/talks/${encodeURIComponent(id)}/settings`)
   putTalkSettings = (id: string, settings: unknown) => this.call<SettingsDoc>('PUT', `/talks/${encodeURIComponent(id)}/settings`, { settings })
-  defaultSettings = () => this.call<SettingsDoc>('GET', '/settings/default')
+  /** The settings a new pitch starts on (saved: false until someone saved them: the built-in Standard). */
+  getDefaultSettings = () => this.call<SettingsDoc>('GET', '/settings/default')
   putDefaultSettings = (settings: unknown) => this.call<SettingsDoc>('PUT', '/settings/default', { settings })
 }

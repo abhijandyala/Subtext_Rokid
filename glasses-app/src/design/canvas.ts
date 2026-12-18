@@ -1,6 +1,7 @@
 // The design canvas (design.html): every DesignState as a phone-sized frame (an iframe of frame.html), in a
 // row per group, on a pannable, zoomable board like Figma's. Notes on a frame are saved by the dev server
 // (vite.config.ts, /__design/notes → design-notes.json) and show as stickies under it.
+import { SECTIONS } from './sections'
 import { ALL_STATES, GROUPS } from './states'
 import type { DesignState } from './types'
 
@@ -405,54 +406,73 @@ document.addEventListener('pointerdown', e => {
 
 function drawSummary() {
   const n = notes.length
-  $('summary').textContent = `${frames.length} frames in ${GROUPS.length} groups · ${n} note${n === 1 ? '' : 's'}${notesOk ? '' : ' · notes off (restart the dev server)'}`
+  $('summary').textContent = `${frames.length} frames in ${GROUPS.length} groups, ${SECTIONS.length} layouts · ${n} note${n === 1 ? '' : 's'}${notesOk ? '' : ' · notes off (restart the dev server)'}`
 }
 
 // ── build ───────────────────────────────────────────────────────────────────
 
+function addFrame(s: DesignState, num: string, row: HTMLElement) {
+  const iframe = el('iframe', { title: s.title, loading: 'eager' })
+  iframe.width = String(PHONE_W)
+  const screen = el('div', { class: 'screen' }, iframe, el('div', { class: 'placeholder' }, 'Queued…'), el('div', { class: 'fold' }, el('span', {}, '852')), el('div', { class: 'shield', title: 'Double-click to use this screen' }))
+  const openBtn = el('button', { title: 'Open in a new tab' }, '↗')
+  const reloadBtn = el('button', { title: 'Reload this frame' }, '⟳')
+  const noteBtn = el('button', { title: 'Add a note', class: 'note-btn' }, 'Note')
+  const stickies = el('div', { class: 'stickies' })
+  const frameEl = el(
+    'div',
+    { class: 'frame', id: `f-${s.id}` },
+    el(
+      'div',
+      { class: 'frame-label' },
+      el('div', { class: 'frame-head' }, el('span', { class: 'num' }, num), el('span', { class: 'title', title: s.title }, s.title), openBtn, reloadBtn, noteBtn),
+      s.note ? el('div', { class: 'frame-sub', title: s.note }, s.note) : null,
+    ),
+    screen,
+    stickies,
+  )
+  row.append(frameEl)
+  const layer = el('button', { class: 'layer', title: s.id }, el('span', { class: 's' }), el('span', { class: 'n' }, num), el('span', { class: 't' }, s.title))
+  layers.append(layer)
+  const f: Frame = { state: s, num, el: frameEl, screen, iframe, stickies, layer, status: 'queued', timer: null }
+  frames.push(f)
+  queue.push(f)
+  layer.addEventListener('click', () => focusFrame(f))
+  openBtn.addEventListener('click', () => open(frameUrl(s), '_blank'))
+  reloadBtn.addEventListener('click', () => reload(f))
+  noteBtn.addEventListener('click', () => (popFor === f ? closePop() : openPop(f, noteBtn)))
+}
+
 function build() {
+  const byId = new Map(ALL_STATES.map(s => [s.id, s]))
+  const placed = new Set<string>()
   GROUPS.forEach((g, gi) => {
-    const mine = ALL_STATES.filter(s => s.group === g.key)
-    const head = el('div', { class: 'layer-group' }, el('span', {}, `${gi + 1}. ${g.title}`), el('span', {}, String(mine.length)))
+    // This group's sections, plus any state no section lists.
+    const secs = SECTIONS.filter(x => x.group === g.key).map(x => ({ title: x.title, states: x.ids.map(id => byId.get(id)).filter((s): s is DesignState => !!s) }))
+    secs.forEach(x => x.states.forEach(s => placed.add(s.id)))
+    const loose = ALL_STATES.filter(s => s.group === g.key && !SECTIONS.some(x => x.ids.includes(s.id)))
+    if (loose.length) secs.push({ title: 'Unsorted', states: loose })
+    const total = secs.reduce((n, x) => n + x.states.length, 0)
+    const head = el('div', { class: 'layer-group' }, el('span', {}, `${gi + 1}. ${g.title}`), el('span', {}, String(total)))
     layers.append(head)
-    const row = el('div', { class: 'row' })
-    const section = el('section', { class: 'group' }, el('h2', { class: 'group-title' }, `${gi + 1}  ${g.title} `, el('span', {}, `· ${mine.length}`)), row)
-    worldEl.append(section)
+    const group = el('section', { class: 'group' }, el('h2', { class: 'group-title' }, `${gi + 1}  ${g.title} `, el('span', {}, `· ${total}`)))
+    worldEl.append(group)
+    const firstOf = (key: string) => frames.find(f => f.num.startsWith(key))
     head.addEventListener('click', () => {
-      const first = frames.find(f => f.state.group === g.key)
-      if (first) focusFrame(first)
+      const f = firstOf(`${gi + 1}.`)
+      if (f) focusFrame(f)
     })
-    mine.forEach((s, fi) => {
-      const num = `${gi + 1}.${fi + 1}`
-      const iframe = el('iframe', { title: s.title, loading: 'eager' })
-      iframe.width = String(PHONE_W)
-      const screen = el('div', { class: 'screen' }, iframe, el('div', { class: 'placeholder' }, 'Queued…'), el('div', { class: 'fold' }, el('span', {}, '852')), el('div', { class: 'shield', title: 'Double-click to use this screen' }))
-      const openBtn = el('button', { title: 'Open in a new tab' }, '↗')
-      const reloadBtn = el('button', { title: 'Reload this frame' }, '⟳')
-      const noteBtn = el('button', { title: 'Add a note', class: 'note-btn' }, '💬')
-      const stickies = el('div', { class: 'stickies' })
-      const frameEl = el(
-        'div',
-        { class: 'frame', id: `f-${s.id}` },
-        el(
-          'div',
-          { class: 'frame-label' },
-          el('div', { class: 'frame-head' }, el('span', { class: 'num' }, num), el('span', { class: 'title', title: s.title }, s.title), openBtn, reloadBtn, noteBtn),
-          s.note ? el('div', { class: 'frame-sub', title: s.note }, s.note) : null,
-        ),
-        screen,
-        stickies,
-      )
-      row.append(frameEl)
-      const layer = el('button', { class: 'layer', title: s.id }, el('span', { class: 's' }), el('span', { class: 'n' }, num), el('span', { class: 't' }, s.title))
-      layers.append(layer)
-      const f: Frame = { state: s, num, el: frameEl, screen, iframe, stickies, layer, status: 'queued', timer: null }
-      frames.push(f)
-      queue.push(f)
-      layer.addEventListener('click', () => focusFrame(f))
-      openBtn.addEventListener('click', () => open(frameUrl(s), '_blank'))
-      reloadBtn.addEventListener('click', () => reload(f))
-      noteBtn.addEventListener('click', () => (popFor === f ? closePop() : openPop(f, noteBtn)))
+    secs.forEach((sec, si) => {
+      const secNum = `${gi + 1}.${si + 1}`
+      const sub = el('div', { class: 'layer-section' }, el('span', {}, `${secNum}  ${sec.title}`), el('span', {}, String(sec.states.length)))
+      layers.append(sub)
+      sub.addEventListener('click', () => {
+        const f = firstOf(`${secNum}.`)
+        if (f) focusFrame(f)
+      })
+      const row = el('div', { class: 'row' })
+      group.append(el('div', { class: 'subgroup' }, el('h3', { class: 'section-title' }, `${secNum}  ${sec.title} `, el('span', {}, `· ${sec.states.length}`)), row))
+      sec.states.forEach((s, fi) => addFrame(s, `${secNum}.${fi + 1}`, row))
     })
   })
   const dupes = ALL_STATES.map(s => s.id).filter((id, i, a) => a.indexOf(id) !== i)

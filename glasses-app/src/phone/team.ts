@@ -7,6 +7,8 @@ import { ApiError, type Presenter } from './api'
 import { h, render } from './dom'
 import type { PrepContext } from './prep-screens'
 import { copyText } from './review'
+import { list, note, pill, row, textButton } from './ui'
+import { buttonRow, ensureDeckStyles, sectionLabel, smallButton } from './deck-ui'
 
 interface Teammate { user: number; name: string; recipient_presenter_id: string; status: 'active' | 'removed' | 'blocked'; paired_at: string }
 
@@ -15,13 +17,14 @@ const newPresenterId = () => `p-${Math.random().toString(36).slice(2, 10)}`
 const fmt = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${s} s`)
 
 export async function teamTab(body: HTMLElement, c: PrepContext) {
-  render(body, planCard(c), await teammatesCard(c), await speakerTelegram(c))
+  ensureDeckStyles()
+  render(body, h('div', { class: 'dl-tab' }, planCard(c), await teammatesCard(c), await speakerTelegram(c)))
 }
 
 // ── who presents, sections, time limit ──────────────────────────────────────
 function planCard(c: PrepContext): HTMLElement {
   const talk = c.talk
-  const box = h('section', { class: 'ph-card ph-grid' })
+  const box = h('section', { class: 'dl-tab' })
   const people: Array<Presenter & { isNew?: boolean }> = talk.presenters.map(p => ({ ...p }))
   let wearer = talk.wearer_presenter_id ?? people.find(p => p.wears_glasses)?.presenter_id ?? people[0]?.presenter_id ?? ''
   const sections = c.prep.prep?.sections ?? []
@@ -30,7 +33,7 @@ function planCard(c: PrepContext): HTMLElement {
   const budget = new Map((talk.section_budgets ?? []).map(b => [b.title, b.seconds]))
   let limitOn = talk.time_limit_s !== null
   let limitS = talk.time_limit_s ?? 180
-  const msg = h('p', { class: 'ph-muted' })
+  const msg = note('')
   let dirty = false
   const touch = () => {
     dirty = true
@@ -38,10 +41,11 @@ function planCard(c: PrepContext): HTMLElement {
   }
 
   const draw = () => {
+    // A presenter: their name, a "Glasses" toggle (one wearer), and Remove for one just added.
     const rows = people.map((p, i) =>
       h(
         'div',
-        { class: 'ph-row' },
+        { class: 'dl-person' },
         h('input', {
           value: p.name,
           maxLength: 40,
@@ -50,15 +54,20 @@ function planCard(c: PrepContext): HTMLElement {
           oninput: (e: Event) => ((p.name = (e.target as HTMLInputElement).value), touch()),
           onchange: () => draw(), // the section pickers show the new name
         }),
-        h('label', { class: 'ph-inline' }, h('input', { type: 'radio', name: 'wearer', checked: p.presenter_id === wearer, onchange: () => ((wearer = p.presenter_id), touch(), draw()) }), 'wears glasses'),
-        p.isNew && h('button', { class: 'ph-small', onclick: () => (people.splice(i, 1), touch(), draw()) }, 'Remove'),
+        h(
+          'label',
+          { class: 'dl-wear', title: 'Wears the glasses' },
+          h('input', { type: 'radio', name: 'wearer', checked: p.presenter_id === wearer, 'aria-label': `${p.name || 'This presenter'} wears the glasses`, onchange: () => ((wearer = p.presenter_id), touch(), draw()) }),
+          'Glasses',
+        ),
+        p.isNew && smallButton(null, () => (people.splice(i, 1), touch(), draw()), 'ghost', { icon: 'X', aria: 'Remove' }),
       ),
     )
     const sectionRows = sections.map(s =>
       h(
         'div',
-        { class: 'ph-row' },
-        h('span', { class: 'ph-sec-title' }, s.title),
+        { class: 'dl-secrow' },
+        h('span', null, s.title),
         h(
           'select',
           {
@@ -79,7 +88,8 @@ function planCard(c: PrepContext): HTMLElement {
             min: 5,
             max: 3600,
             step: 5,
-            class: 'ph-secs',
+            class: 'dl-num',
+            inputmode: 'numeric',
             value: budget.has(s.title) ? String(budget.get(s.title)) : '',
             placeholder: s.est_duration_s ? `~${s.est_duration_s}` : 'auto',
             'aria-label': `Seconds for ${s.title}`,
@@ -95,27 +105,24 @@ function planCard(c: PrepContext): HTMLElement {
     )
     const sumText = () => {
       const set = sections.reduce((a, s) => a + (budget.get(s.title) ?? 0), 0)
-      return set ? `${fmt(set)} of ${fmt(limitS)} set; the rest is shared.` : 'Leave blank to share the time out.'
+      return set ? `${fmt(set)} of ${fmt(limitS)} set` : 'Blank: share the time out'
     }
-    const sum = h('p', { class: 'ph-muted ph-flat' }, sumText())
+    const sum = h('span', { class: 'dl-sub' }, sumText())
     render(
       box,
-      h('h2', null, 'Who presents'),
-      ...rows,
-      h('div', { class: 'ph-btns' }, h('button', { onclick: () => (people.push({ presenter_id: newPresenterId(), name: '', wears_glasses: false, isNew: true }), touch(), draw()) }, '+ Add a presenter')),
-      h('h2', null, 'Time limit'),
+      sectionLabel('Presenters'),
+      h('div', { class: 'dl-group' }, rows, buttonRow(textButton('Add a presenter', () => (people.push({ presenter_id: newPresenterId(), name: '', wears_glasses: false, isNew: true }), touch(), draw())))),
       h(
         'div',
-        { class: 'ph-row ph-start' },
-        h('label', { class: 'ph-inline' }, h('input', { type: 'checkbox', checked: limitOn, onchange: (e: Event) => ((limitOn = (e.target as HTMLInputElement).checked), touch(), draw()) }), limitOn ? 'On' : 'None'),
-        limitOn && h('input', { type: 'number', min: 0.5, max: 240, step: 0.5, class: 'ph-secs', value: String(limitS / 60), 'aria-label': 'Minutes', oninput: (e: Event) => ((limitS = Math.round(Number((e.target as HTMLInputElement).value) * 60)), touch()) }),
-        limitOn && h('span', { class: 'ph-muted' }, 'minutes'),
+        { class: 'dl-switch-row' },
+        h('span', null, 'Time limit'),
+        limitOn && h('input', { type: 'number', min: 0.5, max: 240, step: 0.5, class: 'dl-num', inputmode: 'decimal', value: String(limitS / 60), 'aria-label': 'Minutes', oninput: (e: Event) => ((limitS = Math.round(Number((e.target as HTMLInputElement).value) * 60)), touch()) }),
+        limitOn && h('span', { class: 'dl-unit' }, 'min'),
+        h('label', { class: 'dl-switch' }, h('input', { type: 'checkbox', role: 'switch', checked: limitOn, 'aria-label': 'Time limit', onchange: (e: Event) => ((limitOn = (e.target as HTMLInputElement).checked), touch(), draw()) }), h('i')),
       ),
-      h('h2', null, 'Sections'),
-      sections.length
-        ? [ ...sectionRows, limitOn && sum]
-        : h('p', { class: 'ph-muted ph-flat' }, 'Sections appear once the outline is ready.'),
-      h('div', { class: 'ph-btns' }, h('button', { class: 'primary', onclick: () => void save() }, 'Save team and timing')),
+      sections.length > 0 && sectionLabel('Sections', limitOn && sum),
+      sections.length > 0 && h('div', { class: 'dl-group' }, sectionRows),
+      buttonRow(smallButton('Save team and timing', () => void save(), 'ghost')),
       msg,
     )
   }
@@ -124,9 +131,10 @@ function planCard(c: PrepContext): HTMLElement {
   c.beforeDone?.push(async () => (dirty && !(await save()) ? msg.textContent || 'Couldn’t save the team.' : null))
   const save = async (): Promise<boolean> => {
     const named = people.filter(p => p.name.trim())
+    msg.className = 'ui-note warn'
     if (!named.length) return (msg.textContent = 'Add at least one presenter.'), false
     if (!named.some(p => p.presenter_id === wearer)) wearer = named[0].presenter_id
-    if (limitOn && !(limitS >= 30 && limitS <= 4 * 3600)) return (msg.textContent = 'The time limit must be between half a minute and 4 hours.'), false
+    if (limitOn && !(limitS >= 30 && limitS <= 4 * 3600)) return (msg.textContent = 'Time limit: half a minute to 4 hours.'), false
     const budgets = limitOn ? sections.filter(s => budget.has(s.title)).map(s => ({ title: s.title, seconds: budget.get(s.title)! })) : []
     const body = {
       title: talk.title,
@@ -135,15 +143,18 @@ function planCard(c: PrepContext): HTMLElement {
       time_limit_s: limitOn ? limitS : null,
       section_budgets: budgets,
     }
+    msg.className = 'ui-note neutral'
     msg.textContent = 'Saving…'
     try {
       await c.api.call('PUT', `/talks/${encodeURIComponent(talk.talk_id)}`, body)
       dirty = false
       box.classList.remove('ph-editing')
-      msg.textContent = 'Saved. The assistant gets the new plan; section times update in a moment.'
+      msg.className = 'ui-note ok'
+      msg.textContent = 'Saved. Section times update in a moment.'
       setTimeout(() => !dirty && c.refresh(), 1500)
       return true
     } catch (err) {
+      msg.className = 'ui-note warn'
       msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t save.'
       return false
     }
@@ -155,12 +166,13 @@ function planCard(c: PrepContext): HTMLElement {
 
 // ── teammates on Telegram (T2 invites, T10 list) ────────────────────────────
 async function teammatesCard(c: PrepContext): Promise<HTMLElement> {
-  const box = h('section', { class: 'ph-card ph-grid' })
+  const box = h('section', { class: 'dl-tab' })
   const path = `/talks/${encodeURIComponent(c.talk.talk_id)}`
   const nameOf = (id: string) => c.talk.presenters.find(p => p.presenter_id === id)?.name ?? id
-  const msg = h('p', { class: 'ph-muted' })
+  const msg = note('')
   let invite: { url: string; qr_svg?: string; expires_at: string } | null = null
   let poll: ReturnType<typeof setTimeout> | undefined
+  let adding = false
 
   const draw = async () => {
     clearTimeout(poll)
@@ -173,66 +185,61 @@ async function teammatesCard(c: PrepContext): Promise<HTMLElement> {
     const recipient = h(
       'select',
       { 'aria-label': 'Whose glasses their notes go to' },
-      c.talk.presenters.filter(p => p.wears_glasses || p.presenter_id === c.talk.wearer_presenter_id).concat(c.talk.presenters.filter(p => !(p.wears_glasses || p.presenter_id === c.talk.wearer_presenter_id))).map(p => h('option', { value: p.presenter_id }, p.name)),
+      c.talk.presenters.filter(p => p.wears_glasses || p.presenter_id === c.talk.wearer_presenter_id).concat(c.talk.presenters.filter(p => !(p.wears_glasses || p.presenter_id === c.talk.wearer_presenter_id))).map(p => h('option', { value: p.presenter_id }, `Notes go to ${p.name}`)),
     )
-    const name = h('input', { placeholder: 'Their name on the lens (optional)', maxLength: 40 })
+    const name = h('input', { placeholder: 'Their name on the lens (optional)', maxLength: 40, 'aria-label': 'Their name on the lens' })
+    const makeInvite = async () => {
+      try {
+        invite = await c.api.call('POST', `${path}/invites`, { recipient: recipient.value, ...(name.value.trim() ? { name: name.value.trim() } : {}) })
+        msg.textContent = ''
+        await draw()
+      } catch (err) {
+        msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t make an invite.'
+      }
+    }
+    const remove = (m: Teammate) => async () => {
+      try {
+        await c.api.call('DELETE', `${path}/teammates/${m.user}`)
+        msg.textContent = `${m.name} removed. The bot told them.`
+        await draw()
+      } catch (err) {
+        msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t remove.'
+      }
+    }
     render(
       box,
-      h('h2', null, 'Teammates on Telegram'),
-      mates.length
-        ? h(
-            'ul',
-            { class: 'ph-list' },
-            mates.map(m =>
-              h(
-                'li',
-                { class: 'ph-row' },
-                h('span', null, h('strong', null, m.name), h('span', { class: 'ph-muted' }, ` → ${nameOf(m.recipient_presenter_id)}`)),
-                h('span', { class: `ph-pill ${m.status === 'active' ? 'ok' : m.status === 'blocked' ? 'warn' : ''}` }, m.status),
-                m.status === 'active' &&
-                  h('button', { class: 'danger', onclick: async () => {
-                    try {
-                      await c.api.call('DELETE', `${path}/teammates/${m.user}`)
-                      msg.textContent = `${m.name} was removed. The bot told them.`
-                      await draw()
-                    } catch (err) {
-                      msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t remove.'
-                    }
-                  } }, 'Remove'),
+      sectionLabel('Teammate notes · Telegram'),
+      mates.length > 0 &&
+        list(
+          ...mates.map(m =>
+            row({
+              title: m.name,
+              sub: `Notes to ${nameOf(m.recipient_presenter_id)}`,
+              trailing: h(
+                'span',
+                { class: 'dl-mate-trail' },
+                m.status === 'active' ? null : pill(m.status === 'blocked' ? 'Blocked' : 'Removed', m.status === 'blocked' ? 'warn' : 'off'),
+                m.status === 'active' && textButton('Remove', remove(m), { danger: true }),
               ),
-            ),
-          )
-        : h('p', { class: 'ph-muted ph-flat' }, 'No teammates yet.'),
+            }),
+          ),
+        ),
       invite
         ? h(
             'div',
-            { class: 'ph-grid ph-center' },
+            { class: 'dl-invite' },
             invite.qr_svg && h('img', { class: 'ph-qr', alt: 'Invite QR code', src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(invite.qr_svg)}` }),
-            h('a', { href: invite.url, target: '_blank', rel: 'noopener', class: 'ph-source' }, invite.url),
-            h('p', { class: 'ph-muted ph-flat' }, 'Single use, 15 minutes. They open it and press Join.'),
-            h(
-              'div',
-              { class: 'ph-row' },
-              h('button', { onclick: async () => (msg.textContent = (await copyText(invite!.url)) ? 'Link copied.' : 'Couldn’t copy: press and hold the link instead.') }, 'Copy link'),
-              typeof navigator.share === 'function' && h('button', { onclick: () => void navigator.share({ title: 'Join my talk on Telegram', url: invite!.url }).catch(() => {}) }, 'Share…'),
-              h('button', { onclick: () => ((invite = null), void draw()) }, 'Done'),
+            h('a', { href: invite.url, target: '_blank', rel: 'noopener' }, invite.url),
+            h('p', { class: 'dl-sub' }, 'One use · 15 minutes · they press Join'),
+            buttonRow(
+              smallButton('Copy link', async () => (msg.textContent = (await copyText(invite!.url)) ? 'Link copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost'),
+              typeof navigator.share === 'function' && smallButton('Share', () => void navigator.share({ title: 'Join my talk on Telegram', url: invite!.url }).catch(() => {}), 'ghost'),
+              smallButton('Done', () => ((invite = null), (adding = false), void draw())),
             ),
           )
-        : h(
-            'div',
-            { class: 'ph-grid' },
-            h('label', null, 'Their notes go to', recipient),
-            name,
-            h('div', { class: 'ph-btns' }, h('button', { class: 'primary', onclick: async () => {
-              try {
-                invite = await c.api.call('POST', `${path}/invites`, { recipient: recipient.value, ...(name.value.trim() ? { name: name.value.trim() } : {}) })
-                msg.textContent = ''
-                await draw()
-              } catch (err) {
-                msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t make an invite.'
-              }
-            } }, 'Invite a teammate')),
-          ),
+        : adding || !mates.length
+          ? h('div', { class: 'dl-invite-form' }, recipient, name, buttonRow(smallButton('Invite a teammate', () => void makeInvite(), 'ghost')))
+          : buttonRow(textButton('Invite a teammate', () => ((adding = true), void draw()))),
       msg,
     )
     // While an invite is showing, look for the teammate joining.
@@ -244,6 +251,7 @@ async function teammatesCard(c: PrepContext): Promise<HTMLElement> {
         if (now && now.filter(m => m.status === 'active').length > before) {
           const joined = now.filter(m => m.status === 'active').at(-1)!
           invite = null
+          adding = false
           msg.textContent = `${joined.name} joined.`
           return void draw()
         }
@@ -258,51 +266,60 @@ async function teammatesCard(c: PrepContext): Promise<HTMLElement> {
 
 // ── section 4 (Q0): the speaker's own Telegram gets the prep conflicts ──────
 async function speakerTelegram(c: PrepContext): Promise<HTMLElement> {
-  const box = h('section', { class: 'ph-card ph-grid' })
+  const box = h('section', { class: 'dl-tab' })
   const path = `/talks/${encodeURIComponent(c.talk.talk_id)}`
   const draw = async () => {
-    const msg = h('p', { class: 'ph-muted' })
+    const msg = note('')
     let linked: { linked: boolean; name?: string }
     try {
       linked = await c.api.call('GET', `${path}/speaker`)
     } catch {
-      return render(box, h('p', { class: 'ph-muted' }, 'Conflicts in Telegram need a newer laptop service.'))
+      return render(box, sectionLabel('Your Telegram'), h('p', { class: 'dl-sub' }, 'Needs a newer laptop service.'))
     }
     if (linked.linked) {
       return render(
         box,
-        h('div', { class: 'ph-row' }, h('h2', null, 'Conflicts in Telegram'), h('span', { class: 'ph-pill ok' }, 'Linked')),
-        h('p', { class: 'ph-muted' }, `${linked.name}’s Telegram gets a card for each conflict.`),
-        h('div', { class: 'ph-btns' }, h('button', { onclick: async () => {
-          try {
-            await c.api.call('DELETE', `${path}/speaker`)
-            await draw()
-          } catch (err) {
-            msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t unlink.'
-          }
-        } }, 'Unlink')),
+        sectionLabel('Your Telegram'),
+        list(
+          row({
+            title: 'Facts that disagree',
+            sub: `Sent to ${linked.name}’s Telegram`,
+            trailing: h('span', { class: 'dl-mate-trail' }, pill('Linked', 'ok'), textButton('Unlink', async () => {
+              try {
+                await c.api.call('DELETE', `${path}/speaker`)
+                await draw()
+              } catch (err) {
+                msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t unlink.'
+              }
+            })),
+          }),
+        ),
         msg,
       )
     }
+    const makeLink = async () => {
+      try {
+        const inv = await c.api.call<{ url: string; expires_at: string }>('POST', `${path}/speaker-invite`)
+        render(
+          box,
+          sectionLabel('Your Telegram'),
+          h(
+            'div',
+            { class: 'dl-invite' },
+            h('a', { href: inv.url, target: '_blank', rel: 'noopener' }, inv.url),
+            h('p', { class: 'dl-sub' }, 'Open it in Telegram and press Link · one use · 15 minutes'),
+            buttonRow(smallButton('Copy link', async () => (msg.textContent = (await copyText(inv.url)) ? 'Copied.' : 'Couldn’t copy: press and hold the link.'), 'ghost'), smallButton('Done', () => void draw())),
+          ),
+          msg,
+        )
+      } catch (err) {
+        msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t make a link.'
+      }
+    }
     render(
       box,
-      h('h2', null, 'Get conflicts in Telegram'),
-      h('p', { class: 'ph-muted ph-flat' }, `Settle conflicts from your own Telegram${c.prep.unresolved ? ` (${c.prep.unresolved} open)` : ''}.`),
-      h('div', { class: 'ph-btns' }, h('button', { onclick: async () => {
-        try {
-          const inv = await c.api.call<{ url: string; expires_at: string }>('POST', `${path}/speaker-invite`)
-          render(
-            box,
-            h('h2', null, 'Open this with your Telegram'),
-            h('a', { href: inv.url, target: '_blank', rel: 'noopener', class: 'ph-source' }, inv.url),
-            h('p', { class: 'ph-muted ph-flat' }, 'Single use, 15 minutes. Press Link in the chat.'),
-            h('div', { class: 'ph-btns' }, h('button', { onclick: async () => (msg.textContent = (await copyText(inv.url)) ? 'Copied.' : 'Couldn’t copy: press and hold the link instead.') }, 'Copy link'), h('button', { onclick: () => void draw() }, 'Done')),
-            msg,
-          )
-        } catch (err) {
-          msg.textContent = err instanceof ApiError ? err.message : 'Couldn’t make a link.'
-        }
-      } }, 'Make a link')),
+      sectionLabel('Your Telegram'),
+      list(row({ title: 'Settle facts in Telegram', sub: c.prep.unresolved ? `${c.prep.unresolved} open` : 'Get a card for each one', trailing: smallButton('Make a link', () => void makeLink()) })),
       msg,
     )
   }
