@@ -85,9 +85,11 @@ export function stripSlide(label: string): string {
 /**
  * The view as the settings want it drawn. `pitching`: a pitch is running (standby and "Ended"
  * always show their status). `autoHidden`: the auto-hide timer took the current cue down; unlike
- * a tap it leaves no "1 hidden" marker, so a quiet lens stays blank.
+ * a tap it leaves no "1 hidden" marker, so a quiet lens stays blank. `announce`: the status line
+ * shows whatever the settings say (the page sets it for a moment at Start, and when a tap or swipe
+ * found nothing to act on), so the wearer sees "Listening" and knows the glasses are with them.
  */
-export function shapeView(view: LensView, look: LensLook, pitching: boolean, autoHidden = false): LensView {
+export function shapeView(view: LensView, look: LensLook, pitching: boolean, autoHidden = false, announce = false): LensView {
   let label = view.label
   let cue = view.cue
   let mate = view.mate
@@ -102,7 +104,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
     if (look.lines === 'cue') label = null
   }
   if (!look.notes) mate = null
-  if (pitching && status !== null) {
+  if (pitching && status !== null && !announce) {
     const problem = PROBLEMS.indexOf(status) >= 0
     // Cue-only lenses keep the problems but drop the time advice.
     if (look.lines !== 'all' && !problem) status = null

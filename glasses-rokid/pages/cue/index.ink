@@ -26,17 +26,20 @@
 //   and the view is the server's cues through the G2 cue rules (lib/live.ts,
 //   lib/g2/, lib/rokid-io.ts), shaped by the phone's lens settings
 //   (lib/lens-settings.ts, lib/auto-hide.ts). Swipe forward twice to end
-//   (lib/end-swipe.ts); closing the page ends a running pitch too.
+//   (lib/end-swipe.ts). Closing the page mid-pitch does not end a pitch the phone
+//   started: opening Subtext again within a minute rejoins it (lib/live.ts).
 //
 // Input (lib/taps.ts, lib/swipe.ts; keys as the real glasses send them, Dec 16 device test):
 // a temple tap (Enter) hides the line in focus, the cue first, then the teammate note, and a
 // dim "1 hidden" follows the status while anything is hidden (controls.tap 'nothing' turns the
-// tap off); a swipe back (ArrowLeft + ArrowUp, one swipe) brings back the last hidden line (the
-// phone's Show brings the cue back first), or flashes the status line when there is nothing. A
-// double tap is Rokid's back: Rokid closes Subtext on it whatever the page does, which ends the
-// pitch. A new cue on the lens shows every line again.
+// tap off); a swipe back (ArrowLeft + ArrowUp, one swipe) brings a hidden line back exactly as
+// the phone's Show does, the cue first. A tap or swipe back that finds nothing to act on lights
+// the status line up for a moment ("Listening"), so the wearer sees it registered and doesn't
+// tap again: a double tap is Rokid's back, and Rokid closes Subtext on it whatever the page does.
+// The status line also shows for a few seconds at Start (and after a rejoin), even when the
+// settings keep it for problems only. A new cue on the lens shows every line again.
 // AIUI's TypeScript can't mix type and value names in one import, so they're split.
-import { hideFocus, initialTaps, onKey, recall, showHidden } from '../../lib/taps.ts'
+import { hideFocus, initialTaps, onKey, showHidden } from '../../lib/taps.ts'
 import type { TapState } from '../../lib/taps.ts'
 import { lensLines, pageRows } from '../../lib/lines.ts'
 import { DEMO_FRAMES } from '../../lib/demo.ts'
@@ -82,8 +85,10 @@ const DEBUG = false
 const WAKE_GUARD = true
 /** The demo frame the page opens on. */
 const START_FRAME = 0
-/** How long the status line flashes after a swipe back with nothing to bring back. */
-const FLASH_MS = 500
+/** How long the status line lights up after a tap or swipe back that found nothing to act on. */
+const FLASH_MS = 900
+/** How long it shows at Start, so the wearer knows the pitch is running. */
+const START_SHOW_MS = 3000
 /** Standby: "Ended · review on phone" stays at least this long before "Ready" again. */
 const ENDED_HOLD_MS = 2500
 /** How often the battery is read for device_hello. */
@@ -109,6 +114,7 @@ export default {
     this.taps = initialTaps() as TapState
     this.frame = START_FRAME
     this.flash = false
+    this.flashUntil = 0
     this.flashTimer = null as ReturnType<typeof setTimeout> | null
     this.endArmedUntil = null as number | null
     this.lastArrow = null as LastArrow | null
@@ -165,7 +171,9 @@ export default {
         if (this.live === live) this.onLiveChange()
       },
       onStart: () => {
-        if (this.live === live) this.startAudio()
+        if (this.live !== live) return
+        this.startAudio()
+        this.flashStatus(START_SHOW_MS)
       },
       onLensAction: (action: LensAction) => {
         if (this.live === live) this.onLensAction(action)
@@ -184,6 +192,8 @@ export default {
       this.stopAudio()
       if (!this.endedAt) this.endedAt = Date.now()
     }
+    // Another device has the glasses' place: this page stops listening.
+    if (live.replaced) this.stopAudio()
     this.draw(this.lastKey)
   },
 
@@ -202,8 +212,17 @@ export default {
   onLensAction(action: LensAction) {
     const { view } = this.current()
     if (action === 'hide') this.taps = hideFocus(this.taps, view).state
-    else if (!this.autoHide.reveal() || this.taps.hidden.cue) this.taps = showHidden(this.taps).state
+    else this.bringBack()
     this.draw(`phone ${action}`)
+  },
+
+  /** The phone's Show and the swipe back, one rule: a cue the auto-hide took away comes back
+   *  first, then a cue a tap hid, then the last hidden line. False when nothing was hidden. */
+  bringBack(): boolean {
+    if (this.autoHide.reveal() && !this.taps.hidden.cue) return true
+    const r = showHidden(this.taps)
+    this.taps = r.state
+    return r.action !== 'nothing-to-recall'
   },
 
   watchBattery() {
@@ -255,7 +274,7 @@ export default {
     const live = this.live as LiveSession | null
     if (live) {
       const extra = live.dropped ? ` · ${live.dropped} dropped` : ''
-      const view = shapeView(live.view(), this.look(), live.phase === 'live', this.autoHide.hidden)
+      const view = shapeView(live.view(), this.look(), live.phase === 'live', this.autoHide.hidden, this.flash)
       return { view, phase: live.phase, id: `${live.stage} · ${live.link} · ${live.sent} sent${extra}` }
     }
     const frame = DEMO_FRAMES[this.frame]
@@ -289,15 +308,19 @@ export default {
     })
   },
 
-  /** Light the status line up for FLASH_MS, then draw it normally again. */
-  flashStatus() {
+  /** Light the status line up for a moment (and show it even when the settings keep it for
+   *  problems only), then draw it normally again. A longer flash is never cut short. */
+  flashStatus(ms: number) {
+    const until = Date.now() + ms
+    if (this.flash && until <= this.flashUntil) return
     if (this.flashTimer) clearTimeout(this.flashTimer)
     this.flash = true
+    this.flashUntil = until
     this.flashTimer = setTimeout(() => {
       this.flash = false
       this.flashTimer = null
       this.draw(this.lastKey)
-    }, FLASH_MS)
+    }, ms)
   },
 
   // The host moves the page between the chat card (_current) and full screen (_blank). The mic
@@ -318,7 +341,7 @@ export default {
     this.stopAudio()
     this.logKey('close', `page closed on frame ${this.frame}`)
     if (this.keyLog) (this.keyLog as KeyLog).stop()
-    // Closing Subtext mid-pitch ends it: session_end, then the socket closes.
+    // Closing Subtext mid-pitch leaves a phone-run pitch waiting to be rejoined (lib/live.ts).
     if (this.live) (this.live as LiveSession).dispose()
   },
 
@@ -355,13 +378,9 @@ export default {
         }, swipe.armedUntil - now + 50)
         if (swipe.end) (this.live as LiveSession).end()
       } else if (arrow.swipe === 'back') {
-        // Recall. As with the phone's Show, a cue auto-hide took away comes back first. An armed
-        // end is left to run out (lib/end-swipe.ts).
-        if (!this.autoHide.reveal() || this.taps.hidden.cue) {
-          const r = recall(this.taps, { view, phase })
-          this.taps = r.state
-          if (r.action === 'nothing-to-recall') this.flashStatus()
-        }
+        // Bring a hidden line back, as the phone's Show does. An armed end is left to run out
+        // (lib/end-swipe.ts).
+        if (!this.bringBack()) this.flashStatus(FLASH_MS)
       }
       this.draw(code)
       return true
@@ -373,6 +392,8 @@ export default {
       return true
     }
     const r = onKey(this.taps, code, now, { view, phase })
+    // A tap that found nothing to hide (the cue already left the lens): show that it registered.
+    if (code === 'Enter' && phase === 'live' && r.action === 'none' && r.state !== this.taps) this.flashStatus(FLASH_MS)
     this.taps = r.state
     this.logKey(`key up ${code}`, `${r.action}${r.consumed ? '' : ', left to Rokid'}`)
     this.draw(code)

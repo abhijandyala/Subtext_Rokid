@@ -17,7 +17,7 @@ afterEach(async () => {
   server = undefined
 })
 
-async function start(opts: { deviceEndFallbackMs?: number; limits?: Partial<typeof NO_LIMITS> } = {}) {
+async function start(opts: { deviceEndFallbackMs?: number; limits?: Partial<typeof NO_LIMITS>; reattachMs?: number; streamingMs?: number } = {}) {
   lines = []
   server = await startServer({
     port: 0,
@@ -28,6 +28,8 @@ async function start(opts: { deviceEndFallbackMs?: number; limits?: Partial<type
     limits: { ...NO_LIMITS, ...opts.limits },
     log: l => lines.push(l),
     deviceEndFallbackMs: opts.deviceEndFallbackMs ?? 150,
+    ...(opts.reattachMs !== undefined ? { reattachMs: opts.reattachMs } : {}),
+    ...(opts.streamingMs !== undefined ? { streamingMs: opts.streamingMs } : {}),
     makeTranscriber: () =>
       new ScriptedTranscriber([
         { start_ms: 500, end_ms: 3000, text: 'We signed our first customer in', speaker: 'wearer' },
@@ -85,8 +87,8 @@ function talk(glasses: Client) {
 }
 
 /** Glasses in standby and a controller that has said hello. */
-async function pair() {
-  const s = await start()
+async function pair(opts: Parameters<typeof start>[0] = {}) {
+  const s = await start(opts)
   const phone = await open(s.port)
   phone.send({ type: 'controller_hello', name: 'notes-service' })
   await waitFor(() => phone.of('device_status').length === 1)
@@ -272,7 +274,8 @@ describe('device relay', () => {
     phone.send({ type: 'device_start', talk_id: 'talk-demo', session_id: 's-other', settings: {} })
     await waitFor(() => lastStatus(phone)?.about_session_id === 's-other')
     expect(lastStatus(phone)).toMatchObject({ error: 'busy', session_id: 's-held' })
-    expect(back.of('device_start')).toHaveLength(0)
+    // The other pitch never reaches them; what they get is their own pitch back (the rejoin, below).
+    expect(back.of('device_start').map(m => m.session_id)).toEqual(['s-held'])
   })
 
   it('a glasses Start refused for the session limit is reported to the controllers', async () => {
@@ -323,5 +326,130 @@ describe('device relay', () => {
     glasses.send(hello)
     await new Promise(r => setTimeout(r, 400))
     expect(glasses.ws.readyState).toBe(WebSocket.OPEN) // and it answered the pings
+  })
+})
+
+// Dec 18: two quick taps are Rokid's back. Subtext closes mid-pitch, and the wearer opens it again.
+describe('rejoining a pitch after Subtext was reopened', () => {
+  const reopened = { ...hello, device_id: 'rokid-reopened' }
+  /** One second of speech, then silence, starting at `from` ms on the audio timeline. */
+  const speakThenPause = (glasses: Client, from: number) => {
+    for (let t = 0, seq = 0; t < 4000; t += 100, seq++) glasses.ws.send(frame(from + t, seq, t >= 200 && t < 1200))
+  }
+
+  it('hands the running pitch to the new page: same session, talk and settings, at the point it has reached', async () => {
+    const { phone, glasses } = await pair()
+    const settings = { cues: { wait_ms: 1000, min_gap_s: 0 }, lens: { text_size: 'large' } }
+    await startPitch(phone, glasses, 's-rejoin', settings)
+    talk(glasses) // 8 s of audio
+    await waitFor(() => phone.of('pause_start').length > 0)
+    glasses.ws.close()
+    await waitFor(() => lastStatus(phone)?.connected === false)
+    expect(lastStatus(phone)).toMatchObject({ phase: 'live', session_id: 's-rejoin' }) // not over: it waits
+
+    const again = await open(server!.port)
+    again.send(reopened)
+    await waitFor(() => again.of('device_start').length === 1)
+    const ds = again.of('device_start')[0]
+    expect(ds).toMatchObject({ session_id: 's-rejoin', talk_id: 'talk-demo', settings })
+    expect(ds.resume_at_ms).toBeGreaterThan(8000) // past the audio already heard
+    expect(validateMessage(ds)).toMatchObject({ ok: true })
+
+    // The new page picks it up there, as lib/live.ts does.
+    again.send({ ...sessionStart('s-rejoin'), resumed: 'app_restart' })
+    await waitFor(() => lines.some(l => l.includes('reattached')))
+    expect(lastStatus(phone)).toMatchObject({ phase: 'live', session_id: 's-rejoin', device: { device_id: 'rokid-reopened' } })
+    expect(lines.filter(l => l.includes('reattached'))).toEqual(['[session] s-rejoin reattached (Subtext reopened)'])
+
+    // It still listens: speech and a pause after the rejoin give a new pause, on the same timeline.
+    const before = phone.of('pause_start').length
+    const from = Math.ceil(ds.resume_at_ms! / 100) * 100
+    speakThenPause(again, from)
+    await waitFor(() => phone.of('pause_start').length > before)
+    expect(phone.of('pause_start').at(-1)!.at_ms).toBeGreaterThan(from)
+
+    // And the phone's Hide and End reach the new page.
+    phone.send({ type: 'lens_action', session_id: 's-rejoin', action: 'hide' })
+    await waitFor(() => again.of('lens_action').length === 1)
+    expect(lines.some(l => l.includes('[device] hide s-rejoin'))).toBe(true)
+    phone.send({ type: 'device_end', session_id: 's-rejoin' })
+    await waitFor(() => again.of('device_end').length === 1)
+  })
+
+  it('a build that rejoins without resume_at_ms (audio counted from 0 again) is still heard', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-old-build')
+    talk(glasses)
+    await waitFor(() => phone.of('pause_start').length > 0)
+    glasses.ws.close()
+    await waitFor(() => lastStatus(phone)?.connected === false)
+
+    const again = await open(server!.port)
+    again.send(reopened)
+    await waitFor(() => again.of('device_start').length === 1)
+    again.send(sessionStart('s-old-build')) // plain: no `resumed`
+    await waitFor(() => lines.some(l => l.includes('s-old-build reattached (new page, audio rebased)')))
+    const before = phone.of('pause_start').length
+    speakThenPause(again, 0)
+    await waitFor(() => phone.of('pause_start').length > before)
+    expect(phone.of('pause_start').at(-1)!.at_ms).toBeGreaterThan(8000)
+  })
+
+  it('a pitch nobody rejoins still ends by itself', async () => {
+    const { phone, glasses } = await pair({ reattachMs: 200 })
+    await startPitch(phone, glasses, 's-left')
+    glasses.ws.close()
+    await waitFor(() => lastStatus(phone)?.phase === 'ended')
+    expect(phone.of('session_review').some(m => m.session_id === 's-left')).toBe(true)
+  })
+
+  it('a hello from the page that is running the pitch (its socket reconnected) is not a rejoin', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-same-page')
+    glasses.ws.close()
+    await waitFor(() => lastStatus(phone)?.connected === false)
+    const again = await open(server!.port)
+    again.send({ ...hello, session_id: 's-same-page' })
+    again.send({ ...sessionStart('s-same-page'), resumed: 'reconnect' })
+    await waitFor(() => lines.some(l => l.includes('s-same-page reattached')))
+    await new Promise(r => setTimeout(r, 100))
+    expect(again.of('device_start')).toHaveLength(0)
+    expect(again.of('device_replaced')).toHaveLength(0)
+  })
+})
+
+describe('two devices on one token', () => {
+  const other = { ...hello, device_id: 'aix-preview' }
+
+  it('during a pitch whose glasses are sending audio, a second device is told it is busy and takes nothing', async () => {
+    const { phone, glasses } = await pair()
+    await startPitch(phone, glasses, 's-two')
+    talk(glasses)
+    const second = await open(server!.port)
+    second.send(other)
+    await waitFor(() => second.of('device_replaced').length === 1)
+    expect(second.of('device_replaced')[0]).toMatchObject({ reason: 'busy' })
+    expect(validateMessage(second.of('device_replaced')[0])).toMatchObject({ ok: true })
+    expect(second.of('device_start')).toHaveLength(0)
+    expect(glasses.of('device_replaced')).toHaveLength(0)
+    expect(lastStatus(phone)).toMatchObject({ connected: true, device: { device_id: 'rokid-test' } })
+    // The pitch is still the first one's: the phone's Hide goes there.
+    phone.send({ type: 'lens_action', session_id: 's-two', action: 'hide' })
+    await waitFor(() => glasses.of('lens_action').length === 1)
+    expect(second.of('lens_action')).toHaveLength(0)
+  })
+
+  it('in standby the newest device has the place, and the one before it is told once', async () => {
+    const { phone, glasses } = await pair()
+    const second = await open(server!.port)
+    second.send(other)
+    await waitFor(() => glasses.of('device_replaced').length === 1)
+    expect(glasses.of('device_replaced')[0]).toMatchObject({ reason: 'newer' })
+    await waitFor(() => lastStatus(phone)?.device?.device_id === 'aix-preview')
+    second.send(other) // its own 30 s hello changes nothing
+    phone.send({ type: 'device_start', talk_id: 'talk-demo', session_id: 's-newest', settings: {} })
+    await waitFor(() => second.of('device_start').length === 1)
+    expect(glasses.of('device_start')).toHaveLength(0)
+    expect(glasses.of('device_replaced')).toHaveLength(1)
   })
 })

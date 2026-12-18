@@ -19,9 +19,14 @@ export const isProblemStatus = (status: string | null | undefined): boolean => !
 export const stripSlide = (label: string) => label.replace(/\s*·\s*SLIDE\s+\d+\b/gi, '').trim()
 export const labelFor = (label: string | null, s: SubtextSettings) => (label !== null && !s.lens.slide_label ? stripSlide(label) || null : label)
 
+/** For this long after Start the glasses show the status line whatever the settings say, so the wearer
+ *  sees "Listening" and knows the pitch is running (glasses-rokid cue page, START_SHOW_MS). */
+export const START_SHOW_MS = 3000
+
 /** A LensView (or a sample) → the lines the lens shows with these settings. An empty status is a
- *  blank line. `pitching`: a pitch is running (standby and "Ended" always show their status). */
-export function linesFor(view: Pick<LensView, 'label' | 'cue' | 'mate' | 'status'>, s: SubtextSettings, pitching = true): LensLines {
+ *  blank line. `pitching`: a pitch is running (standby and "Ended" always show their status).
+ *  `announce`: the first moments of a pitch, when the status shows anyway. */
+export function linesFor(view: Pick<LensView, 'label' | 'cue' | 'mate' | 'status'>, s: SubtextSettings, pitching = true, announce = false): LensLines {
   let label = labelFor(view.label, s)
   let mate = view.mate
   let status = view.status
@@ -30,7 +35,7 @@ export function linesFor(view: Pick<LensView, 'label' | 'cue' | 'mate' | 'status
     if (s.lens.lines === 'cue') label = null
   }
   if (!s.cues.types.notes) mate = null
-  if (pitching && status !== null) {
+  if (pitching && status !== null && !announce) {
     const problem = PROBLEMS.indexOf(status) >= 0
     // Cue-only lenses keep the problems but drop the time advice.
     if (s.lens.lines !== 'all' && !problem) status = null

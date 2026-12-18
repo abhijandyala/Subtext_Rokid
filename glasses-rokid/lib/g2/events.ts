@@ -219,6 +219,9 @@ export interface DeviceHello extends Base<'device_hello'> {
   /** 0–100, when the glasses report it. */
   battery?: number
   screen?: { w: number; h: number }
+  /** The pitch this page is running now (a hello during a pitch, or after its socket reconnected).
+   *  Left out by a page that isn't in a pitch, which is how the server knows a reopened Subtext. */
+  session_id?: string
 }
 
 /** notes-service → speech-service: this socket controls glasses (gets device_status and the mirror). */
@@ -233,6 +236,19 @@ export interface DeviceStart extends Base<'device_start'> {
   session_id: string
   /** SubtextSettings (contract/settings.ts); receivers normalize it. */
   settings: Record<string, unknown>
+  /** Rejoin (Dec 18): this pitch is already running and its glasses went away (Subtext was closed
+   *  and reopened, so the page is new). The glasses pick it up at this point on its audio timeline
+   *  (ms since Start) and answer with session_start, resumed: 'app_restart'. Sent by speech-service
+   *  itself, to a device_hello that names no pitch while one is waiting for its glasses. */
+  resume_at_ms?: number
+}
+
+/** speech-service → a glasses socket that lost the glasses' place: another device said hello after it
+ *  ('newer'), or it said hello while another device's pitch was running ('busy'). That page stops
+ *  sending device_hello and says so on the lens, so two devices on one token can't keep bumping each
+ *  other. An older build ignores it. */
+export interface DeviceReplaced extends Base<'device_replaced'> {
+  reason: 'newer' | 'busy'
 }
 
 /** notes-service → speech-service → glasses: end the pitch (the glasses send session_end). If the
@@ -261,7 +277,7 @@ export interface DeviceStatus extends Base<'device_status'> {
   about_session_id?: string
 }
 
-export type DeviceMessage = DeviceHello | ControllerHello | DeviceStart | DeviceEnd | LensAction | DeviceStatus
+export type DeviceMessage = DeviceHello | ControllerHello | DeviceStart | DeviceEnd | LensAction | DeviceStatus | DeviceReplaced
 
 export type AbhiToAdhvik =
   | TalkUpsert

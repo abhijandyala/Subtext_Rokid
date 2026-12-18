@@ -11,7 +11,7 @@ import { aiEnabled, describeProvider } from './ai/provider'
 import { configuredToken, isAuthorized, redactUrl, refusalReason, UNAUTHORIZED } from './auth'
 import { describeLimits, RateWindow, resolveLimits, type Limits } from './limits'
 import type { AbhiToAdhvik, AdhvikToAbhi, ContractMessage, DeviceHello, DeviceStatus } from './contract'
-import { CONTRACT_VERSION, decodeAudioFrame, validateMessage } from './contract'
+import { CONTRACT_VERSION, decodeAudioFrame, msToSamples, validateMessage } from './contract'
 import { msgId } from './ids'
 import { LiveSession } from './live/session'
 import { describeSettings, sessionSettings } from './live/settings'
@@ -25,6 +25,9 @@ import { cachedExtractor, TalkStore, toConflicts, toPrepResult, type Extractor, 
 const PREP_TYPES = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed'])
 const INBOUND = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed', 'session_start', 'capture_gap', 'capture_status', 'ui_feedback', 'teammate_note', 'teammate_note_withdrawn', 'teammate_handoff', 'session_end', 'device_hello', 'controller_hello', 'device_start', 'device_end', 'lens_action'])
 const REATTACH_MS = 60_000
+/** Rejoin: a pitch whose glasses sent audio this recently still has them. A hello from another socket
+ *  is then a second device; after a longer silence it is the same glasses with Subtext reopened. */
+const STREAMING_MS = 3_000
 /** device_end: how long the glasses get to send session_end before the server ends the session itself. */
 const DEVICE_END_FALLBACK_MS = 5_000
 /** S7: an ended session (its transcript and review) is dropped from memory after this. A second
@@ -54,6 +57,10 @@ export interface ServerOptions {
   limits?: Partial<Limits>
   /** device_end fallback (tests). Default 5 s. */
   deviceEndFallbackMs?: number
+  /** How long a live session waits for its socket to come back (tests). Default 60 s. */
+  reattachMs?: number
+  /** Rejoin: audio newer than this means the pitch's glasses are still there (tests). Default 3 s. */
+  streamingMs?: number
 }
 
 interface SessionEntry {
@@ -67,6 +74,11 @@ interface SessionEntry {
   lastAudioAt: number
   /** device_end was forwarded: ends the session if the glasses don't. */
   endTimer?: NodeJS.Timeout
+  /** Wall clock of Start, and the settings it ran with: what a rejoin's device_start is built from. */
+  startedAt: number
+  settings: Record<string, unknown>
+  /** Added to every frame's sample_offset: a build that rejoins without resume_at_ms counts from 0 again. */
+  rebaseSamples: number
 }
 
 /** Used when no speech-to-text key is configured: pauses and section cues still work. */
@@ -203,9 +215,16 @@ export async function startServer(opts: ServerOptions) {
     if (existing) {
       // Reconnect: same session, new socket.
       if (existing.timer) clearTimeout(existing.timer)
+      const old = existing.conn
+      // A socket the pitch moved away from must not feed it audio any more.
+      if (old && old !== c && old.session === existing.session) old.session = null
+      // A reopened Subtext that doesn't know about resume_at_ms (an older build) counts its audio from
+      // 0 again, which would all look like repeats: move it to where the pitch is now.
+      existing.rebaseSamples = old !== c && !m.resumed ? msToSamples(resumeAt(existing)) : 0
       existing.conn = c
       c.session = existing.session
-      log(`[session] ${m.session_id} reattached`)
+      existing.lastAudioAt = Date.now()
+      log(`[session] ${m.session_id} reattached${m.resumed === 'app_restart' ? ' (Subtext reopened)' : existing.rebaseSamples ? ' (new page, audio rebased)' : ''}`)
       return
     }
     const store = talk(m.talk_id)
@@ -221,7 +240,7 @@ export async function startServer(opts: ServerOptions) {
     pendingSettings.delete(m.session_id)
     // No settings at all: today's behaviour exactly (not DEFAULT_SETTINGS).
     const tuned = sessionSettings(raw)
-    const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now() }
+    const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now(), startedAt: Date.now(), settings: (raw as Record<string, unknown> | undefined) ?? {}, rebaseSamples: 0 }
     entry.session = new LiveSession({
       start: m,
       store,
@@ -263,6 +282,10 @@ export async function startServer(opts: ServerOptions) {
 
   // ---- Device relay (contract §8c) -------------------------------------------
 
+  /** Where a running pitch is on its audio timeline, for a page that joins it now: the wall clock
+   *  since Start (the glasses count dropped audio too), never behind the audio already heard. */
+  const resumeAt = (e: SessionEntry) => Math.max(e.session.audioMs + 1, Date.now() - e.startedAt)
+
   function onDeviceHello(c: Conn, m: DeviceHello) {
     c.device = {
       device_id: m.device_id,
@@ -271,8 +294,27 @@ export async function startServer(opts: ServerOptions) {
       ...(m.battery !== undefined ? { battery: m.battery } : {}),
       ...(m.screen ? { screen: m.screen } : {}),
     }
-    if (glasses !== c) log(`[device] glasses ${m.device_id} (${m.agent_version}) connected`)
+    // A pitch is running and this socket isn't the one running it.
+    const live = deviceEntry && !deviceEntry.session.ended && deviceEntry.conn !== c && c.session !== deviceEntry.session ? deviceEntry : null
+    const streaming = live && isOpen(live.conn) && Date.now() - live.lastAudioAt < (opts.streamingMs ?? STREAMING_MS)
+    if (live && streaming && m.session_id !== live.session.session_id) {
+      // Its glasses are still sending audio, so this is a second device on the same token: it waits.
+      log(`[device] ${m.device_id} said hello during ${live.session.session_id}; the pitch stays on its own glasses`)
+      return sendTo(c, { v: CONTRACT_VERSION, type: 'device_replaced', msg_id: msgId(), reason: 'busy' })
+    }
+    if (glasses !== c) {
+      log(`[device] glasses ${m.device_id} (${m.agent_version}) connected`)
+      // The newest device has the glasses' place; the one before it is told, so it stops asking.
+      if (isOpen(glasses)) sendTo(glasses, { v: CONTRACT_VERSION, type: 'device_replaced', msg_id: msgId(), reason: 'newer' })
+    }
     glasses = c
+    // Rejoin: Subtext was closed mid-pitch (two quick taps are Rokid's back) and opened again. The
+    // new page knows nothing of the pitch, so it is handed back: the same session, where it is now.
+    if (live && m.session_id !== live.session.session_id) {
+      const at = resumeAt(live)
+      log(`[device] ${live.session.session_id}: Subtext reopened on ${m.device_id}; resuming at ${Math.round(at / 1000)} s`)
+      sendTo(c, { v: CONTRACT_VERSION, type: 'device_start', msg_id: msgId(), talk_id: live.session.talk_id, session_id: live.session.session_id, settings: live.settings, resume_at_ms: at })
+    }
     // Back in standby after a pitch: the next status says idle. A hello during a live pitch
     // (sent every 30 s, and after a reconnect) leaves it alone.
     if (deviceEntry?.session.ended) deviceEntry = null
@@ -298,6 +340,7 @@ export async function startServer(opts: ServerOptions) {
     if (m.type === 'lens_action') {
       if (entry.session.ended) return refuse(c, 'unknown_session', m.session_id)
       if (!isOpen(entry.conn)) return refuse(c, 'no_glasses', m.session_id)
+      log(`[device] ${m.action} ${m.session_id} → glasses`)
       return sendTo(entry.conn, m)
     }
     // device_end. Already ended: end() sends the same review again (to the controllers too).
@@ -370,7 +413,8 @@ export async function startServer(opts: ServerOptions) {
     const entry = sessions.get(c.session.session_id)
     if (entry) entry.lastAudioAt = Date.now()
     try {
-      c.session.handleAudio(decodeAudioFrame(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)))
+      const frame = decodeAudioFrame(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+      c.session.handleAudio(entry?.rebaseSamples ? { ...frame, sampleOffset: frame.sampleOffset + entry.rebaseSamples } : frame)
     } catch (err) {
       log(`[ws] bad audio frame: ${String(err)}`)
     }
@@ -521,9 +565,10 @@ export async function startServer(opts: ServerOptions) {
       const entry = sessions.get(s.session_id)
       if (!entry || entry.conn !== c) return
       entry.conn = null
-      log(`[session] ${s.session_id} socket closed; waiting ${REATTACH_MS / 1000} s for reconnect`)
+      const wait = opts.reattachMs ?? REATTACH_MS
+      log(`[session] ${s.session_id} socket closed; waiting ${wait / 1000} s for reconnect`)
       s.handleMessage({ v: 0, type: 'capture_status', msg_id: `srv-close-${Date.now()}`, session_id: s.session_id, state: 'broken', at_ms: s.audioMs, reason: 'socket_closed' })
-      entry.timer = setTimeout(() => void s.end(), REATTACH_MS)
+      entry.timer = setTimeout(() => void s.end(), wait)
     })
   })
 

@@ -128,3 +128,16 @@ test('controls: tap nothing, wake not blocked', () => {
   const l = lensLook(normalizeSettings({ controls: { tap: 'nothing', block_wake: false } }), false)
   assert.deepEqual([l.tap, l.blockWake], ['nothing', false])
 })
+
+test('announce: the status shows whatever the settings say (Start, or a tap that found nothing)', () => {
+  const quiet = lensLook({ ...DEFAULT_SETTINGS, lens: { ...DEFAULT_SETTINGS.lens, status_line: 'problems' } }, false)
+  const blank: LensView = { label: null, cue: null, mate: null, status: 'Listening', focus: null, sim: false }
+  assert.equal(shapeView(blank, quiet, true).status, null) // a fluent speaker: blank lens
+  assert.equal(shapeView(blank, quiet, true, false, true).status, 'Listening')
+  const cueOnly = lensLook({ ...DEFAULT_SETTINGS, lens: { ...DEFAULT_SETTINGS.lens, lines: 'cue' } }, false)
+  assert.equal(shapeView(blank, cueOnly, true).status, null)
+  assert.equal(shapeView(blank, cueOnly, true, false, true).status, 'Listening')
+  // It never invents a cue: an auto-hidden one stays hidden.
+  const withCue: LensView = { ...blank, label: 'NEXT', cue: 'Traction', focus: 'cue' }
+  assert.equal(shapeView(withCue, quiet, true, true, true).cue, null)
+})

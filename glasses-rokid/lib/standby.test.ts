@@ -2,7 +2,7 @@
 // lens_action, and the way back to standby. Same fake socket and clock as lib/live.test.ts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HELLO_MS, LiveSession, SCREEN, STANDBY_STATUS } from './live.ts'
+import { HELLO_MS, LiveSession, REPLACED_STATUS, SCREEN, STANDBY_STATUS } from './live.ts'
 import type { Clock, LensAction, LiveOptions, SocketHandlers } from './live.ts'
 import { AGENT_VERSION } from './config.ts'
 import { DEFAULT_SETTINGS } from './g2/settings.ts'
@@ -328,12 +328,15 @@ test('a review for a pitch we never ended (ended by the server while we were awa
   assert.equal(calls.done, 1)
 })
 
-test('closing the page: mid-pitch sends session_end; in standby nothing; never onDone', () => {
+test('closing the page: a phone-run pitch gets no session_end (it waits to be rejoined); in standby nothing; never onDone', () => {
+  // Two quick taps are Rokid's back: Subtext closes mid-pitch. The server must keep the pitch.
   const a = started()
   a.live.dispose()
-  assert.equal(a.last().types().filter(t => t === 'session_end').length, 1)
+  assert.equal(a.last().types().filter(t => t === 'session_end').length, 0)
   assert.equal(a.last().closed, true)
   assert.equal(a.calls.done, 0)
+  a.advance(120_000)
+  assert.equal(a.sockets.length, 1) // and this page never comes back
   const b = setup()
   b.live.start()
   b.last().on.onOpen()
@@ -368,4 +371,76 @@ test('End while the reconnect socket is still connecting: session_end goes out o
   assert.equal(calls.done, 1)
   advance(HELLO_MS * 2)
   assert.equal(last().types().filter(t => t === 'device_hello').length, 0)
+})
+
+// ---- Dec 18: rejoin after Subtext was reopened, and a second device on the token ----------------
+
+test('rejoin: device_start with resume_at_ms picks the pitch up there, as session_start resumed app_restart', () => {
+  const { live, last, calls } = setup()
+  live.start()
+  last().on.onOpen()
+  assert.deepEqual(last().types(), ['device_hello'])
+  assert.equal('session_id' in last().json()[0], false) // a fresh page names no pitch
+  last().push({ ...deviceStart('sess-run'), resume_at_ms: 53_000 })
+  const start = last().json()[1]
+  assert.equal(start.type, 'session_start')
+  assert.equal(start.session_id, 'sess-run')
+  assert.equal(start.talk_id, 'talk-9')
+  assert.equal(start.resumed, 'app_restart')
+  assert.equal(start.settings.lens.text_size, 'large') // the pitch's settings came with it
+  assert.equal(live.rejoined, true)
+  assert.equal(live.stage, 'live')
+  assert.equal(live.view().status, 'Listening')
+  assert.equal(calls.start.length, 1) // the mic starts
+  assert.equal(live.audioMs(), 53_000)
+  // Audio carries on from there on the pitch's timeline, not from 0.
+  live.pushAudio(pcm(250))
+  const sent = last().sent.filter(d => typeof d !== 'string') as ArrayBuffer[]
+  assert.equal(new DataView(sent[0]).byteLength > 32, true)
+  assert.equal(live.audioMs(), 53_250)
+  // started_wall is the pitch's own start, 53 s before this page joined.
+  assert.equal(Date.parse(start.started_wall), 1_000_000 - 53_000)
+})
+
+test('rejoin: a plain device_start (no resume_at_ms) is a new pitch from 0', () => {
+  const { live, last } = started()
+  assert.equal(live.rejoined, false)
+  assert.equal(live.audioMs(), 0)
+  assert.equal('resumed' in last().json()[1], false)
+})
+
+test('device_hello names the pitch while one runs on this page, so the server can tell a reopened page', () => {
+  const { last, advance } = started()
+  advance(HELLO_MS)
+  const hellos = last().json().filter(m => m.type === 'device_hello')
+  assert.equal(hellos.length, 2)
+  assert.equal('session_id' in hellos[0], false)
+  assert.equal(hellos[1].session_id, 'sess-1')
+})
+
+test('device_replaced in standby: the lens says so, no more hello, no reconnect, no standby again', () => {
+  const { live, last, sockets, advance, calls } = setup()
+  live.start()
+  last().on.onOpen()
+  last().push({ type: 'device_replaced', reason: 'newer' })
+  assert.equal(live.replaced, true)
+  assert.equal(last().closed, true)
+  assert.equal(live.view().status, REPLACED_STATUS)
+  advance(10 * HELLO_MS)
+  assert.equal(sockets.length, 1)
+  assert.deepEqual(last().types(), ['device_hello'])
+  assert.equal(calls.done, 0)
+})
+
+test('device_replaced mid-pitch: no session_end (the pitch moved), audio stops, and onDone never recycles the page', () => {
+  const { live, last, sockets, advance, calls } = started()
+  live.pushAudio(pcm(250))
+  last().push({ type: 'device_replaced', reason: 'newer' })
+  assert.equal(last().types().includes('session_end'), false)
+  assert.equal(live.pushAudio(pcm(250)), false)
+  assert.equal(live.view().status, REPLACED_STATUS)
+  assert.equal(live.view().cue, null)
+  advance(120_000)
+  assert.equal(sockets.length, 1)
+  assert.equal(calls.done, 0)
 })

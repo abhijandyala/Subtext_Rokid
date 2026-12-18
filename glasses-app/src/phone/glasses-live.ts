@@ -8,7 +8,7 @@ import { h, render } from './dom'
 import { startProblem } from './glasses-start'
 import { deviceLine, elapsedMs, endPressed, GlassesMirror, NEW_TRACK, trackLive, type LiveScreen, type LiveTrack } from './glasses-state'
 import { glassesHero } from './hero'
-import { lensClasses, linesFor } from './lens-settings'
+import { lensClasses, linesFor, START_SHOW_MS } from './lens-settings'
 import { clock, clockRow, ensureLiveStyles, stage, statusChip, timeLeft } from './live'
 import { lensPreview } from './look'
 import { contentIn, fadeIn } from './motion'
@@ -133,7 +133,7 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
   }
 
   function drawLens() {
-    const lines = linesFor(mirror.view(), settings, screen?.kind === 'live')
+    const lines = linesFor(mirror.view(), settings, screen?.kind === 'live', elapsedMs(last?.run, Date.now()) < START_SHOW_MS)
     const blank = !lines.label && !lines.cue && !lines.mate && !lines.status
     if (lines.cue) hiddenHere = false
     idleLine.textContent = hiddenHere ? 'Cue hidden.' : 'Cues show at your pauses.'
@@ -174,10 +174,11 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
     chip.set(text, tone, detail)
     render(
       problem,
-      s.glasses === 'lost' ? note('End now to keep the review.', 'danger')
+      // Two quick taps close Subtext (Rokid's back). Opening it again within a minute rejoins the pitch.
+      s.glasses === 'lost' ? note('Say “Hi Rokid, open Subtext” to carry on, or End.', 'danger')
       : laptopDown ? note('Retrying…', 'warn')
       : !s.server ? note('Cues pause until it’s back.', 'warn')
-      : s.glasses === 'reconnecting' ? note('The pitch keeps running.', 'warn')
+      : s.glasses === 'reconnecting' ? note('Still running. If Subtext closed, open it again.', 'warn')
       : null,
     )
     drawLens()

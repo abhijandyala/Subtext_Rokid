@@ -18,7 +18,14 @@
 //     wrong cue), and reported with capture_gap once the socket is back. The next frame starts a
 //     new segment whose sample_offset matches the time since Start, so the gap shows up as a jump;
 //   - session_end on End, then the socket closes when the review arrives (or after 5 s), and
-//     onDone tells the page it can go back to standby with a fresh LiveSession.
+//     onDone tells the page it can go back to standby with a fresh LiveSession;
+//   - rejoin (Dec 18): two quick taps are Rokid's back, which closes Subtext mid-pitch. A page that
+//     closes during a phone-run pitch sends no session_end, so the server keeps the pitch waiting
+//     (60 s). The reopened page says device_hello as usual and gets device_start with resume_at_ms:
+//     it picks the same pitch up at that point on the audio timeline (session_start, resumed:
+//     'app_restart');
+//   - device_replaced: another device has the glasses' place on this token. This page stops asking
+//     for it (no more device_hello, no reconnect) and the lens says so.
 // Nothing here touches wx, timers or the clock directly: the page passes them in, and the
 // tests pass fakes (lib/live.test.ts).
 import { SessionModel } from './g2/model.ts'
@@ -95,6 +102,8 @@ export type LinkPhase = 'connecting' | 'open' | 'reconnecting' | 'closed'
 export type LiveStage = 'standby' | DemoPhase
 
 export const STANDBY_STATUS = 'Ready · start on your phone'
+/** Another device has the glasses' place (device_replaced). */
+export const REPLACED_STATUS = 'Subtext is open on another device'
 /** The full-screen page (target _blank), as device_hello reports it. */
 export const SCREEN = { w: 480, h: 352 }
 export const HELLO_MS = 30_000
@@ -123,6 +132,10 @@ export class LiveSession {
   ended = false
   done = false
   disposed = false
+  /** This pitch was picked up from a page that closed (device_start with resume_at_ms). */
+  rejoined = false
+  /** device_replaced: another device has the glasses' place. */
+  replaced = false
   attempts = 0
   retryTimer: unknown = null
   endTimer: unknown = null
@@ -194,10 +207,13 @@ export class LiveSession {
     this.closeSocket()
   }
 
-  /** The page is going away: stop everything, no more callbacks. A pitch still gets its
-   *  session_end, so closing Subtext mid-pitch ends it on the server too. */
+  /** The page is going away: stop everything, no more callbacks. A pitch the phone started gets no
+   *  session_end: Rokid closes Subtext on two quick taps, so the server keeps the pitch waiting and
+   *  hands it back when Subtext is opened again (the phone's End, or a minute alone, ends it).
+   *  Without standby nobody could pick it up again, so closing the page ends the pitch. */
   dispose() {
     this.disposed = true
+    if (this.standby && this.started && !this.ended) this.ended = true
     if (!this.ended) this.end()
     this.clearRetry()
     this.clearHello()
@@ -216,6 +232,7 @@ export class LiveSession {
 
   view(): LensView {
     const v = this.model.view()
+    if (this.replaced) return { ...v, label: null, cue: null, mate: null, focus: null, status: REPLACED_STATUS }
     // Standby: the G2 rules would say "Ready"; on Rokid the phone has the Start button.
     if (this.stage === 'standby' && this.link === 'open') return { ...v, status: STANDBY_STATUS }
     return v
@@ -363,16 +380,19 @@ export class LiveSession {
     this.socket = mine
   }
 
-  /** The pitch starts now: on the first open without standby, or on device_start. */
-  begin() {
+  /** The pitch starts now: on the first open without standby, or on device_start. `resumeAtMs`:
+   *  the pitch is already that far in (rejoin), so the audio timeline carries on from there. */
+  begin(resumeAtMs = 0) {
     this.started = true
-    this.startedAt = this.opts.clock.now()
+    this.rejoined = resumeAtMs > 0
+    this.startedAt = this.opts.clock.now() - resumeAtMs
+    this.sampleOffset = Math.round((resumeAtMs * SAMPLE_RATE) / 1000)
     this.model.start(this.sessionId)
-    this.sendStart(false)
+    this.sendStart(this.rejoined ? 'app_restart' : false)
     this.opts.onStart?.(this.settings)
   }
 
-  sendStart(resumed: boolean) {
+  sendStart(resumed: boolean | 'app_restart') {
     this.sendJson({
       type: 'session_start',
       talk_id: this.talkId,
@@ -381,9 +401,9 @@ export class LiveSession {
       audio: { encoding: 's16le', sample_rate: 16000, channels: 1 },
       mic_source: 'glasses',
       ...(this.settings ? { settings: this.settings } : {}),
-      ...(resumed ? { resumed: 'reconnect' } : {}),
+      ...(resumed ? { resumed: resumed === true ? 'reconnect' : resumed } : {}),
     })
-    if (resumed && this.gapFromMs !== null) {
+    if (resumed === true && this.gapFromMs !== null) {
       this.sendJson({ type: 'capture_gap', session_id: this.sessionId, from_ms: this.gapFromMs, to_ms: this.audioMs(), reason: 'network' })
       this.gapFromMs = null
     }
@@ -402,6 +422,8 @@ export class LiveSession {
       settings_support: true,
       ...(typeof battery === 'number' && isFinite(battery) ? { battery: Math.max(0, Math.min(100, Math.round(battery))) } : {}),
       screen: SCREEN,
+      // The server tells a page that is running a pitch from one that was just reopened by this.
+      ...(this.started && !this.ended ? { session_id: this.sessionId } : {}),
     })
   }
 
@@ -437,9 +459,21 @@ export class LiveSession {
       const link = this.model.state.link
       this.model = new SessionModel({ cooldownMs: this.settings.cues.repeat_cooldown_s * 1000 })
       this.model.setLink(link)
-      this.log(`[live] device_start ${sid} (talk ${m.talk_id})`)
-      this.begin()
+      const resumeAt = typeof m.resume_at_ms === 'number' && isFinite(m.resume_at_ms) && m.resume_at_ms > 0 ? m.resume_at_ms : 0
+      this.log(`[live] device_start ${sid} (talk ${m.talk_id})${resumeAt ? `, rejoining at ${Math.round(resumeAt / 1000)} s` : ''}`)
+      this.begin(resumeAt)
       this.changed()
+      return true
+    }
+    if (m.type === 'device_replaced') {
+      this.log(`[live] another device has the glasses' place (${String(m.reason)})`)
+      this.replaced = true
+      // Not end(): a pitch that moved to the other device is not this page's to end.
+      this.ended = true
+      this.clearRetry()
+      this.clearHello()
+      if (this.endTimer) this.opts.clock.clearTimeout(this.endTimer)
+      this.closeSocket()
       return true
     }
     if (m.type === 'device_end') {
@@ -457,7 +491,8 @@ export class LiveSession {
 
   /** After End, once the socket is gone: the page may go back to standby. */
   finishIfClosed() {
-    if (!this.ended || !this.started || this.done || this.disposed || this.socket) return
+    // Replaced: the page stays as it is, or a fresh standby would take the place straight back.
+    if (!this.ended || !this.started || this.done || this.disposed || this.socket || this.replaced) return
     this.done = true
     if (this.endTimer) this.opts.clock.clearTimeout(this.endTimer)
     this.endTimer = null

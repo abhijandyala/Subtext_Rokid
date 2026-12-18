@@ -156,6 +156,7 @@ export function glassesStart(body: HTMLElement, c: PrepContext) {
         ui.setStatus(pill(`Glasses ready${battery}`, 'ok'))
         return ui.setSheet(
           screenTitle('Ready to pitch'),
+          oneLiner('On the glasses: tap once to hide a cue.'),
           meta(),
           (unsettledFlag(c) || st.oldBuild) && h('div', { class: 'st-flags' }, unsettledFlag(c), st.oldBuild && pill('Old glasses app · ignores lens settings', 'warn')),
           msg,

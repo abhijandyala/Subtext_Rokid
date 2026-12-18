@@ -559,6 +559,34 @@ async function main() {
     const sid4 = await startPitch('pitch 4')
     await sleep(1000)
     await endPitch('pitch 4', sid4, 10_000)
+
+    // 5h. Rejoin (Dec 18): two quick taps are Rokid's back, so Subtext closes mid-pitch; the wearer
+    // opens it again. The page is new (new device id, knows no pitch) and gets the same pitch back.
+    const hellos4 = glasses.helloCount()
+    await backInStandby('after pitch 4', hellos4)
+    const sid5 = await startPitch('pitch 5')
+    await sleep(2000)
+    const endsBefore = glasses.sentJson.filter(m => m.type === 'session_end').length
+    glasses.off()
+    say('glasses', 'Subtext closed mid-pitch (a double tap)')
+    check('closing Subtext mid-pitch sends no session_end', glasses.sentJson.filter(m => m.type === 'session_end').length === endsBefore)
+    await waitFor('phone sees the glasses gone', () => screen.screen?.kind === 'live' && screen.screen.glasses === 'reconnecting', 5000)
+    check('phone: pitch 5 still live while Subtext is closed', screen.last?.run?.state === 'live' && screen.last.run.session_id === sid5, screen.last?.run?.state)
+    await sleep(1500)
+    glasses.deviceId = `rokid-sim-reopened${Date.now().toString(36)}`
+    glasses.boot()
+    say('glasses', 'Subtext opened again (a new page)')
+    const resume = await waitFor('device_start with resume_at_ms', () => glasses.got.find(m => m.type === 'device_start' && m.session_id === sid5 && typeof m.resume_at_ms === 'number'), 5000)
+    check('reopened glasses are handed pitch 5 back, where it is now', resume.resume_at_ms >= 3000 && resume.talk_id === TALK, `resume_at_ms ${Math.round(resume.resume_at_ms)}`)
+    check('with the pitch’s settings', resume.settings?.preset === 'coach', resume.settings?.preset)
+    const rejoin = await waitFor('session_start resumed app_restart', () => glasses.sentJson.find(m => m.type === 'session_start' && m.session_id === sid5 && m.resumed === 'app_restart'), 3000)
+    check('glasses rejoin it (session_start, resumed app_restart)', !!rejoin)
+    check('lens says Listening again', glasses.live.view().status === 'Listening', glasses.live.view().status)
+    await waitFor('phone sees the glasses back in the pitch', () => screen.screen?.kind === 'live' && screen.screen.glasses === 'ok', 6000)
+    check('phone: same pitch, glasses connected again', screen.last?.run?.session_id === sid5 && screen.last.run.state === 'live', screen.last?.run?.session_id)
+    const hide5 = await rest(`POST /talks/${TALK}/glasses/lens hide (after the rejoin)`, () => api.lensAction(TALK, 'hide'))
+    check('phone Hide reaches the reopened glasses', hide5.status === 204 && !!(await waitFor('lens_action on the new page', () => glasses.lensActions.find(a => a.session_id === sid5), 3000)))
+    await endPitch('pitch 5 (rejoined)', sid5, 10_000)
   } catch (e) {
     failed = e
     check('scenario ran to the end', false, e.message)
