@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DOUBLE_AFTER_TAP_MS, DUPLICATE_MS, hideFocus, initialTaps, onKey, showHidden } from './taps.ts'
+import { DUPLICATE_MS, hideFocus, initialTaps, onKey, recall, showHidden } from './taps.ts'
 import type { TapContext, TapState } from './taps.ts'
 import { EMPTY_VIEW, STATUS } from './view.ts'
 import type { LensView } from './view.ts'
@@ -11,14 +11,14 @@ const focusMate: LensView = { ...prd, cue: 'Recurring revenue · $30/month', sta
 const cueOnly: LensView = { ...EMPTY_VIEW, label: 'ANSWER · SLIDE 5', cue: 'Up to 30 paying customers', status: STATUS.listening, focus: 'cue' }
 const live = (view: LensView): TapContext => ({ view, phase: 'live' })
 
-/** Press keys one second apart (no double-tap pairing, no repeats) unless times are given. */
+/** Press keys one second apart (no repeats) unless times are given. 'Recall' is one swipe back. */
 function press(ctx: TapContext, keys: Array<string | [string, number]>, start: TapState = initialTaps()) {
   let state = start
   let t = 10_000
   const results = []
   for (const k of keys) {
     const [code, at] = typeof k === 'string' ? [k, (t += 1000)] : k
-    const r = onKey(state, code, at, ctx)
+    const r = code === 'Recall' ? recall(state, ctx) : onKey(state, code, at, ctx)
     state = r.state
     results.push(r)
   }
@@ -43,41 +43,37 @@ test('a tap with nothing left to hide does nothing, but is still kept from Rokid
   assert.deepEqual(results.map(r => [r.action, r.consumed]), [['hide-cue', true], ['none', true]])
 })
 
-test('a double tap brings back the most recently hidden line, then the one before (G2 recall)', () => {
-  const { results, state } = press(live(prd), ['Enter', 'Enter', 'Backspace', 'Backspace'])
+test('a swipe back brings back the most recently hidden line, then the one before (G2 recall)', () => {
+  const { results, state } = press(live(prd), ['Enter', 'Enter', 'Recall', 'Recall'])
   assert.deepEqual(results.map(r => r.action), ['hide-cue', 'hide-mate', 'recall-mate', 'recall-cue'])
   assert.deepEqual(state.hidden, { cue: false, mate: false })
 })
 
-test('a double tap with nothing hidden never closes Subtext mid-pitch, and says so for the flash', () => {
-  const { last, state } = press(live(prd), ['Backspace'])
+test('a swipe back with nothing hidden says so for the flash', () => {
+  const { last, state } = press(live(prd), ['Recall'])
   assert.deepEqual([last.action, last.consumed], ['nothing-to-recall', true])
   assert.deepEqual(state.hidden, { cue: false, mate: false })
 })
 
-test('a tap right before a double tap is undone first, then recall runs (G2 rollbackTap)', () => {
-  // Cue hidden a while ago; then a tap hides the note and a double tap follows 200 ms later.
-  const { results, state } = press(live(prd), ['Enter', ['Enter', 20_000], ['Backspace', 20_200]])
-  assert.deepEqual(results.map(r => r.action), ['hide-cue', 'hide-mate', 'undo-and-recall'])
-  // The note's tap is undone and the cue is recalled: everything shows.
-  assert.deepEqual(state.hidden, { cue: false, mate: false })
+test('a tap right before a swipe back is a real tap: recall brings back exactly that line', () => {
+  const { results, state } = press(live(prd), ['Enter', ['Enter', 20_000], ['GlobalHook', 20_200], ['Recall', 20_300]])
+  assert.deepEqual(results.map(r => r.action), ['hide-cue', 'hide-mate', 'none', 'recall-mate'])
+  assert.deepEqual(state.hidden, { cue: true, mate: false })
 })
 
-test('a tap more than 350 ms before a double tap is a real tap: recall brings back only what it hid', () => {
-  const { results, state } = press(live(prd), [['Enter', 20_000], ['Backspace', 20_000 + DOUBLE_AFTER_TAP_MS + 1]])
-  assert.deepEqual(results.map(r => r.action), ['hide-cue', 'recall-cue'])
-  assert.deepEqual(state.hidden, { cue: false, mate: false })
+test('the double tap (Backspace) is never ours: Rokid closes Subtext on it in every phase', () => {
+  for (const phase of ['idle', 'live', 'ended'] as const) {
+    const r = onKey(initialTaps(), 'Backspace', 0, { view: prd, phase })
+    assert.deepEqual([r.action, r.consumed], ['none', false], phase)
+  }
 })
 
-test('a double tap on the Ended frame is left to Rokid, so Subtext closes', () => {
-  const { last } = press({ view: { ...EMPTY_VIEW, status: STATUS.ended }, phase: 'ended' }, ['Backspace'])
-  assert.deepEqual([last.action, last.consumed], ['none', false])
-})
-
-test('before Start, a tap does nothing and a double tap is left to Rokid, so Subtext closes (as on G2)', () => {
-  const ctx: TapContext = { view: { ...EMPTY_VIEW, status: STATUS.ready }, phase: 'idle' }
-  const { results } = press(ctx, ['Enter', 'Backspace'])
-  assert.deepEqual(results.map(r => [r.action, r.consumed]), [['none', true], ['none', false]])
+test('before Start and after End, a tap does nothing and recall is left alone', () => {
+  for (const phase of ['idle', 'ended'] as const) {
+    const ctx: TapContext = { view: { ...EMPTY_VIEW, status: phase === 'idle' ? STATUS.ready : STATUS.ended }, phase }
+    const { results } = press(ctx, ['Enter', 'Recall'])
+    assert.deepEqual(results.map(r => [r.action, r.consumed]), [['none', true], ['none', false]], phase)
+  }
 })
 
 test('GlobalHook is swallowed and changes nothing; a real tap is GlobalHook then Enter', () => {
@@ -89,11 +85,6 @@ test('GlobalHook is swallowed and changes nothing; a real tap is GlobalHook then
   assert.equal(tap.action, 'hide-mate')
 })
 
-test('GlobalHook between a tap and a double tap keeps the undo pairing', () => {
-  const { results } = press(live(prd), [['Enter', 20_000], ['GlobalHook', 20_150], ['Backspace', 20_151]])
-  assert.deepEqual(results.map(r => r.action), ['hide-cue', 'none', 'recall-cue'])
-})
-
 test('the same key again within 100 ms is a firmware repeat and is ignored', () => {
   const { results, state } = press(live(prd), [['Enter', 20_000], ['Enter', 20_000 + DUPLICATE_MS - 1]])
   assert.deepEqual(results.map(r => [r.action, r.consumed]), [['hide-cue', true], ['none', true]])
@@ -101,7 +92,7 @@ test('the same key again within 100 ms is a firmware repeat and is ignored', () 
 })
 
 test('swipes and other keys are not taps', () => {
-  for (const code of ['ArrowUp', 'ArrowDown', 'Escape']) {
+  for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape']) {
     const r = onKey(initialTaps(), code, 0, live(prd))
     assert.deepEqual([r.action, r.consumed], ['none', false], code)
   }

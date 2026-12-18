@@ -57,6 +57,101 @@ The self-test copy ran against the deployed speech-service. A recording of the 5
 
 **What the simulator can't tell us** (the reason for this page): the glasses' route, whether the native socket sends the header and answers pings, the real mic's frames, the real temple keys, wake blocking, and the battery. The preview runs on the browser's WebSocket, which refuses headers and always answers pings. It has no battery API, and it reports `offline` while connected.
 
+## Results on the glasses, Dec 16–17
+
+### Run 1 (Dec 16): phone route over Bluetooth, glasses Wi-Fi on
+
+| Check | Result on the device | Verdict |
+|---|---|---|
+| PAGE | 480 × 352 once `"target": "_blank"` was added (448 × 168, a card, before) | ✅ fixed |
+| NET | proxy, through the phone, Bluetooth, online | ✅ |
+| SOCK | `Authorization` header accepted, connected in 578–798 ms, held 180 / 180 s, 5,623 KB sent | ✅ |
+| MIC | 8,320-byte frames every 260 ms (not 8,000 / 250), little-endian, about −30 dB speaking, plus 5 odd-sized frames | ✅ nothing depends on 8,000 |
+| WAKE | "Hi Rokid" seen and blocked; the assistant didn't cover the page | ✅ |
+| BATT | 79 %, down 4 points in 3.6 min | ✅ |
+| KEYS | see below | ✅ mapped; double tap can't be kept |
+
+### Temple keys (self-test 1.0.4, Dec 16, 20:42 and 20:47 UTC)
+
+Read from the speech-service log on Railway (project subtext, `probe t=` lines), not off the lens. Each code arrives as key-down, then key-up. Times are key-up, seconds since the page opened (20:47 run).
+
+| Gesture | Codes, in order | Timing |
+|---|---|---|
+| Tap | `GlobalHook`, `Enter` | `Enter` ~0.55 s after the hook (t=4.71 → 5.28) |
+| Swipe forward | `GlobalHook`, `ArrowRight`, `ArrowDown` | arrows 20 ms apart (6.77, 6.79) |
+| Swipe back | `GlobalHook`, `ArrowLeft`, `ArrowUp` | arrows 30 ms apart (11.31, 11.34) |
+| Double tap | `GlobalHook`, `GlobalHook`, `Backspace` | hooks ~0.15 s apart, `Backspace` ~0.3 s later (12.99, 13.16, 13.45) |
+
+- **The double tap closes Subtext** even with `preventDefault()` on both key-down and key-up (seen in both runs, and twice by hand). Rokid handles it before the page can, so the page can't keep it.
+- **Each swipe sends two arrows**, where Studio's simulator and aix preview send one (`ArrowDown` / `ArrowUp`). Read naively, one swipe forward would count twice and could arm and confirm the end at once.
+
+**What changed on the pitch page** (`adhvik-vala`):
+
+- **Recall moved from the double tap to swipe back** (`lib/taps.ts` `recall()`). The double tap is left to Rokid everywhere: it closes Subtext, which ends the pitch (`session_end` from `onUnload`).
+- **One physical swipe is one swipe** (`lib/swipe.ts`): each `GlobalHook` starts a new gesture, and after it more arrows in the same direction, however late, are the rest of that swipe. Without a `GlobalHook` (aix preview), an arrow the same way within 800 ms (`SWIPE_PAIR_MS`) is the rest of the swipe. The first version paired by time alone (150 ms); the key-log run below showed that's not enough.
+- **End stays "swipe forward twice within 3 s"** (`lib/end-swipe.ts`). A swipe back no longer cancels the arm; it recalls a line and the arm runs out by itself.
+- Demo mode: swipes still step through the frames; the hint now reads "Tap to hide · swipe for the next frame".
+
+### Key-log demo build on the glasses (version 1.0.6, Dec 16, 21:50–21:51 UTC)
+
+The cue page in demo mode (sample frames, no pitch, no cost), built with `npm run live -- --keylog`. It sends every key and what the page did with it to the server log (`lib/keylog.ts`). Five runs, each closed with a double tap:
+
+| Run (UTC) | Gestures | Result |
+|---|---|---|
+| 21:50:07 | 2 × swipe forward, tap, double tap | ✅ one frame per swipe; tap hid the cue; double tap closed Subtext |
+| 21:50:19 | tap, double tap | ✅ |
+| 21:50:30 | swipe forward, swipe back, "Hi Rokid", double tap | ✅ one frame per swipe; wake blocked |
+| 21:50:45 | 2 × swipe forward, swipe back | ❌ **each swipe moved two frames** |
+| 21:51:05 | 2 × swipe forward, swipe back, tap, double tap | ✅ |
+
+- **Slow swipes split in two.** In the 21:50:45 run the two arrows of each swipe came **430–570 ms apart** (20–30 ms in every other run), past the first version's 150 ms window. In a live pitch one such swipe forward would have armed and confirmed the end at once.
+- **Every gesture started with its own `GlobalHook`, and none came between the two arrows of a swipe** (all 13 swipes). So the pairing now uses the `GlobalHook` (`lib/swipe.ts`, above); all five runs are in `lib/swipe.test.ts` and count one swipe per gesture.
+- The socket connected up to ~7 s after the page opened in the first run; the key log queues notes until then, so nothing was lost.
+
+
+### Packages that wouldn't install (Dec 16, 22:05–22:40 UTC)
+
+After an update, saying "open Subtext" got Rokid's "Subtext is not installed, please check your mobile network", though the phone's network was fine. Hi Rokid only says "Update command sent to glasses"; the glasses then download the package themselves, and a package they reject leaves no Subtext at all. Restarting the phone and the glasses didn't help. Bisected with one sync per package:
+
+| Studio version | Package | Unpacked | Installed? |
+|---|---|---|---|
+| 1.0.9 | plain demo (no token) | 94,128 B | ✅ |
+| 1.0.13 | key log at `434043f` (= 1.0.6) | 97,213 B | ✅ |
+| 1.0.14 | key log at `2f393f0` (swipe fix) | 97,429 B | ✅ |
+| 1.0.8, 1.0.10 | key log at `923424a` (build stamp) | 97,579 B | ❌ |
+| 1.0.11 | `b1bfdf0` (stamp, no nested template literal) | 97,734 B | ❌ |
+| 1.0.12 | `b749da2` (stamp, self-test left out) | 78,274 B | ❌ |
+
+- **Not size:** 78 KB failed and 97.4 KB installed.
+- **The build stamp is what the glasses refused:** a `build` value in `lib/config.ts`, a module-level `HINT` const in the cue page used in `data` and in `draw()`, and the build in the key log's "open" line. Which of those it was isn't isolated; all four stamp commits were reverted, so the code on `adhvik-vala` is again `2f393f0`, the 1.0.14 that installs.
+- **`aix check`, `aix preview` and the unit tests all passed the refused packages.** Only the glasses tell. So: change one thing at a time between syncs, and if "not installed" appears, go back to the last package that installed.
+- 1.0.7 (`2f393f0` packed the first time) most likely never reached the glasses: the 22:00 runs still split slow swipes the way 1.0.6 does.
+
+
+### GlobalHook pairing on the glasses (1.0.14 = `2f393f0`, Dec 16, 22:55 UTC)
+
+One run: 2 slow and 2 fast swipes forward, a slow swipe back, a tap, a double tap.
+
+| Gesture | Key-ups (s since open) | Page |
+|---|---|---|
+| Swipe forward | hook 5.35 · Right 6.13 · Down 6.16 | ✅ one swipe, frame 0 → 1 |
+| Swipe forward, slow | hook 6.86 · Right 7.39 · Down **8.85** | ✅ one swipe, frame 1 → 2 (arrows **1.46 s** apart) |
+| Swipe forward | hook 10.21 · Right 10.40 · Down 10.43 | ✅ frame 2 → 3 |
+| Swipe forward | hook 10.89 · Right 11.01 · Down 11.04 | ✅ frame 3 → 4 |
+| Swipe back | hook 13.15 · Left 13.86 · Up 13.88 | ✅ one swipe, frame 4 → 3 |
+| Tap | hook 15.17 · Enter 15.68 | ✅ hide-cue |
+| Double tap | hook 16.84 · hook 17.12 · Backspace 17.38 | ✅ left to Rokid, Subtext closed |
+
+- **The slow swipe's arrows came 1.46 s apart**, past any time window (the first version's 150 ms, the simulators' 800 ms), and it still counted once: the GlobalHook pairing is what holds it together.
+- Five swipes, five moves. "Hi Rokid" was blocked twice in the 22:49 run.
+
+
+### The merged phone-run build installs (1.0.15, Dec 16, 23:06 UTC)
+
+After merging `abhi-jandyala` (the phone runs the glasses) into `adhvik-vala`, the standby copy (`npm run live -- --server …`, no `--talk`; 118,247 bytes unpacked) installed and opened to "Ready · start on your phone". Railway logged `[device] glasses rokid-mxqqogrd (rokid-1.1.0) connected`, so `AGENT_VERSION` in `lib/config.ts` is fine on the glasses.
+
+- Not yet on the glasses: the phone's Start / Hide / Show / End, a second pitch, settings on the lens, and the temple controls during a live pitch (handoff 5.4). These start real sessions: ask Abhi first.
+
 ## Files
 
 - `glasses-rokid/lib/selftest.ts` holds the checks: `MicCheck`, `SocketCheck`, `KeyCheck`, the NET and BATT lines, and the summary. Its 13 tests are in `lib/selftest.test.ts`. These include byte-order detection on loud and quiet audio. On the real 59-second recording, all 236 frames read correctly whichever way round the bytes are.

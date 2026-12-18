@@ -12,7 +12,7 @@
 import { EMPTY_VIEW, STATUS } from './view.ts'
 import type { LensView } from './view.ts'
 
-/** Session phase the frame stands for. Taps and double taps act only while
+/** Session phase the frame stands for. Taps and swipes act only while
  *  `live`; before Start (`idle`) and after End (`ended`) they don't
  *  (glasses-app/src/session/exit.ts, spec decision 2). */
 export type DemoPhase = 'idle' | 'live' | 'ended'

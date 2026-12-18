@@ -72,7 +72,7 @@ export function compactLabel(label: string): string {
 }
 
 export interface LineOptions {
-  /** Draw the status line at full brightness for a moment: a double tap with
+  /** Draw the status line at full brightness for a moment: a swipe back with
    *  nothing to bring back still shows it was felt (review decision 3). */
   flash?: boolean
   /** The fonts for the wearer's text size (lib/lens-settings.ts); lines are fitted to them. */

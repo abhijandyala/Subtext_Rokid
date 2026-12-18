@@ -4,6 +4,7 @@
 //   npm run live -- --server wss://<speech-service domain> --talk <talk_id> [--prep <outline.json>]
 //                   [--out ~/subtext-rokid-live] [--replay <file.wav>]
 //   npm run live -- --server wss://<speech-service domain> --selftest [--out ~/subtext-rokid-selftest]
+//   npm run live -- --server wss://<speech-service domain> --keylog [--out ~/subtext-rokid-keylog]
 //
 // - The token is read from SUBTEXT_TOKEN_FILE (default ~/.subtext-token) and written only into
 //   <out>/lib/config.ts. It's never printed, and <out> must be outside this repo so it can't be
@@ -17,6 +18,8 @@
 //   The server keeps running until Ctrl+C.
 // - --selftest (Step 6): the copy opens on pages/selftest instead of the cue page. It needs no
 //   talk; its socket never starts a session, so nothing is transcribed (lib/selftest.ts).
+// - --keylog: the cue page stays in demo mode (sample frames, no pitch, no cost) and sends every
+//   temple key and what it did to the server log (lib/keylog.ts), to check the controls on the glasses.
 // Then: `npx --yes @yodaos-pkg/aix-cli@0.13.0 preview <out> --dev` for the browser simulator,
 // AIUI Studio → New Agent → Import from local folder → <out>, or `aix pack <out>` for the glasses.
 import { execFileSync } from 'node:child_process'
@@ -37,9 +40,10 @@ const talkId = opt('talk') ?? ''
 const prep = home(opt('prep'))
 const replay = home(opt('replay'))
 const selftest = args.includes('--selftest')
-const out = resolve(home(opt('out') ?? (selftest ? '~/subtext-rokid-selftest' : '~/subtext-rokid-live')))
-if (!/^wss?:\/\/[^/]+$/.test(server) || ((prep || replay) && !talkId)) {
-  console.error('usage: npm run live -- --server wss://<domain> [--talk <talk_id> [--prep outline.json] [--replay file.wav] | --selftest] [--out dir]')
+const keyLog = args.includes('--keylog')
+const out = resolve(home(opt('out') ?? (selftest ? '~/subtext-rokid-selftest' : keyLog ? '~/subtext-rokid-keylog' : '~/subtext-rokid-live')))
+if (!/^wss?:\/\/[^/]+$/.test(server) || ((prep || replay) && !talkId) || (keyLog && (talkId || selftest))) {
+  console.error('usage: npm run live -- --server wss://<domain> [--talk <talk_id> [--prep outline.json] [--replay file.wav] | --selftest | --keylog] [--out dir]')
   process.exit(2)
 }
 if (!relative(REPO, out).startsWith('..')) {
@@ -115,6 +119,7 @@ const config =
   token: ${JSON.stringify(token)},
   talkId: ${JSON.stringify(talkId)},
   replayUrl: ${JSON.stringify(replayUrl)},
+  keyLog: ${keyLog},
 }
 `,
   )
@@ -126,7 +131,7 @@ if (selftest) {
   writeFileSync(join(out, 'app.json'), JSON.stringify(app, null, 2) + '\n')
 }
 chmodSync(join(out, 'lib', 'config.ts'), 0o600)
-const mode = selftest ? '' : talkId ? `, talk ${talkId}` : ', standby (start on the phone)'
-console.log(`${selftest ? 'self-test' : 'live'} copy: ${out} (server ${server}${mode}${replayUrl ? ', replaying' : ', glasses mic'}; token from ${tokenFile}, not shown)`)
+const mode = selftest || keyLog ? '' : talkId ? `, talk ${talkId}` : ', standby (start on the phone)'
+console.log(`${selftest ? 'self-test' : keyLog ? 'key-log demo' : 'live'} copy: ${out} (server ${server}${mode}${replayUrl ? ', replaying' : ', glasses mic'}; token from ${tokenFile}, not shown)`)
 console.log(`preview:   npx --yes @yodaos-pkg/aix-cli@0.13.0 preview ${out} --dev`)
 if (replayUrl) console.log('Ctrl+C stops the replay server.')
