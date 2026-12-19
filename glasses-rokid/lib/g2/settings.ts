@@ -29,6 +29,9 @@ export interface LensSettings {
   lines: 'cue' | 'cue_label' | 'all'
   /** "NEXT · SLIDE 4" (true) or "NEXT" (false). */
   slide_label: boolean
+  /** Dec 19: a small clock in the lens corner. left: time left (counts past 0 as "+0:12");
+   *  elapsed: time since Start; off: none. In Q&A it shows "Q&A 0:45" unless off. */
+  timer: 'left' | 'elapsed' | 'off'
 }
 
 export interface CueSettings {
@@ -44,6 +47,12 @@ export interface CueSettings {
    *  (your own script sentence when the pitch has a script). Answers, checks and other cues take
    *  its place while they show. */
   next_line: 'pause' | 'always'
+  /** Dec 19: when a question is heard, write the ANSWER cue with AI from your materials (deck,
+   *  script, notes); off: keyword matches from the materials only. */
+  answer_ai: boolean
+  /** Dec 19: a question your materials can't answer goes to your team on Telegram; a reply shows
+   *  on the lens as a teammate note. */
+  ask_team: boolean
   types: Record<CueType, boolean>
 }
 
@@ -54,6 +63,8 @@ export interface TimingSettings {
   warn_60: boolean
   warn_30: boolean
   warn_0: boolean
+  /** Dec 19: past the limit, a TIME reminder ("Over 0:30 · wrap up") every 30 s until Q&A starts. */
+  over_time: boolean
 }
 
 export interface ControlSettings {
@@ -89,9 +100,9 @@ function allTypes(on: boolean): Record<CueType, boolean> {
 
 export const DEFAULT_SETTINGS: SubtextSettings = {
   preset: 'standard',
-  lens: { text_size: 'normal', status_line: 'problems', brightness: 'normal', auto_hide_s: 8, debug: false, position: 'bottom', lines: 'all', slide_label: true },
-  cues: { wait_ms: 1500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, next_line: 'pause', types: allTypes(true) },
-  timing: { time_cues: 'behind_or_end', warn_60: false, warn_30: false, warn_0: false },
+  lens: { text_size: 'normal', status_line: 'problems', brightness: 'normal', auto_hide_s: 8, debug: false, position: 'bottom', lines: 'all', slide_label: true, timer: 'left' },
+  cues: { wait_ms: 1500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, next_line: 'pause', answer_ai: true, ask_team: true, types: allTypes(true) },
+  timing: { time_cues: 'behind_or_end', warn_60: false, warn_30: false, warn_0: false, over_time: true },
   controls: { tap: 'hide', block_wake: true },
   review: { pace_min_wpm: 100, pace_max_wpm: 165, fillers: [] },
   locked: false,
@@ -187,6 +198,7 @@ export function normalizeSettings(input: unknown): SubtextSettings {
       position: pick(lens.position, ['bottom', 'middle', 'top'], d.lens.position),
       lines: pick(lens.lines, ['cue', 'cue_label', 'all'], d.lens.lines),
       slide_label: bool(lens.slide_label, d.lens.slide_label),
+      timer: pick(lens.timer, ['left', 'elapsed', 'off'], d.lens.timer),
     },
     cues: {
       wait_ms: num(cues.wait_ms, 500, 4000, d.cues.wait_ms),
@@ -196,6 +208,8 @@ export function normalizeSettings(input: unknown): SubtextSettings {
       // Settings saved before Dec 19 have no next_line: take the preset's, so a saved Coach me
       // gets the line (as Coach me does now) instead of reading as "1 change from Coach me".
       next_line: pick(cues.next_line, ['pause', 'always'], preset === 'coach' ? 'always' : d.cues.next_line),
+      answer_ai: bool(cues.answer_ai, d.cues.answer_ai),
+      ask_team: bool(cues.ask_team, d.cues.ask_team),
       types: outTypes,
     },
     timing: {
@@ -203,6 +217,7 @@ export function normalizeSettings(input: unknown): SubtextSettings {
       warn_60: bool(timing.warn_60, d.timing.warn_60),
       warn_30: bool(timing.warn_30, d.timing.warn_30),
       warn_0: bool(timing.warn_0, d.timing.warn_0),
+      over_time: bool(timing.over_time, d.timing.over_time),
     },
     controls: {
       tap: pick(controls.tap, ['hide', 'nothing'], d.controls.tap),

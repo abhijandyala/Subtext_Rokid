@@ -25,7 +25,10 @@
 //     it picks the same pitch up at that point on the audio timeline (session_start, resumed:
 //     'app_restart');
 //   - device_replaced: another device has the glasses' place on this token. This page stops asking
-//     for it (no more device_hello, no reconnect) and the lens says so.
+//     for it (no more device_hello, no reconnect) and the lens says so;
+//   - session_clock (Dec 19): the pitch clock for the corner timer. The last one is kept with the
+//     local time it arrived, and timer() ticks from it (lib/clock.ts); question_asked is the
+//     controller's (Telegram), never the lens's.
 // Nothing here touches wx, timers or the clock directly: the page passes them in, and the
 // tests pass fakes (lib/live.test.ts).
 import { SessionModel } from './g2/model.ts'
@@ -37,6 +40,8 @@ import { encodeAudioFrame, BYTES_PER_SAMPLE, SAMPLE_RATE } from './g2/audio-fram
 import type { AdhvikToAbhi } from './g2/events.ts'
 import type { LensView, SteadyLine } from './view.ts'
 import type { DemoPhase } from './demo.ts'
+import { mergeClock, readClock, timerNow } from './clock.ts'
+import type { ClockPhase, PitchClock, TimerFace } from './clock.ts'
 
 export interface SocketHandlers {
   onOpen(): void
@@ -140,6 +145,8 @@ export class LiveSession {
   reportedNote = ''
   /** The steady next line from the server (next_line, settings cues.next_line 'always'). */
   line: SteadyLine | null = null
+  /** The last session_clock for this pitch (lib/clock.ts), or null before the first. */
+  pitchClock: PitchClock | null = null
   attempts = 0
   retryTimer: unknown = null
   endTimer: unknown = null
@@ -253,6 +260,30 @@ export class LiveSession {
     const text = typeof m.text === 'string' ? m.text.trim() : ''
     const label = typeof m.label === 'string' ? m.label : ''
     this.line = text ? { id: m.line_id, label, cue: text, script: /^SCRIPT\b/.test(label) } : null
+  }
+
+  /** session_clock: keep the pitch clock (a resync, a phase change, or a reattached page). */
+  onClock(m: Record<string, unknown>) {
+    if (m.session_id !== this.sessionId || !this.started) return
+    const c = readClock(m, this.opts.clock.now(), this.pitchClock)
+    if (!c) return
+    // The glasses number the audio timeline, so the server's position can only be behind ours: after
+    // a reconnect its clock is from before the gap (the dropped audio still counts here), and it
+    // would hold the timer back until its next resync, up to 30 s later.
+    const own = this.audioMs()
+    this.pitchClock = mergeClock(this.pitchClock, own > c.elapsedMs ? { ...c, elapsedMs: own } : c)
+  }
+
+  /** talk or qa, as the server last said (talk before any clock). */
+  get clockPhase(): ClockPhase {
+    return this.pitchClock ? this.pitchClock.phase : 'talk'
+  }
+
+  /** The corner timer now, or null: outside a pitch, before the first session_clock, or with
+   *  lens.timer 'off'. Without settings (no standby) it shows time left, the default. */
+  timer(now: number = this.opts.clock.now()): TimerFace | null {
+    if (!this.pitching() || this.ended || this.replaced) return null
+    return timerNow(this.settings ? this.settings.lens.timer : 'left', this.pitchClock, now)
   }
 
   /** The main cue on the lens now, for the page's auto-hide timer. */
@@ -384,6 +415,9 @@ export class LiveSession {
         }
         else if (any.type === 'teammate_note_withdrawn' && typeof any.note_id === 'string') this.model.withdrawNote(any.note_id, this.opts.clock.now())
         else if (any.type === 'next_line') this.onLine(any)
+        else if (any.type === 'session_clock') this.onClock(any)
+        // For the controller (Telegram); a copy that reaches the glasses changes nothing.
+        else if (any.type === 'question_asked') return
         else this.model.receive(m, this.opts.clock.now(), this.audioMs())
         this.reportNote()
         if (m.type === 'session_review') {
@@ -499,6 +533,7 @@ export class LiveSession {
       this.model = new SessionModel({ cooldownMs: this.settings.cues.repeat_cooldown_s * 1000 })
       this.model.setLink(link)
       this.line = null
+      this.pitchClock = null
       const resumeAt = typeof m.resume_at_ms === 'number' && isFinite(m.resume_at_ms) && m.resume_at_ms > 0 ? m.resume_at_ms : 0
       this.log(`[live] device_start ${sid} (talk ${m.talk_id})${resumeAt ? `, rejoining at ${Math.round(resumeAt / 1000)} s` : ''}`)
       this.begin(resumeAt)

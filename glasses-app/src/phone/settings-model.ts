@@ -3,7 +3,9 @@
 // presets are the contract's (contract/settings.ts).
 import { CUE_TYPES, PRESETS, changedFromPreset, normalizeSettings, presetSettings, type CueType, type PresetName, type SubtextSettings } from '../contract/settings'
 
-export type Group = 'lens' | 'cues' | 'timing' | 'controls' | 'review'
+/** Most groups are a part of the settings object; 'qa' (Dec 19) gathers the two question rows, which live
+ *  under `cues` in the contract. Group membership is the rows', never a path prefix. */
+export type Group = 'lens' | 'cues' | 'qa' | 'timing' | 'controls' | 'review'
 export type Value = string | number | boolean | string[]
 export interface Option { value: string | number; label: string }
 export interface Row {
@@ -21,6 +23,7 @@ export interface Row {
 export const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'lens', label: 'Lens' },
   { id: 'cues', label: 'Cues' },
+  { id: 'qa', label: 'Questions' },
   { id: 'timing', label: 'Timing' },
   { id: 'controls', label: 'Controls' },
   { id: 'review', label: 'Review' },
@@ -46,6 +49,7 @@ export const ROWS: Row[] = [
   { key: 'lens.position', group: 'lens', label: 'Position', help: 'Where the lines sit in your view.', kind: 'choice', options: [{ value: 'bottom', label: 'Bottom' }, { value: 'middle', label: 'Middle' }, { value: 'top', label: 'Top' }] },
   { key: 'lens.lines', group: 'lens', label: 'Lines shown', help: 'The cue alone, with its label, or every line.', kind: 'choice', options: [{ value: 'cue', label: 'Cue only' }, { value: 'cue_label', label: 'Cue + label' }, { value: 'all', label: 'All' }] },
   { key: 'lens.slide_label', group: 'lens', label: 'Slide number on the label', help: '“NEXT · SLIDE 4” instead of “NEXT”.', kind: 'switch' },
+  { key: 'lens.timer', group: 'lens', label: 'Timer on the lens', help: 'A small clock in the corner: the time you have left (past it, how far over), or the time since Start. In Q&A it shows the time since questions began.', kind: 'choice', options: [{ value: 'left', label: 'Time left' }, { value: 'elapsed', label: 'Since start' }, { value: 'off', label: 'Off' }] },
   { key: 'lens.status_line', group: 'lens', label: 'Status line', help: 'Only problems keeps the lens blank while you’re fluent.', kind: 'choice', options: [{ value: 'problems', label: 'Only problems' }, { value: 'always', label: 'Always' }] },
   { key: 'lens.brightness', group: 'lens', label: 'Faint lines', help: 'A brighter label and status line, for a bright room.', kind: 'choice', options: [{ value: 'normal', label: 'Normal' }, { value: 'bright', label: 'Brighter' }] },
   { key: 'lens.auto_hide_s', group: 'lens', label: 'Hide a cue after', help: 'The lens goes blank again on its own.', kind: 'choice', options: secs([0, 5, 8, 15], 'Never') },
@@ -60,6 +64,9 @@ export const ROWS: Row[] = [
   { key: 'timing.warn_60', group: 'timing', label: '1:00 left', help: 'A fixed warning. Needs a time limit.', kind: 'switch' },
   { key: 'timing.warn_30', group: 'timing', label: '0:30 left', help: 'A fixed warning. Needs a time limit.', kind: 'switch' },
   { key: 'timing.warn_0', group: 'timing', label: 'Time’s up', help: 'A fixed warning. Needs a time limit.', kind: 'switch' },
+  { key: 'timing.over_time', group: 'timing', label: 'Remind me when I go over', help: 'Past the limit, a TIME reminder every 30 s until questions start. Needs a time limit.', kind: 'switch' },
+  { key: 'cues.answer_ai', group: 'qa', label: 'Answer questions with AI', help: 'Written from your deck, script and notes. Off uses exact matches only.', kind: 'switch' },
+  { key: 'cues.ask_team', group: 'qa', label: 'Send questions it can’t answer to your team', help: 'On Telegram, and their reply shows on the lens.', kind: 'switch' },
   { key: 'controls.tap', group: 'controls', label: 'A tap on the glasses', help: 'Hide and Show are on the phone either way.', kind: 'choice', options: [{ value: 'hide', label: 'Hides the cue' }, { value: 'nothing', label: 'Does nothing' }] },
   { key: 'controls.block_wake', group: 'controls', label: 'Block “Hi Rokid”', help: 'So the Rokid assistant doesn’t wake mid-pitch.', kind: 'switch' },
   { key: 'review.pace_min_wpm', group: 'review', label: 'Slowest pace', help: 'Words a minute. Below this is “slow” in the review.', kind: 'number' },
@@ -83,11 +90,15 @@ export const basePreset = (s: SubtextSettings): PresetName => (s.preset === 'cus
 export function withValue(s: SubtextSettings, key: string, value: Value): SubtextSettings {
   if (s.locked) return s
   const out = clone(s)
-  const path = key.split('.')
-  let o = out as unknown as Record<string, unknown>
-  for (const k of path.slice(0, -1)) o = o[k] as Record<string, unknown>
-  o[path[path.length - 1]] = value
+  setAt(out, key, value)
   return normalizeSettings(out)
+}
+
+function setAt(s: SubtextSettings, key: string, value: unknown) {
+  const path = key.split('.')
+  let o = s as unknown as Record<string, unknown>
+  for (const k of path.slice(0, -1)) o = o[k] as Record<string, unknown>
+  o[path[path.length - 1]] = JSON.parse(JSON.stringify(value)) as unknown
 }
 
 /** A preset button: its values. The review options are about you, not the cues, so they stay. */
@@ -98,14 +109,14 @@ export function applyPreset(s: SubtextSettings, name: PresetName): SubtextSettin
   return out
 }
 
-/** "Reset to preset" for one group. */
+/** "Reset to preset" for one group: its rows go back to the base preset's values. A featured row isn't in
+ *  the group on screen, so its reset button doesn't touch it. */
 export function resetGroup(s: SubtextSettings, group: Group): SubtextSettings {
   if (s.locked) return s
+  const base = presetSettings(basePreset(s))
   const out = clone(s)
-  ;(out as unknown as Record<string, unknown>)[group] = presetSettings(basePreset(s))[group]
-  // A featured row isn't in the group on screen: its reset button doesn't touch it.
-  for (const key of FEATURED()) if (key.startsWith(`${group}.`)) out.cues.next_line = s.cues.next_line
-  return out
+  for (const row of groupRows(group)) setAt(out, row.key, getAt(base, row.key))
+  return normalizeSettings(out)
 }
 
 /** "Reset all": everything back to the preset. The caller keeps the old object for Undo. */
@@ -118,9 +129,13 @@ export const setLocked = (s: SubtextSettings, locked: boolean): SubtextSettings 
 /** Paths changed from the base preset (the contract's changedFromPreset). */
 export const changes = (s: SubtextSettings): string[] => changedFromPreset(s)
 export const isChanged = (s: SubtextSettings, key: string) => changes(s).some(p => p === key || p.startsWith(`${key}.`))
-/** Featured rows sit outside their group on screen, so their changes don't count toward it. */
-const FEATURED = () => ROWS.filter(r => r.featured).map(r => r.key)
-export const groupChanges = (s: SubtextSettings, g: Group) => changes(s).filter(p => p.startsWith(`${g}.`) && !FEATURED().includes(p)).length
+/** The rows a folded group holds on screen (featured rows sit outside their group). */
+export const groupRows = (g: Group): Row[] => ROWS.filter(r => r.group === g && !r.featured)
+/** Changes inside a group, by its rows (featured rows' changes don't count toward it). */
+export const groupChanges = (s: SubtextSettings, g: Group) => {
+  const rows = groupRows(g)
+  return changes(s).filter(p => rows.some(r => p === r.key || p.startsWith(`${r.key}.`))).length
+}
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 

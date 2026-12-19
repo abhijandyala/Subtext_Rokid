@@ -18,6 +18,7 @@ import { Store, type Note } from './store.ts'
 import { PrepLink, type AssistantState } from './prep.ts'
 import { GlassesRelay } from './glasses.ts'
 import { SpeakerBot } from './speaker-bot.ts'
+import { QuestionForwarder } from './questions.ts'
 
 export interface Service {
   bot: Bot
@@ -31,6 +32,8 @@ export interface Service {
   speaker: SpeakerBot
   /** Phone app plan §6: Start/End/lens for the Rokid glasses, through the prep link. */
   glasses: GlassesRelay
+  /** Live: questions the materials can't answer, asked of the team on Telegram. */
+  questions: QuestionForwarder
   /** Expire notes that waited too long (T8); runs on a timer, callable from tests. */
   expireStale(now?: number): number
   /** The speaker's phone presents this on the HTTP API (never logged). */
@@ -114,9 +117,19 @@ export async function startService(
     const glasses = new GlassesRelay({ store: db, link: prepLink, log, startTimeoutMs: config.glassesStartMs, endTimeoutMs: config.glassesEndMs, idleGraceMs: config.glassesIdleGraceMs })
     glassesForCleanup = glasses
     prepLink.onDeviceStatus = m => glasses.deviceStatus(m)
-    prepLink.onSessionMessage = m => glasses.mirror(m)
     prepLink.onDisconnect = () => glasses.linkDown()
     let botRef: Bot | null = null
+    // Live (Dec 19): a question the materials can't answer goes to the talk's teammates on Telegram.
+    const questions = new QuestionForwarder({
+      store: db,
+      api: { sendMessage: (...a) => botRef!.api.sendMessage(...a) },
+      log,
+      askTeam: talkId => glasses.settingsFor(talkId).settings.cues.ask_team,
+    })
+    prepLink.onSessionMessage = m => {
+      glasses.mirror(m) // the phone's lens mirror (session_clock and question_asked included)
+      if (m.type === 'question_asked') void questions.handle(m).catch(err => log(`[question] failed: ${err instanceof Error ? err.message : String(err)}`))
+    }
     const speaker = new SpeakerBot({
       store: db,
       api: { sendMessage: (...a) => botRef!.api.sendMessage(...a), editMessageText: (...a) => botRef!.api.editMessageText(...a) },
@@ -269,12 +282,14 @@ export async function startService(
       prep: prepLink,
       speaker,
       glasses,
+      questions,
       expireStale,
       ownerToken,
       port,
       health,
       async stop() {
         clearInterval(sweep)
+        questions.stop()
         cardUpdater.stop()
         speaker.stop()
         glasses.stop()

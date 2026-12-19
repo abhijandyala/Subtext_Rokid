@@ -22,7 +22,7 @@ const threeChanges = withSettings('standard', s => {
 })
 const route = (r: MockRoute) => (w: ApiWorld) => void w.routes.push(r)
 
-/** Open one folded group by its row label (Lens, Cues, Timing, Controls, Review). */
+/** Open one folded group by its row label (Lens, Cues, Questions, Timing, Controls, Review). */
 const openGroup = (label: string) => async (d: Document) => {
   const group = await open(d, GROUP, label)
   // A group low on the page (Timing, Controls, Review) scrolls up to just under the pinned lens preview.
@@ -92,6 +92,25 @@ export const states: DesignState[] = [
     route: ROUTE,
     after: openGroup('Cues'),
     note: 'Wait, gap, repeat, room, and the ten cue types.',
+  },
+  {
+    id: 'settings-open-questions',
+    group: 'settings',
+    title: 'Questions open',
+    route: ROUTE,
+    after: openGroup('Questions'),
+    note: 'AI answers from the deck, script and notes, and questions it can’t answer go to the team on Telegram.',
+  },
+  {
+    id: 'settings-timer-off',
+    group: 'settings',
+    title: 'Lens open · timer off',
+    route: ROUTE,
+    api: withSettings('standard', s => {
+      s.lens.timer = 'off'
+    }),
+    after: openGroup('Lens'),
+    note: 'No clock in the sample’s corner (Time left shows 3:12 there, Since start 1:48).',
   },
   {
     id: 'settings-open-timing',

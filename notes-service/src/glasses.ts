@@ -83,7 +83,8 @@ const DEVICE_ERRORS: Record<string, string> = {
 const START_REFUSALS = new Set(['no_glasses', 'busy', 'session_ended', 'server_full'])
 /** Sessions we told to stop (End, or a Start we gave up on) are remembered this many deep. */
 const KEEP_STOPPED = 20
-/** Never buffered: prep has its own path, device_status is kept as state. */
+/** Never buffered: prep has its own path, device_status is kept as state. Everything else is mirrored,
+ *  session_clock (the lens timer) and question_asked (the Q&A question) included. */
 const NOT_MIRRORED = new Set(['prep_result', 'conflicts', 'device_status'])
 
 const settingsKey = (talkId: string) => `settings:talk:${talkId}`

@@ -74,3 +74,46 @@ export function sampleView(s: SubtextSettings): Pick<LensView, 'label' | 'cue' |
   const on = SAMPLES.find(([t]) => s.cues.types[t])
   return { ...SAMPLE_VIEW, label: on ? on[1] : null, cue: on ? on[2] : null }
 }
+
+// ── the pitch clock in the lens corner (settings lens.timer, Dec 19) ─────────
+
+/** The last session_clock, ticked on locally: where the pitch is now. */
+export interface PitchClock {
+  /** Audio-timeline position now, ms. */
+  elapsedMs: number
+  /** The talk's limit, or null (the lens counts up). */
+  limitS: number | null
+  phase: 'talk' | 'qa'
+  /** For qa: when Q&A started on the audio timeline, ms. */
+  phaseStartedMs?: number
+}
+
+/** "3:12": minutes without a leading zero, as the lens corner shows it. */
+export const cornerClock = (totalS: number) => {
+  const s = Math.max(0, Math.floor(totalS))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** The lens corner for these settings: "3:12" left, "+0:12" over, "1:48" since Start, or "Q&A 0:45" once
+ *  questions start. No limit: it counts up. From the limit on it is emphasised (`over`), in either mode.
+ *  Off, or no clock yet: nothing. Same rules as the glasses' corner (glasses-rokid/lib/clock.ts timerFace);
+ *  keep the two in step. */
+export function lensTimer(c: PitchClock | null, s: SubtextSettings): { text: string; over: boolean } | null {
+  if (!c || s.lens.timer === 'off') return null
+  if (c.phase === 'qa') return { text: `Q&A ${cornerClock((c.elapsedMs - (c.phaseStartedMs ?? c.elapsedMs)) / 1000)}`, over: false }
+  const e = Math.max(0, Math.floor(c.elapsedMs / 1000))
+  const limit = c.limitS && c.limitS > 0 ? Math.round(c.limitS) : null
+  // At the limit itself time is up, so "0:00" is already emphasised.
+  const over = limit !== null && e >= limit
+  if (s.lens.timer === 'elapsed' || limit === null) return { text: cornerClock(e), over }
+  const left = limit - e
+  return { text: left >= 0 ? cornerClock(left) : `+${cornerClock(-left)}`, over }
+}
+
+/** The corner the timer sits in: the one away from the lines, so it never covers one (the glasses'
+ *  timerCorner, glasses-rokid/lib/clock.ts). Lines at the top: the timer goes to the bottom. */
+export const timerCorner = (s: SubtextSettings): 'top' | 'bottom' => (s.lens.position === 'top' ? 'bottom' : 'top')
+
+/** The Settings sample's clock: 1:48 into a 5:00 pitch (3:12 left). */
+export const SAMPLE_CLOCK: PitchClock = { elapsedMs: 108_000, limitS: 300, phase: 'talk' }
+export const sampleTimer = (s: SubtextSettings) => lensTimer(SAMPLE_CLOCK, s)

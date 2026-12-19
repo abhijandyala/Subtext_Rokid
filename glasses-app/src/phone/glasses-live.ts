@@ -6,11 +6,11 @@ import { normalizeSettings } from '../contract/settings'
 import { ApiError, type GlassesPoll, type PhoneApi } from './api'
 import { h, render } from './dom'
 import { startProblem } from './glasses-start'
-import { deviceLine, elapsedMs, endPressed, GlassesMirror, NEW_TRACK, trackLive, type LiveScreen, type LiveTrack } from './glasses-state'
+import { clockRowText, deviceLine, elapsedMs, endPressed, GlassesMirror, NEW_TRACK, questionCard, trackLive, type LiveScreen, type LiveTrack } from './glasses-state'
 import { glassesHero } from './hero'
-import { lensClasses, linesFor, START_SHOW_MS } from './lens-settings'
+import { lensClasses, lensTimer, linesFor, START_SHOW_MS, timerCorner } from './lens-settings'
 import { clock, clockRow, ensureLiveStyles, stage, statusChip, timeLeft } from './live'
-import { lensPreview } from './look'
+import { lensCorner, lensPreview } from './look'
 import { contentIn, fadeIn } from './motion'
 import { actions, emptyState, iconButton, note, oneLiner, page, primaryButton, screenTitle, sheet, textButton, topBar, type Kid } from './ui'
 
@@ -77,6 +77,10 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
   const left = h('div', { class: 'lv-left' })
   const chip = statusChip()
   const problem = h('div', { class: 'lv-problem' })
+  // The latest question someone asked, and its answer (question_asked, Dec 19).
+  const question = h('div', { class: 'lv-q', role: 'status', 'aria-live': 'polite' })
+  let questionKey = ''
+  let questionId = ''
   const msg = note('')
   msg.setAttribute('role', 'alert')
 
@@ -150,14 +154,51 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
     const box = lensPreview(lines, { size: 'hero', type: newCue })
     box.className += ` ${lensClasses(settings)}`
     render(lensWrap, box)
+    drawCorner()
+  }
+
+  /** The clock in the lens corner (lens.timer), as the glasses tick it: updated in place every draw. */
+  function drawCorner() {
+    const glass = lensWrap.querySelector('.lens-glass')
+    if (!glass) return
+    const t = lensTimer(mirror.clock(Date.now()), settings)
+    const el = glass.querySelector<HTMLElement>('.lens-timer')
+    if (!t) return void el?.remove()
+    if (!el) return void glass.append(lensCorner(t, timerCorner(settings)))
+    if (el.textContent !== t.text) el.textContent = t.text
+    el.classList.toggle('over', t.over)
+    el.setAttribute('aria-label', `Timer ${t.text}`)
+  }
+
+  /** The question card: what was asked, the answer the lens shows, and where it came from. */
+  function drawQuestion() {
+    const q = mirror.question()
+    const card = q ? questionCard(q, settings, Date.now()) : null
+    const key = q && card ? JSON.stringify([q.id, q.text, card]) : ''
+    if (key === questionKey) return
+    // A new question fades in; its answer arriving later just fills in.
+    const fresh = !!q && q.id !== questionId
+    questionKey = key
+    questionId = q?.id ?? ''
+    if (!q || !card) return void render(question)
+    render(
+      question,
+      h('div', { class: 'lv-q-head' }, q.speaker === 'wearer' ? 'You asked' : 'Question'),
+      h('p', { class: 'lv-q-text' }, `“${q.text}”`),
+      card.answer && h('p', { class: 'lv-q-answer' }, card.answer),
+      h('p', { class: `lv-q-note ${card.tone}` }, card.note),
+    )
+    if (fresh) fadeIn(question, 180)
   }
 
   function drawLive(s: Extract<LiveScreen, { kind: 'live' }>) {
     const now = Date.now()
+    // The pitch clock from speech-service when it has sent one (it knows Q&A); before that, wall time.
+    const pc = mirror.clock(now)
     const ms = elapsedMs(last?.run, now)
-    clockEl.textContent = clock(ms)
-    const tl = timeLeft(talk.time_limit_s, ms)
-    left.textContent = tl.text
+    const tl = pc ? clockRowText(pc, clock) : (({ text, over }) => ({ big: clock(ms), sub: text, over }))(timeLeft(talk.time_limit_s, ms))
+    clockEl.textContent = tl.big
+    left.textContent = tl.sub
     clockEl.classList.toggle('over', tl.over)
     const dev = deviceLine(last?.device ?? null)
     const detail = [
@@ -182,6 +223,8 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
       : null,
     )
     drawLens()
+    drawCorner()
+    drawQuestion()
   }
 
   function draw() {
@@ -195,6 +238,9 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
       shownKey = key
       lensKey = ''
       lensCue = null
+      questionKey = ''
+      questionId = ''
+      render(question)
       switch (s.kind) {
         case 'idle':
           show({
@@ -218,6 +264,7 @@ export async function glassesLiveScreen(main: HTMLElement, c: GlassesLiveContext
               problem,
               // Hide / Show sit by the clock; End sits apart and needs a hold.
               clockRow(clockEl, left, iconButton('EyeOff', 'Hide cue', () => void lens('hide')), iconButton('Eye', 'Show cue', () => void lens('show'))),
+              question,
               msg,
               holdButton('Hold to end', () => void end()),
             ],

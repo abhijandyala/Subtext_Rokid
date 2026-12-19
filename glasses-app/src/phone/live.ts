@@ -309,6 +309,7 @@ const LIVE_CSS = `
   .lv-stage .lens .lens-glass { min-height: 200px; padding: 26px 22px; display: flex; flex-direction: column; justify-content: center; }
   .lv-stage .lens .lens-cue { font-size: 24px; line-height: 1.3; }
   .lv-stage .lens.lz-large .lens-cue { font-size: 27px; } .lv-stage .lens.lz-xl .lens-cue { font-size: 31px; }
+  .lv-stage .lens .lens-timer { top: 12px; right: 18px; font-size: 13px; } .lv-stage .lens .lens-timer.over { font-size: 15px; } .lv-stage .lens .lens-timer.at-bottom { top: auto; bottom: 12px; }
   .lv-stage .lens .lens-caption { border-top-color: rgba(77,255,136,0.1); }
   .lv-stage .g2-label { display: none; }
   .lv-stage .g2-bar { justify-content: center; }
@@ -323,6 +324,15 @@ const LIVE_CSS = `
   #phone .lv-iconbtns .ui-icon:active { background: rgba(77,255,136,0.14); color: var(--hud, #4dff88); }
   .lv-meter { height: 3px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: -4px; }
   .lv-meter > div { height: 100%; width: 0; background: var(--hud, #4dff88); transition: width 120ms linear; }
+  /* The latest question (glasses live screen): what was asked, the answer the lens shows, where it came from. */
+  .lv-q { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2, #151917); border: 1px solid rgba(255,255,255,0.06); }
+  .lv-q:empty { display: none; }
+  .lv-q-head { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted, #8b938d); }
+  .lv-q p { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .lv-q-text { font-size: 15px; line-height: 1.35; color: var(--text, #f2f5f3); }
+  .lv-q-answer { font-size: 16px; line-height: 1.35; font-weight: 600; color: var(--hud, #4dff88); }
+  .lv-q-note { font-size: 13px; color: var(--muted, #8b938d); }
+  .lv-q-note.wait::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--hud, #4dff88); vertical-align: middle; animation: ph-pulse 1.6s ease-in-out infinite; }
   .lv-problem { display: grid; gap: 10px; }
   .lv-problem:empty { display: none; }
 

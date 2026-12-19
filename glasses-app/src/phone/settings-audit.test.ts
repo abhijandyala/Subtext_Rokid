@@ -1,7 +1,8 @@
 // Every row on the Settings screen changes something outside the screen. For each row this switches the
 // setting to every other value it offers and checks that one of the places that reads settings comes out
-// different: what the speech service runs a pitch with (the wait, the microphone gate, the cue rules), what
-// the glasses draw and do (their look), the repeat rule on the lens, or the numbers in the review.
+// different: what the speech service runs a pitch with (the wait, the microphone gate, the cue rules, the
+// over-time reminders, the Q&A answers), what the glasses draw and do (their look, the corner timer), the
+// repeat rule on the lens, or the numbers in the review.
 // A row that changed none of them would be a switch wired to nothing; this fails on it by name.
 import { describe, expect, it } from 'vitest'
 import { lensLook } from '../../../glasses-rokid/lib/lens-settings.ts'
@@ -10,7 +11,7 @@ import { PRESETS, presetSettings, type PresetName, type SubtextSettings } from '
 import type { CueShow, PauseStart, TranscriptUpdate } from '../contract/events'
 import { SessionModel } from '../session/model'
 import type { SessionReview } from './api'
-import { lensClasses, linesFor, sampleView } from './lens-settings'
+import { lensClasses, linesFor, sampleTimer, sampleView } from './lens-settings'
 import { reviewMetrics } from './metrics'
 import { getAt, optionsFor, ROWS, withPace, withValue, type Row, type Value } from './settings-model'
 
@@ -46,14 +47,16 @@ const REVIEW: SessionReview = {
 /** Everything that reads settings, as one string. The settings object itself is left out of each part, so
  *  a value only counts once something was made of it. */
 function effects(s: SubtextSettings): string {
-  const speech = sessionSettings(s)!
+  // Everything the speech service runs the pitch with (the wait, the microphone gate, the cue rules, and
+  // anything it maps later, like the Q&A answer and team switches), minus the settings it was made from.
+  const { settings: _raw, ...speech } = sessionSettings(s)!
   const metrics = reviewMetrics(REVIEW, s)!
   return JSON.stringify({
-    speech: { pause: speech.pause, vad: speech.vad, cues: speech.cues },
+    speech,
     glasses: lensLook(s, false),
     repeat: [10, 20, 45, 90].map(after => repeatShows(s, after)),
     review: { verdict: metrics.verdict, target: metrics.target, sections: metrics.sections.map(x => x.verdict), fillers: metrics.fillerWords },
-    phonePreview: { lines: linesFor({ ...sampleView(s), status: 'Listening' }, s), classes: lensClasses(s) },
+    phonePreview: { lines: linesFor({ ...sampleView(s), status: 'Listening' }, s), classes: lensClasses(s), timer: sampleTimer(s) },
   })
 }
 

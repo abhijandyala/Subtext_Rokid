@@ -9,8 +9,8 @@ import { CUE_TYPES, PRESETS, normalizeSettings, type PresetName, type SubtextSet
 import { ApiError, type PhoneApi, type SettingsDoc } from './api'
 import { h, render } from './dom'
 import { icon } from './icons'
-import { lensClasses, linesFor, sampleView } from './lens-settings'
-import { lensPreview } from './look'
+import { lensClasses, linesFor, sampleTimer, sampleView, timerCorner } from './lens-settings'
+import { lensCorner, lensPreview } from './look'
 import { fadeAway, fadeIn, MOTION, motionOn, toastIn, toastOut } from './motion'
 import type { PrepContext } from './prep-screens'
 import { scriptLink } from './script-entry'
@@ -46,9 +46,13 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const SHORT_HELP: Record<string, string> = {
   'lens.brightness': 'For a bright room.',
   'lens.debug': 'Connection details, for testing.',
+  'lens.timer': 'A small clock in the corner. In Q&A it shows the time since questions began.',
   'cues.next_line': 'Always: it moves on as you make each point. At a pause: only when you go quiet.',
   'cues.wait_ms': 'Silence before a cue shows.',
   'cues.min_gap_s': 'After the last cue hid.',
+  'cues.answer_ai': 'Written from your deck, script and notes. Off uses exact matches only.',
+  'cues.ask_team': 'On Telegram, and their reply shows on the lens.',
+  'timing.over_time': 'Every 30 s past the limit, until questions start.',
   'controls.tap': 'Hide and Show stay on the phone.',
   'controls.block_wake': 'So the assistant can’t wake mid-pitch.',
   'review.pace_min_wpm': 'Words a minute.',
@@ -213,6 +217,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       box.className += ` ${lensClasses(s)}`
       // The debug line, where the glasses draw it (session and last key).
       if (s.lens.debug) box.querySelector('.lens-glass')?.append(h('div', { class: 'ph-sx-debug' }, 's-4f2a · key Enter'))
+      corner(box)
       render(preview, box, saveState)
     }
     if (!wait || view.cue === null || !motionOn()) return show(type)
@@ -220,8 +225,15 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
     const box = lensPreview({ label: null, cue: null, mate: null, status: '' }, { size: 'compact' })
     box.className += ` ${lensClasses(s)}`
     box.querySelector('.lens-glass')?.append(h('div', { class: 'ph-sx-pause', style: `--wait: ${s.cues.wait_ms}ms` }, h('span', null, `You pause · ${s.cues.wait_ms / 1000} s`), h('i')))
+    corner(box)
     render(preview, box, saveState)
     setTimeout(() => run === previewRun && show(true), s.cues.wait_ms)
+  }
+
+  /** The timer in the sample's corner (lens.timer), where the glasses draw it. */
+  function corner(box: HTMLElement) {
+    const t = sampleTimer(s)
+    if (t) box.querySelector('.lens-glass')?.append(lensCorner(t, timerCorner(s)))
   }
 
   /** Short choices draw as a segmented control (full width, under the label); long ones as a menu. */
@@ -306,6 +318,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       const on = Object.values(s.cues.types).filter(Boolean).length
       return `${opt('cues.wait_ms')} wait · ${on} of ${Object.keys(s.cues.types).length} cues`
     }
+    if (g === 'qa') return `${s.cues.answer_ai ? 'AI answers from your materials' : 'Exact matches only'} · ${s.cues.ask_team ? 'the rest go to your team' : 'kept to you'}`
     if (g === 'timing') return `Time cues: ${opt('timing.time_cues').toLowerCase()}${warnings().length ? ` · warns at ${warnings().join(', ')}` : ''}`
     if (g === 'controls') return `Tap ${opt('controls.tap').toLowerCase()}`
     return `${s.review.pace_min_wpm}–${s.review.pace_max_wpm} words a minute`

@@ -16,6 +16,7 @@ import { msgId } from './ids'
 import { LiveSession } from './live/session'
 import { describeSettings, sessionSettings } from './live/settings'
 import { modelSemanticMatcher } from './live/semantic'
+import { modelAnswerer } from './live/answer'
 import { talkKeyterms } from './live/keyterms'
 import { DeepgramTranscriber, type ServiceState, type Transcriber } from './live/transcriber'
 import { extractSourceModel } from './prep/extract-model'
@@ -235,6 +236,11 @@ export async function startServer(opts: ServerOptions) {
       // …and the steady next line it was showing (cues.next_line 'always').
       const line = existing.session.currentLine
       if (old !== c && line) sendTo(c, line)
+      // …and the pitch clock, so its timer picks up where the pitch is.
+      if (old !== c && !existing.session.ended) {
+        const clock = existing.session.clockNow()
+        if (forGlasses(c, clock)) sendTo(c, clock)
+      }
       log(`[session] ${m.session_id} reattached${m.resumed === 'app_restart' ? ' (Subtext reopened)' : existing.rebaseSamples ? ' (new page, audio rebased)' : ''}`)
       return
     }
@@ -258,6 +264,7 @@ export async function startServer(opts: ServerOptions) {
       tuned.cues = { ...tuned.cues, nextLine: 'pause' }
       log(`[session] ${m.session_id}: glasses ${agent} can't show the next line; using NEXT at a pause`)
     }
+    const slog = (l: string) => log(`[${m.session_id}] ${l}`)
     const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now(), startedAt: Date.now(), settings: (raw as Record<string, unknown> | undefined) ?? {}, rebaseSamples: 0, notes: new Map() }
     entry.session = new LiveSession({
       start: m,
@@ -267,11 +274,13 @@ export async function startServer(opts: ServerOptions) {
       // The glasses' socket, plus a copy for every controller (the phone mirrors the lens from it).
       send: msg => {
         if (msg.type === 'note_spoken') entry.notes.delete(msg.note_id)
-        sendTo(entry.conn, msg)
+        if (forGlasses(entry.conn, msg)) sendTo(entry.conn, msg)
         for (const k of controllers) if (k !== entry.conn) sendTo(k, msg)
       },
-      log: l => log(`[${m.session_id}] ${l}`),
-      semantic: useAi && process.env.SEMANTIC !== 'off' ? modelSemanticMatcher(l => log(`[${m.session_id}] ${l}`)) : null,
+      log: slog,
+      semantic: useAi && process.env.SEMANTIC !== 'off' ? modelSemanticMatcher(slog) : null,
+      // Fast answers to questions (settings cues.answer_ai); ANSWER_AI=off turns the model off here.
+      answerer: useAi && process.env.ANSWER_AI !== 'off' ? modelAnswerer(slog) : null,
       onEnded: () => {
         if (entry.timer) clearTimeout(entry.timer)
         if (entry.maxTimer) clearTimeout(entry.maxTimer)
@@ -297,6 +306,14 @@ export async function startServer(opts: ServerOptions) {
     void entry.session.start()
     log(`[session] ${m.session_id} started for ${m.talk_id} (mic: ${m.mic_source}, stt: ${transcriber.name}, ai: ${useAi ? describeProvider() : 'off'})`)
     if (tuned) log(`[session] ${m.session_id} settings ${describeSettings(tuned)}`)
+  }
+
+  /** What the pitch's own socket gets: everything, except question_asked (the controller's, for
+   *  Telegram) unless it is a controller itself, and session_clock for a package that can't draw it. */
+  const forGlasses = (c: Conn | null, msg: AdhvikToAbhi): boolean => {
+    if (msg.type === 'question_asked') return !!c?.controller
+    if (msg.type === 'session_clock') return drawsClock((c?.device ?? null)?.agent_version)
+    return true
   }
 
   // ---- Device relay (contract §8c) -------------------------------------------
@@ -631,6 +648,14 @@ export async function startServer(opts: ServerOptions) {
       await new Promise<void>(r => http.close(() => r()))
     },
   }
+}
+
+/** Whether a glasses package draws the pitch clock (session_clock): rokid-1.4.0 on; other agents
+ *  (the Even app, unknown builds) get it and ignore what they don't draw. rokid-1.3.x would only drop
+ *  it (lib/live.ts hands unknown types to the model, which ignores them), so this just saves the bytes. */
+export function drawsClock(agentVersion: string | undefined): boolean {
+  const m = /^rokid-(\d+)\.(\d+)/.exec(agentVersion ?? '')
+  return !m || Number(m[1]) > 1 || (Number(m[1]) === 1 && Number(m[2]) >= 4)
 }
 
 /** Whether a glasses package draws the steady next line (rokid-1.3.0 on; other agents: yes). */

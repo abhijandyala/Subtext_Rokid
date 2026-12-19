@@ -10,6 +10,8 @@ import type { FontSet } from './fit.ts'
 import { STATUS } from './view.ts'
 import type { LensView } from './view.ts'
 import type { LensSettings, SubtextSettings } from './g2/settings.ts'
+import { timerCorner } from './clock.ts'
+import type { TimerFace } from './clock.ts'
 
 /** Normal is today's look. Large lifts the small lines to 16 px (Google's glasses minimum is
  *  18 px, so XL reaches it); the cue grows less, since every px costs characters on the line. */
@@ -132,4 +134,23 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
 /** The lens container's classes: where the block sits on the 352 px lens. */
 export function lensClass(look: LensLook): string {
   return `lens pos-${look.position}`
+}
+
+/** The corner timer as the page draws it (Dec 19): one small text, in the corner away from the
+ *  cue block, so it never covers a line. `corner` '' draws nothing. */
+export interface TimerRow {
+  text: string
+  /** Classes: the status font size, dim (40 %, 60 % bright), or full and bold when over time. */
+  cls: string
+  corner: 'top' | 'bottom' | ''
+}
+
+export const NO_TIMER: TimerRow = { text: '', cls: '', corner: '' }
+
+/** `face` from LiveSession.timer() (null: outside a pitch, no clock yet, or lens.timer off).
+ *  `hero`: the big status screens show no timer. */
+export function timerRow(face: TimerFace | null, look: LensLook, hero: boolean): TimerRow {
+  if (!face || hero || !face.text) return NO_TIMER
+  const op = face.over ? 100 : look.bright ? 60 : 40
+  return { text: face.text, cls: `timer px${look.fonts.status.px} op-${op}${face.over ? ' bold' : ''}`, corner: timerCorner(look.position) }
 }

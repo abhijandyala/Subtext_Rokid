@@ -18,12 +18,15 @@
 //     way pages/cue/index.ink does;
 //   - the phone: glasses-app/src/phone/api.ts PhoneApi, and glasses-state.ts (startState, trackLive,
 //     GlassesMirror) exactly as the Start tab and the glasses live screen use them.
+// Pitch 6 (Dec 19) runs a 4 s time limit and a script with questions: the corner timer, the over-time
+// reminder, ANSWER cues, question_asked to notes-service and on to a paired teammate on Telegram, the
+// teammate's reply on the lens, and Q&A (steady line cleared, clock phase qa).
 // It prints a timeline (ms since start: who → who: message) and a PASS/FAIL table, and exits 1 on any FAIL.
 // Tokens are never printed.
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -63,8 +66,9 @@ async function main() {
   const { createInvite, joinWithInvite } = await imp('notes-service/src/pairing.ts')
   const { LiveSession } = await imp('glasses-rokid/lib/live.ts')
   const { AGENT_VERSION } = await imp('glasses-rokid/lib/config.ts')
+  const { shapeView, lensLook } = await imp('glasses-rokid/lib/lens-settings.ts')
   const { PhoneApi, ApiError } = await imp('glasses-app/src/phone/api.ts')
-  const { startState, trackLive, GlassesMirror, NEW_TRACK } = await imp('glasses-app/src/phone/glasses-state.ts')
+  const { startState, trackLive, GlassesMirror, NEW_TRACK, questionCard } = await imp('glasses-app/src/phone/glasses-state.ts')
   const { presetSettings } = await imp('glasses-app/src/contract/settings.ts')
 
   // ---- timeline and results ----------------------------------------------------------------------
@@ -103,6 +107,12 @@ async function main() {
         return `lens_action ${m.action} ${m.session_id}`
       case 'session_review':
         return `session_review ${m.session_id}`
+      case 'session_clock':
+        return `session_clock phase=${m.phase} elapsed=${m.elapsed_ms} limit=${m.time_limit_s ?? '-'}${m.phase_started_ms !== undefined ? ` qa_from=${m.phase_started_ms}` : ''}`
+      case 'question_asked':
+        return `question_asked ${m.question_id} "${m.text}" ${m.speaker} answer=${m.answer_source ?? '-'} forward=${m.forward}`
+      case 'next_line':
+        return `next_line ${m.text === null ? '(cleared)' : `"${m.text}"`}`
       default:
         return `${m.type}${m.session_id && !['transcript_update', 'pause_start', 'pause_end', 'cue_clear'].includes(m.type) ? ` ${m.session_id}` : ''}`
     }
@@ -123,11 +133,12 @@ async function main() {
 
   // ---- 1. speech-service ---------------------------------------------------------------------------
   // The scripted words line up with the synthetic speech below (audio ms since Start).
-  const SPEECH = [
+  // Pitch 6 (Q&A) swaps both for its own script before it starts.
+  let SPEECH = [
     [500, 3000],
     [5000, 6000],
   ]
-  const SCRIPT = [
+  let SCRIPT = [
     { start_ms: 500, end_ms: 3000, text: 'We signed our first customer in', speaker: 'wearer' },
     { start_ms: 5000, end_ms: 6000, text: 'two days.', speaker: 'wearer' },
   ]
@@ -180,6 +191,13 @@ async function main() {
     const ok = origSend(m)
     say('notes → speech', `${brief(m)}${ok ? '' : ' (NOT SENT: link down)'}`)
     return ok
+  }
+  // Every question_asked notes-service handles (the controller's copy, for Telegram).
+  const asked = []
+  const origAsked = svc.questions.handle.bind(svc.questions)
+  svc.questions.handle = m => {
+    asked.push(m)
+    return origAsked(m)
   }
 
   // ---- 3. the glasses ------------------------------------------------------------------------------
@@ -625,6 +643,122 @@ async function main() {
       check('phone mirror lens shows the note too', true)
     }
     await endPitch('pitch 5 (rejoined)', sid5, 10_000)
+
+    // 5j. Timer, over-time and Q&A (Dec 19). A short time limit (4 s, sent to speech-service the way
+    // notes-service's prep path does) and a script with two questions from the room and a Q&A opener.
+    if (!external) {
+      const hellos5 = glasses.helloCount()
+      await backInStandby('after pitch 5', hellos5)
+      const LIMIT_S = 4
+      const fixture = JSON.parse(readFileSync(join(root, 'speech-service/fixtures/demo-talk.json'), 'utf8'))
+      const upsert = { ...fixture.messages.find(m => m.type === 'talk_upsert'), msg_id: `sim-limit-${Date.now()}`, time_limit_s: LIMIT_S }
+      await new Promise((resolve, reject) => {
+        const ws = new WebSocket(speechUrl, { headers: { Authorization: `Bearer ${token}` } })
+        ws.on('open', () => {
+          ws.send(JSON.stringify(upsert))
+          say('sim → speech', `talk_upsert ${TALK} time_limit_s=${LIMIT_S}`)
+          setTimeout(() => (ws.close(), resolve()), 500)
+        })
+        ws.on('error', reject)
+      })
+      // Audio ms since Start. The wearer's opening point, a question from the room the deck answers, one
+      // it doesn't, then the wearer opens Q&A. Each is followed by a pause (wait 1000 ms).
+      SPEECH = [
+        [500, 3000],
+        [5500, 7500],
+        [11000, 13000],
+        [16000, 17500],
+      ]
+      SCRIPT = [
+        { start_ms: 500, end_ms: 3000, text: 'Speakers lose their place when a question changes the order of the talk.', speaker: 'wearer' },
+        { start_ms: 5500, end_ms: 7500, text: 'How fast did you sign your first customer?', speaker: 'other' },
+        { start_ms: 11000, end_ms: 13000, text: 'Do you have a patent on the hardware?', speaker: 'other' },
+        { start_ms: 16000, end_ms: 17500, text: 'Happy to take questions.', speaker: 'wearer' },
+      ]
+      const qaWant = structuredClone(coach)
+      qaWant.timing.warn_60 = false
+      qaWant.timing.warn_30 = false
+      qaWant.timing.warn_0 = false
+      qaWant.timing.over_time = true
+      qaWant.cues.answer_ai = true
+      qaWant.cues.ask_team = true
+      qaWant.lens.timer = 'left'
+      qaWant.lens.status_line = 'problems'
+      const put6 = await rest(`PUT /talks/${TALK}/settings (timer, over-time, ask team)`, () => api.putTalkSettings(TALK, qaWant))
+      if (put6.body?.settings) coach = put6.body.settings
+      check('pitch 6 settings saved (lens.timer left, over_time, ask_team, problems only)', put6.status === 200 && coach.lens.timer === 'left' && coach.timing.over_time === true && coach.cues.ask_team === true && coach.timing.warn_0 === false && coach.lens.status_line === 'problems')
+
+      const sid6 = await startPitch('pitch 6')
+      const gotFrom = () => glasses.got.filter(m => m.session_id === sid6)
+      const clock0 = await waitFor('session_clock at Start', () => gotFrom().find(m => m.type === 'session_clock'), 5000)
+      check('lens gets session_clock at Start (talk, the 4 s limit)', clock0.phase === 'talk' && clock0.time_limit_s === LIMIT_S && clock0.elapsed_ms < 1500, brief(clock0))
+      const face0 = await waitFor('the corner timer', () => glasses.live.timer(), 3000)
+      check('glasses corner timer counts down from the limit', /^0:0[0-4]$/.test(face0.text) || /^\+0:0\d$/.test(face0.text), face0.text)
+      await waitFor('phone mirror has the clock', () => screen.mirror.clock(Date.now()), 6000)
+      check('phone mirror has the pitch clock too', screen.mirror.clock(Date.now())?.limitS === LIMIT_S)
+
+      // Over time: "Time's up · wrap up" on the TIME line, on the lens even with "Only problems".
+      const over = await waitFor("over-time TIME cue", () => gotFrom().find(m => m.type === 'cue_show' && m.text === "Time's up · wrap up"), 12_000)
+      check("past the limit the over-time cue reaches the glasses", over.label === 'TIME', `${over.label}: ${over.text}`)
+      const look = lensLook(glasses.live.settings, false)
+      await waitFor('over-time on the lens', () => shapeView(glasses.live.view(), look, true).status === "Time's up · wrap up", 8000)
+      check('the lens status line shows it with status_line problems', true, shapeView(glasses.live.view(), look, true).status)
+      const faceOver = await waitFor('timer past the limit', () => {
+        const f = glasses.live.timer()
+        return f && f.text.startsWith('+') ? f : null
+      }, 3000)
+      check('the corner timer goes "+m:ss", emphasised, past the limit', faceOver.over === true && /^\+0:\d\d$/.test(faceOver.text), faceOver.text)
+
+      // A question from the room the deck answers: ANSWER at once, question_asked to the controller.
+      const q1 = await waitFor('question_asked q-1 at notes-service', () => asked.find(m => m.session_id === sid6 && /first customer/i.test(m.text)), 12_000)
+      check('question from the room reaches notes-service as question_asked', q1.speaker === 'other' && q1.answer_source === 'materials' && !!q1.answer && q1.forward === false, brief(q1))
+      const ans1 = await waitFor('ANSWER cue for q-1', () => gotFrom().find(m => m.type === 'cue_show' && /^ANSWER/.test(m.label ?? '') && m.text !== 'Not in your materials · asked your team'), 8000)
+      check('the glasses get an ANSWER cue from the materials', !!ans1.text, `${ans1.label}: ${ans1.text}`)
+      check('question_asked never goes to the glasses’ own socket', !glasses.got.some(m => m.type === 'question_asked'))
+      await waitFor('phone mirror has q-1', () => screen.mirror.question()?.id === q1.question_id, 6000)
+      const card1 = questionCard(screen.mirror.question(), coach, Date.now())
+      check('phone question card shows the answer from the materials', card1.answer === q1.answer && card1.note === 'From your materials', `${card1.answer} · ${card1.note}`)
+
+      // One the materials can't answer: forward=true, one Telegram message to the paired teammate.
+      const sentBefore = tg.sent.length
+      const q2 = await waitFor('question_asked for the patent question', () => asked.find(m => m.session_id === sid6 && /patent/i.test(m.text)), 12_000)
+      check('unanswerable question: forward=true, no answer', q2.forward === true && q2.answer === null, brief(q2))
+      const ans2 = await waitFor('Not in your materials cue', () => gotFrom().find(m => (m.type === 'cue_show' || m.type === 'cue_update') && m.text === 'Not in your materials · asked your team'), 8000)
+      check('lens ANSWER says "Not in your materials · asked your team"', /^ANSWER/.test(ans2.label ?? 'ANSWER'), ans2.text)
+      await waitFor('phone mirror has q-2', () => screen.mirror.question()?.id === q2.question_id, 6000)
+      const card2 = questionCard(screen.mirror.question(), coach, Date.now())
+      check('phone question card says it went to the team', card2.answer === null && card2.note === 'Not in your materials · sent to your team', card2.note)
+      const MATE = { id: 501, first_name: 'Adhvik' }
+      const tgQ = await waitFor('question sent on Telegram', () => tg.sent.slice(sentBefore).find(x => x.chat_id === MATE.id && /patent/i.test(x.text)), 5000)
+      check('notes-service asks the paired teammate on Telegram', /^Question for Abhi: /.test(tgQ.text), tgQ.text.split('\n')[0])
+      await sleep(1500)
+      const toMate = tg.sent.slice(sentBefore).filter(x => x.chat_id === MATE.id && /^Question for /.test(x.text))
+      check('exactly one Telegram message, only the question (no deck facts, no answer)', toMate.length === 1 && !/48|\$30|13|customer/i.test(toMate[0].text), `${toMate.length} message(s)`)
+
+      // Q&A: the wearer opens the floor; the steady line clears and the clock says qa.
+      const qaClock = await waitFor('session_clock qa', () => gotFrom().find(m => m.type === 'session_clock' && m.phase === 'qa'), 12_000)
+      check('Q&A: session_clock goes out with phase qa and its start', typeof qaClock.phase_started_ms === 'number' && qaClock.phase_started_ms >= 15_000, brief(qaClock))
+      const cleared = gotFrom().filter(m => m.type === 'next_line').pop()
+      check('Q&A: the steady next line is cleared', cleared?.text === null && !glasses.live.view().under, brief(cleared ?? { type: 'none' }))
+      const qaFace = await waitFor('Q&A timer', () => (/^Q&A /.test(glasses.live.timer()?.text ?? '') ? glasses.live.timer() : null), 3000)
+      check('glasses corner timer says Q&A', glasses.live.clockPhase === 'qa', qaFace.text)
+      await waitFor('phone mirror in Q&A', () => screen.mirror.clock(Date.now())?.phase === 'qa', 6000)
+      check('phone mirror clock is in Q&A too', true)
+
+      // The teammate replies to the question in that chat: an ordinary note, on the lens.
+      const upd = tg.text(MATE, 'We filed a provisional patent in March', { replyTo: tgQ.message_id })
+      const noteId = `tg-${MATE.id}-${upd.message.message_id}`
+      say('teammate → Telegram', 'reply "We filed a provisional patent in March"')
+      const note = await waitFor('reply as teammate_note on the glasses', () => gotFrom().find(m => m.type === 'teammate_note' && m.note_id === noteId), 6000)
+      check('the teammate’s reply reaches the glasses as a teammate note', note.text === 'We filed a provisional patent in March', note.text)
+      await waitFor('reply on the lens', () => glasses.live.view().mate?.text === 'We filed a provisional patent in March', 12_000)
+      check('the lens shows the reply on the teammate line', true, `${glasses.live.view().mate.sender} · ${glasses.live.view().mate.text}`)
+      await sleep(1000)
+      const afterQa = glasses.got.indexOf(qaClock)
+      const talkAfterQa = glasses.got.slice(afterQa + 1).filter(m => m.session_id === sid6 && m.type === 'cue_show' && /^(TIME|NEXT|BACK|SKIPPED|FINISH|HANDOFF)/.test(m.label ?? ''))
+      check('Q&A: no talk or over-time cues after it starts', talkAfterQa.length === 0, talkAfterQa.map(m => `${m.label}: ${m.text}`).join(' | ') || 'none')
+      await endPitch('pitch 6 (Q&A)', sid6, 10_000)
+    }
   } catch (e) {
     failed = e
     check('scenario ran to the end', false, e.message)

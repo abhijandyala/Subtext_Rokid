@@ -53,7 +53,9 @@ const SEP = ' · '
  *  side (pages/cue/index.ink, .check), so its text has less room. */
 export const CHECK_INSET = 2 * (2 + 8)
 const NO_FIGURE = /·\s*no figure in materials$/i
-const ATTENTION = /^(Time up\b|Mic disconnected$)/
+/** Statuses drawn bold: time is up or over ("Time up", "Time's up · wrap up", "Over 0:30 · wrap up",
+ *  Dec 19), and a dead mic. */
+const ATTENTION = /^(Time up\b|Time['’]s up\b|Over \d+:\d\d\b|Mic disconnected$)/
 
 const present = (s: string | null): s is string => s !== null && s.trim() !== ''
 

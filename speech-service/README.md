@@ -21,7 +21,7 @@ Keys go in `speech-service/.env`. Copy `.env.example`; the file is git-ignored.
   - An ended session is dropped from memory after 10 minutes.
   - Privacy summary: the root README.
 - `OPENAI_MODEL_PREP` / `OPENAI_MODEL_LIVE`: model overrides (defaults `gpt-5.5` / `gpt-5.4-mini`).
-- `AI_PROVIDER=openai|anthropic|off` forces a provider, and `SEMANTIC=off` turns off only the live matching. Claude remains available as an alternative via `ANTHROPIC_API_KEY`.
+- `AI_PROVIDER=openai|anthropic|off` forces a provider, `SEMANTIC=off` turns off only the live matching, and `ANSWER_AI=off` turns off only the fast answers to questions. Claude remains available as an alternative via `ANTHROPIC_API_KEY`.
 
 `npm run check-ai` makes two small real calls, one extraction and one live match. It shows what the model returned and what the code checks rejected.
 

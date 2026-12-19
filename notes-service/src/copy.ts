@@ -96,6 +96,8 @@ export const copy = {
   statusNotPaired: 'You’re not paired with a talk. Open an invite link from the presenter to pair.',
   withdrawNothing: 'You have no open notes to withdraw.',
   textOnly: 'Text only for now: send your note as a message.',
+  /** Live: a question the talk's materials can't answer, asked of the team. The question only, never facts. */
+  questionForTeam: (presenter: string, question: string) => `Question for ${presenter}: “${question}”\nReply here and your answer shows on the lens.`,
   help:
     'How it works\n' +
     '1. Open the invite link from the presenter and press Join.\n' +

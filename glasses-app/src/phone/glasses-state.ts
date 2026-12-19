@@ -2,12 +2,13 @@
 // what the Start tab offers for a GET /glasses answer, what the glasses live screen shows for each poll,
 // and the lens mirror, which runs the copies of what speech-service sent the glasses through the same
 // SessionModel the G2 app uses.
-import type { AdhvikToAbhi, TeammateNote } from '../contract/events'
+import type { AdhvikToAbhi, QuestionAsked, SessionClock, TeammateNote } from '../contract/events'
 import type { SubtextSettings } from '../contract/settings'
 import type { LensView } from '../lens/view'
 import { SessionModel } from '../session/model'
 import { visibleMainCue, visibleNote } from '../session/derive'
 import type { GlassesDevice, GlassesPoll, GlassesRun, GlassesView } from './api'
+import type { PitchClock } from './lens-settings'
 
 /** A pitch that still holds the glasses. */
 export const active = (r: GlassesRun | null | undefined): r is GlassesRun => !!r && (r.state === 'starting' || r.state === 'live' || r.state === 'ending')
@@ -106,6 +107,47 @@ export function elapsedMs(run: GlassesRun | null | undefined, now: number): numb
   return Number.isFinite(t) ? Math.max(0, now - t) : 0
 }
 
+// ── questions (Dec 19) ───────────────────────────────────────────────────────
+
+/** A question someone asked, from question_asked (latest copy). */
+export interface LiveQuestion {
+  id: string
+  text: string
+  speaker: 'wearer' | 'other' | 'uncertain'
+  answer: string | null
+  source: 'materials' | 'ai' | null
+  /** Sent to the team on Telegram. */
+  forward: boolean
+  /** When it was first heard (the event's time). */
+  firstAt: number
+  /** How many copies arrived: a second one is the AI's verdict. */
+  updates: number
+}
+
+/** How long the phone waits for the AI's answer before saying the materials don't have one. The service
+ *  drops an answer later than about 6 s. */
+export const AI_WAIT_MS = 8000
+
+/** The question card on the live screen: the answer line and the note under it. */
+export function questionCard(q: LiveQuestion, s: SubtextSettings, now: number): { answer: string | null; note: string; tone: 'ok' | 'wait' | 'none' } {
+  if (q.answer) return { answer: q.answer, note: q.source === 'ai' ? 'Written by AI from your materials' : 'From your materials', tone: 'ok' }
+  if (q.forward) return { answer: null, note: 'Not in your materials · sent to your team', tone: 'none' }
+  const waiting = s.cues.answer_ai && q.updates < 2 && now - q.firstAt < AI_WAIT_MS
+  return waiting ? { answer: null, note: 'Finding an answer…', tone: 'wait' } : { answer: null, note: 'Not in your materials', tone: 'none' }
+}
+
+/** "Q&A · pitch took 04:12" / "03:12 left" / "00:12 over" / "No time limit", and the big clock's time, for the
+ *  live screen's clock row from a session_clock. */
+export function clockRowText(c: PitchClock, clock: (ms: number) => string): { big: string; sub: string; over: boolean } {
+  if (c.phase === 'qa') {
+    const start = Math.min(c.elapsedMs, c.phaseStartedMs ?? c.elapsedMs)
+    return { big: clock(c.elapsedMs - start), sub: `Q&A · pitch took ${clock(start)}`, over: false }
+  }
+  if (!c.limitS) return { big: clock(c.elapsedMs), sub: 'No time limit', over: false }
+  const leftMs = c.limitS * 1000 - c.elapsedMs
+  return leftMs >= 0 ? { big: clock(c.elapsedMs), sub: `${clock(leftMs)} left`, over: false } : { big: clock(c.elapsedMs), sub: `${clock(-leftMs)} over`, over: true }
+}
+
 // ── the lens mirror ──────────────────────────────────────────────────────────
 
 /** What the glasses' lens gets; the rest (prep, review, device_status) isn't the lens's. */
@@ -156,10 +198,17 @@ export class GlassesMirror {
         const text = typeof e.msg.text === 'string' ? e.msg.text.trim() : ''
         this.line = text ? { id: e.msg.line_id, label: typeof e.msg.label === 'string' ? e.msg.label : '', text } : null
       }
+      // The pitch clock (Dec 19): the latest one, ticked on locally from when it arrived.
+      else if (e.msg.type === 'session_clock') this.receiveClock(e.msg, atMs(e.at, now))
+      // A question someone asked, and (same question_id) its answer once known.
+      else if (e.msg.type === 'question_asked') this.receiveQuestion(e.msg, atMs(e.at, now))
     }
     this.since = Math.max(this.since, p.next)
     const run = p.run && p.run.session_id === this.sessionId ? p.run : null
-    if (run && (run.state === 'ending' || run.state === 'ended')) this.model.end(now)
+    if (run && (run.state === 'ending' || run.state === 'ended')) {
+      this.model.end(now)
+      this.endedAt ??= now
+    }
     this.model.setLink(p.connected ? 'open' : 'closed')
     this.tick(now)
     return true
@@ -174,7 +223,59 @@ export class GlassesMirror {
     this.hiddenMate = false
     this.autoHide = null
     this.line = null
+    this.pitchClock = null
+    this.endedAt = null
+    this.questions = new Map()
     this.model = this.fresh(sessionId)
+  }
+
+  // ── the pitch clock and questions (Dec 19) ─────────────────────────────────
+  private pitchClock: { msg: Pick<SessionClock, 'elapsed_ms' | 'time_limit_s' | 'phase' | 'phase_started_ms'>; at: number } | null = null
+  private questions = new Map<string, LiveQuestion>()
+  /** When this phone saw the pitch end: the clock stops there. */
+  private endedAt: number | null = null
+
+  private receiveClock(m: Record<string, unknown>, at: number) {
+    if (typeof m.elapsed_ms !== 'number' || !Number.isFinite(m.elapsed_ms) || (m.phase !== 'talk' && m.phase !== 'qa')) return
+    const limit = typeof m.time_limit_s === 'number' && m.time_limit_s > 0 ? m.time_limit_s : null
+    // Q&A without a start time counts from this message (as the glasses do, lib/clock.ts readClock);
+    // left unset it would read "Q&A 0:00" for good.
+    const started = typeof m.phase_started_ms === 'number' && Number.isFinite(m.phase_started_ms) ? m.phase_started_ms : m.phase === 'qa' ? m.elapsed_ms : undefined
+    this.pitchClock = { msg: { elapsed_ms: m.elapsed_ms, time_limit_s: limit, phase: m.phase, phase_started_ms: started }, at }
+  }
+
+  private receiveQuestion(m: Record<string, unknown>, at: number) {
+    if (typeof m.question_id !== 'string' || typeof m.text !== 'string') return
+    const q = m as unknown as QuestionAsked
+    const old = this.questions.get(q.question_id)
+    // Re-sent with the answer: it keeps its place (and when it arrived), the newest copy wins.
+    this.questions.delete(q.question_id)
+    this.questions.set(q.question_id, {
+      id: q.question_id,
+      text: q.text.trim(),
+      speaker: q.speaker,
+      answer: typeof q.answer === 'string' && q.answer.trim() ? q.answer.trim() : null,
+      source: q.answer_source === 'materials' || q.answer_source === 'ai' ? q.answer_source : null,
+      forward: q.forward === true,
+      firstAt: old?.firstAt ?? at,
+      updates: (old?.updates ?? 0) + 1,
+    })
+  }
+
+  /** Where the pitch is now: the last session_clock, run on by the time since it arrived. Stops at End
+   *  (where it had got to then, not back at the last resync). */
+  clock(now: number): PitchClock | null {
+    const c = this.pitchClock
+    if (!c) return null
+    const upTo = this.endedAt !== null ? Math.min(now, this.endedAt) : now
+    return { elapsedMs: c.msg.elapsed_ms + Math.max(0, upTo - c.at), limitS: c.msg.time_limit_s, phase: c.msg.phase, phaseStartedMs: c.msg.phase_started_ms }
+  }
+
+  /** The latest question asked, with its answer as the lens has it. */
+  question(): LiveQuestion | null {
+    let last: LiveQuestion | null = null
+    for (const q of this.questions.values()) if (!last || q.firstAt >= last.firstAt) last = q
+    return last
   }
 
   // Hide, Show and auto-hide are display overlays, as on the glasses (lib/taps.ts, lib/auto-hide.ts):

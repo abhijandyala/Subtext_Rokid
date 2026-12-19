@@ -11,6 +11,8 @@ import type {
   CueType,
   DecodedAudioFrame,
   NextLine,
+  QuestionAsked,
+  SessionClock,
   SessionReview,
   SessionStart,
   SourceRef,
@@ -21,7 +23,7 @@ import { msgId } from '../ids'
 import { allPoints, usableDetails, type Detail, type Point, type Prepared, type Section } from '../prep/model'
 import type { TalkStore } from '../prep/talk-store'
 import { lineSkips, pointLine } from '../prep/spoken'
-import { buildReview } from '../review/review'
+import { buildReview, mss } from '../review/review'
 import {
   asksForValue,
   extractQuantities,
@@ -38,6 +40,7 @@ import {
   titleCase,
   type Quantity,
 } from '../text/normalize'
+import { ANSWER_BUDGET_MS, ANSWER_MAX_CALLS, checkAnswer, materialsText, numbersIn, type AnswerMaterial, type Answerer, type AnswerResult } from './answer'
 import { DEFAULT_PAUSE, EnergyVad, PauseDetector, type PauseEvent, type PauseOptions, type VadOptions } from './pause'
 import type { CueOptions } from './settings'
 import type { ServiceState, Transcriber, TranscriptEvent } from './transcriber'
@@ -75,6 +78,10 @@ export interface Question {
   point_ids: string[]
   answered?: { utterance_id: string; at_ms: number }
   deferred?: { utterance_id: string; at_ms: number }
+  /** The model answer (Dec 19): asked and not back yet, or back (with or without a usable answer). */
+  ai?: 'pending' | 'done'
+  /** A model answer that passed the checks, and the point it came from. */
+  ai_answer?: { text: string; point_id?: string }
 }
 
 export interface Hit {
@@ -164,12 +171,34 @@ export interface SessionDeps {
   cues?: CueOptions
   /** After End, once the review has gone out (the server forgets the session a little later). */
   onEnded?: () => void
+  /** Dec 19: writes a short answer to a question from the materials (live/answer.ts). Used only when
+   *  settings cues.answer_ai is on. */
+  answerer?: Answerer | null
+  /** The answerer's budget (tests). Default 6 s: a later answer is dropped. */
+  answerBudgetMs?: number
 }
 
 const COOLDOWN_MS = 30_000
 const CONTEXT_MS = 8_000
 /** A fixed time warning stays on the status line this long after it shows. */
 const WARNING_SHOW_MS = 10_000
+/** session_clock goes out again after this much audio, so a lens ticking locally stays right. */
+export const CLOCK_RESYNC_MS = 30_000
+/** Past the time limit, an over-time reminder every this many seconds. */
+const OVER_STEP_S = 30
+
+/** The wearer opening the floor: the talk is over and Q&A starts. */
+const QA_OPENER = [
+  // "Any questions?" asks the room; "we didn't get any questions about price" mid-talk doesn't (Q&A
+  // never ends once started, so a mention must not start it): asked, or the end of what was said.
+  /\bany (other |more |further )?questions\b[^.!?]*\?/i,
+  /\bany (other |more |further )?questions( (for|from) (me|us|you|anyone|the \w+))?( (so far|at all|now))?\s*[.!]?\s*$/i,
+  /\b(happy|glad|ready) to (take|answer) (any |your |some )?questions\b/i,
+  /\bopen (it |this |things |the floor )?(up )?(for|to) (any |your |some )?questions\b/i,
+  /\b(we'd|we would|i'd|i would) love (to hear |to take )?(your|any|some) questions\b/i,
+  /(^|[.!?]\s+)questions\s*\?\s*$/i,
+]
+export const isQaOpener = (text: string) => QA_OPENER.some(re => re.test(text.trim()))
 
 // ---------------------------------------------------------------------------
 
@@ -232,6 +261,17 @@ export class LiveSession {
   private review: SessionReview | null = null
   private ending: Promise<SessionReview> | null = null
   private semanticPending = new Set<Promise<void>>()
+  /** Dec 19: 'talk' until the wearer opens Q&A (or the talk is done and someone asks); then 'qa'. */
+  phase: 'talk' | 'qa' = 'talk'
+  /** When Q&A started on the audio timeline (ms), once it has. */
+  qaStartedMs: number | null = null
+  /** Audio ms of the last session_clock sent. */
+  private clockAt = -Infinity
+  /** The audio second the over-time reminders were last looked at. */
+  private overTick = -1
+  /** Model answers: one call in flight, at most ANSWER_MAX_CALLS per session. */
+  private answerBusy = false
+  private answerCalls = 0
   readonly sectionTimes = new Map<string, { first_ms: number; last_ms: number }>()
 
   constructor(private deps: SessionDeps) {
@@ -241,17 +281,20 @@ export class LiveSession {
     this.pause = new PauseDetector(deps.pause ?? DEFAULT_PAUSE)
     this.usePrepared(deps.store.prepared)
     this.unsubscribe = deps.store.onChange(p => {
+      const limit = this.prepared.time_limit_s
       this.usePrepared(p)
       this.note(`[prep] outline v${p.version} applied live`)
       this.plan()
+      if (p.time_limit_s !== limit) this.sendClock()
     })
     deps.transcriber.onEvent = e => this.onTranscript(e)
     deps.transcriber.onStatus = (state, reason) => this.onServiceStatus(state, reason)
   }
 
   async start() {
-    // The first point is on the lens from Start, before a word is said.
+    // The first point is on the lens from Start, before a word is said, and the clock starts.
     this.applyLine()
+    this.sendClock()
     try {
       await this.deps.transcriber.start()
     } catch (err) {
@@ -302,6 +345,8 @@ export class LiveSession {
     this.broken = false
     this.expectedMs = atMs + durMs
     this.audioMs = this.expectedMs
+    if (this.audioMs - this.clockAt >= CLOCK_RESYNC_MS) this.sendClock()
+    this.tickOverTime()
     this.hints.push({ at: atMs, dur: durMs, role: f.speakerRole })
     if (this.hints.length > 3000) this.hints.splice(0, 1000)
     const flags = this.vad.classify(f.pcm)
@@ -485,7 +530,16 @@ export class LiveSession {
 
   /** Turns change when a question starts and again when someone answers or resumes. */
   private assignTurn(u: Utt) {
-    u.question = isQuestion(spoken(u))
+    const text = spoken(u)
+    if (this.deps.cues && u.speaker !== 'other' && isQaOpener(text)) {
+      // "Any questions?" opens the floor; it isn't a question to answer. In Q&A, "Any other
+      // questions?" isn't either (unanswered, it would go to the team on Telegram).
+      u.question = false
+      if (this.qaPossible()) this.enterQa(u.start_ms, `"${oneLine(u.text)}"`)
+    } else {
+      u.question = isQuestion(text)
+      if (u.question && this.qaPossible() && this.talkIsDone(u.speaker)) this.enterQa(u.start_ms, `${u.speaker} asked after the last section`)
+    }
     if (u.question) {
       if (this.turnKind !== 'question') {
         this.turn += 1
@@ -499,7 +553,43 @@ export class LiveSession {
       this.answerWindow = true
     }
     u.turn_id = this.turn
-    u.answer_window = !u.question && this.answerWindow
+    // In Q&A everything said is an answer: it doesn't move the talk on (the review's pacing agrees).
+    u.answer_window = !u.question && (this.answerWindow || this.phase === 'qa')
+  }
+
+  /**
+   * A question that means Q&A has started: the talk has reached the wearer's last section and at least
+   * half its points are made, and it comes from someone else. A speaker the audio can't place counts
+   * only once every point of that section is made (the wearer's own "So what does that mean?" mid-close
+   * must not end the talk).
+   */
+  private talkIsDone(speaker: SpeakerLabel): boolean {
+    if (speaker === 'wearer') return false
+    const sec = [...this.prepared.sections].reverse().find(s => this.isWearerSection(s))
+    if (!sec || this.currentSection < sec.order) return false
+    const sayable = sec.points.filter(p => !lineSkips(this.prepared, sec, p))
+    const pts = sayable.length ? sayable : sec.points
+    if (!pts.length) return false
+    const made = pts.filter(p => this.pointHits.has(p.point_id)).length
+    return speaker === 'other' ? made * 2 >= pts.length : made === pts.length
+  }
+
+  /** Q&A can still start: not yet, and the session has settings (a session without them, the Even G2
+   *  app's, keeps today's behaviour exactly: no Q&A phase). */
+  private qaPossible(): boolean {
+    return this.phase === 'talk' && !!this.deps.cues
+  }
+
+  /** Q&A starts: the steady line and talk cues go, the clock says so. Once per session. */
+  private enterQa(atMs: number, why: string) {
+    if (this.phase === 'qa') return
+    this.phase = 'qa'
+    this.qaStartedMs = Math.round(atMs)
+    this.note(`[qa] Q&A started at ${fmtMs(atMs)} (${why})`)
+    if (this.main && this.main.kind !== 'answer' && this.main.kind !== 'contradiction') this.clear(this.main, 'superseded')
+    if (this.status) this.clear(this.status, 'expired')
+    this.applyLine()
+    this.sendClock()
   }
 
   private context(u: Utt): Utt[] {
@@ -510,6 +600,11 @@ export class LiveSession {
   }
 
   private processFinal(u: Utt) {
+    // An opener heard only in the final text (the pause settled an earlier, shorter partial).
+    if (!u.question && this.qaPossible() && u.speaker !== 'other' && isQaOpener(spoken(u))) {
+      this.enterQa(u.start_ms, `"${oneLine(u.text)}"`)
+      u.answer_window = true
+    }
     if (u.question) {
       this.openQuestion(u)
       return
@@ -646,6 +741,128 @@ export class LiveSession {
     }
     this.questions.push(q)
     this.note(`[question] "${u.text}" → ${q.point_ids.map(id => this.pointById.get(id)?.label).join(', ') || 'nothing in materials'}`)
+    this.askModel(q, u)
+    this.emitAsked(q)
+  }
+
+  // -------------------------------------------------------------------------
+  // Fast answers and the team (Dec 19)
+  // -------------------------------------------------------------------------
+
+  /** Someone in the room, not the wearer's own (rhetorical) question: in Q&A anyone the audio can't
+   *  place counts; during the talk only a voice known to be someone else's. */
+  private fromAudience(q: Question): boolean {
+    return q.speaker === 'other' || (q.speaker === 'uncertain' && this.phase === 'qa')
+  }
+
+  /** The talk has presenters besides the wearer (the ANSWER cue can say "asked your team"). */
+  private hasTeammates(): boolean {
+    const w = this.prepared.wearer_presenter_id
+    return w ? this.prepared.team.some(t => t.presenter_id !== w) : this.prepared.team.length > 1
+  }
+
+  /** The keyword answer's point (session's own matching), if any. */
+  private keywordPoint(q: Question): Point | undefined {
+    return q.point_ids.map(id => this.pointById.get(id)).find((p): p is Point => !!p)
+  }
+
+  /** Everything the model may answer from: the talk's points with their figures, lines and excerpts. */
+  answerMaterials(): AnswerMaterial[] {
+    return this.prepared.sections.flatMap(s =>
+      s.points.map(p => ({
+        point_id: p.point_id,
+        section: s.title,
+        label: p.label,
+        summary: p.summary,
+        details: usableDetails(p).map(d => d.text),
+        line: pointLine(this.prepared, p).text,
+        sources: p.sources.map(src => ({ ref: src.ref, ...(src.excerpt ? { excerpt: src.excerpt } : {}) })),
+      })),
+    )
+  }
+
+  /** Ask the model for a short answer, within the budget and the cost guard. */
+  private askModel(q: Question, u: Utt) {
+    const answerer = this.deps.answerer
+    if (!answerer || !this.deps.cues?.answerAi || q.speaker === 'wearer') return
+    if (this.answerBusy || this.answerCalls >= ANSWER_MAX_CALLS) {
+      this.note(`[answer] not asked for "${q.text}" (${this.answerBusy ? 'another answer is on its way' : `${ANSWER_MAX_CALLS} answers already`})`)
+      return
+    }
+    this.answerBusy = true
+    this.answerCalls += 1
+    q.ai = 'pending'
+    const materials = this.answerMaterials()
+    const context = this.order
+      .map(id => this.utts.get(id)!)
+      .filter(x => x.id !== u.id && (x.final || x.settled_text !== undefined) && x.end_ms <= u.start_ms + 50)
+      .slice(-2)
+      .map(x => ({ speaker: x.speaker, text: spoken(x) }))
+    let settled = false
+    const settle = (res: AnswerResult | null, why?: string) => {
+      if (settled) return
+      settled = true
+      q.ai = 'done'
+      if (this.ended) return
+      const p = res?.point_id ? this.pointById.get(res.point_id) : undefined
+      const check = res ? checkAnswer(res.answer, materialsText(materials), this.retiredNumbers()) : { ok: false as const, why: why ?? 'no result' }
+      if (check.ok) {
+        const from = p ?? this.keywordPoint(q)
+        q.ai_answer = { text: check.text, ...(from ? { point_id: from.point_id } : {}) }
+        this.note(`[answer] "${q.text}" → "${check.text}"`)
+      } else this.note(`[answer] none for "${q.text}" (${check.why})`)
+      this.emitAsked(q)
+      this.plan()
+    }
+    const budget = this.deps.answerBudgetMs ?? ANSWER_BUDGET_MS
+    const timer = setTimeout(() => settle(null, `no answer within ${budget / 1000} s`), budget)
+    timer.unref?.()
+    // Not awaited by End (unlike coverage): an answer after the talk is over has nowhere to go.
+    void Promise.resolve()
+      .then(() => answerer({ question: q.text, context, materials }))
+      .then(res => settle(res, 'no result'))
+      .catch(err => settle(null, String(err)))
+      .finally(() => {
+        clearTimeout(timer)
+        this.answerBusy = false
+      })
+  }
+
+  /** Numbers only found in figures no longer in force (a conflict's other value, an excluded figure). */
+  private retiredNumbers(): Set<string> {
+    const live = new Set<string>()
+    const old = new Set<string>()
+    for (const p of this.points)
+      for (const d of p.details) for (const n of numbersIn(d.text)) (usable(d) ? live : old).add(n)
+    for (const n of live) old.delete(n)
+    return old
+  }
+
+  /** The materials can't answer it (no keyword match, and the model, if asked, had nothing). */
+  private unanswered(q: Question): boolean {
+    return !q.ai_answer && !this.keywordPoint(q) && q.ai !== 'pending'
+  }
+
+  /** question_asked for the controller: once when asked, again when the model's answer is back. */
+  private emitAsked(q: Question) {
+    if (this.ended) return
+    const p = this.keywordPoint(q)
+    const answer = q.ai_answer?.text ?? (p ? this.answerText(p, q.kw) : null)
+    const msg: QuestionAsked = {
+      v: CONTRACT_VERSION,
+      type: 'question_asked',
+      msg_id: msgId(),
+      session_id: this.session_id,
+      question_id: q.id,
+      text: oneLine(q.text),
+      asked_ms: Math.round(q.asked_ms),
+      speaker: q.speaker,
+      answer: answer === null ? null : oneLine(answer),
+      answer_source: q.ai_answer ? 'ai' : p ? 'materials' : null,
+      forward: this.unanswered(q) && !q.answered && !!this.deps.cues?.askTeam && this.fromAudience(q),
+    }
+    this.emit(msg)
+    if (msg.forward) this.note(`[question] "${q.text}" not in the materials: asking the team`)
   }
 
   private expireContradictions(nowMs: number) {
@@ -765,6 +982,16 @@ export class LiveSession {
   }
 
   private desiredMain(): Desired | null {
+    if (this.phase === 'qa') {
+      // Q&A: answers, checks and the answer you promised for later. No talk cues (next, back to,
+      // skipped, finish): the talk is over.
+      const qa: Array<[CueType, Desired | null]> = [
+        ['check', this.contradictionCue()],
+        ['answer', this.answerCue()],
+        ['your_answer', this.promisedCue()],
+      ]
+      return qa.find(([type, c]) => c && this.allowed(type) && !this.cool(c.key))?.[1] ?? null
+    }
     const lastUtt = this.order.length ? this.utts.get(this.order[this.order.length - 1])! : null
     const next = this.nextCue(lastUtt)
     // Each rule with the cue type the phone's switches name. A switched-off rule is skipped here,
@@ -836,13 +1063,38 @@ export class LiveSession {
   private answerCue(): Desired | null {
     const q = [...this.questions].reverse().find(x => !x.answered && !x.deferred && x.turn_id === this.turn)
     if (!q) return null
-    const p = q.point_ids.map(id => this.pointById.get(id)).find(Boolean)
+    const key = `answer:${q.id}`
+    if (q.ai_answer) {
+      // The model's spoken answer, from the materials, in place of the keyword one.
+      const from = q.ai_answer.point_id ? this.pointById.get(q.ai_answer.point_id) : undefined
+      return { key, kind: 'answer', label: this.label('ANSWER', from?.sources[0]), text: q.ai_answer.text, sources: from ? from.sources.slice(0, 1) : [], priority: 8, target: { question_id: q.id, ...(from ? { from_point_id: from.point_id } : {}) } }
+    }
+    const p = this.keywordPoint(q)
     if (p) {
-      return { key: `answer:${q.id}`, kind: 'answer', label: this.label('ANSWER', p.sources[0]), text: this.answerText(p, q.kw), sources: p.sources.slice(0, 1), priority: 8, target: { question_id: q.id, from_point_id: p.point_id } }
+      return { key, kind: 'answer', label: this.label('ANSWER', p.sources[0]), text: this.answerText(p, q.kw), sources: p.sources.slice(0, 1), priority: 8, target: { question_id: q.id, from_point_id: p.point_id } }
+    }
+    // Nothing yet: the model is still looking (it has a few seconds).
+    if (q.ai === 'pending') return null
+    // With settings (Dec 19): a question from the room the materials can't answer says so plainly.
+    if (this.deps.cues && this.fromAudience(q)) {
+      const text = this.deps.cues.askTeam && this.hasTeammates() ? 'Not in your materials · asked your team' : 'Not in your materials'
+      return { key, kind: 'answer', label: 'ANSWER', text, sources: [], priority: 8, target: { question_id: q.id } }
     }
     if (asksForValue(q.text) && q.kw.length) {
       const subject = titleCase(q.kw[q.kw.length - 1])
       return { key: `answer:${q.id}`, kind: 'answer', label: 'ANSWER', text: `${subject} · no figure in materials`, sources: [], priority: 8, target: { question_id: q.id } }
+    }
+    return null
+  }
+
+  /** Q&A: a question you said you'd come back to, with its answer (the YOUR ANSWER cue). */
+  private promisedCue(): Desired | null {
+    if (!this.allowed('your_answer')) return null
+    for (const q of [...this.questions].reverse()) {
+      if (!q.deferred || q.answered) continue
+      const p = this.keywordPoint(q)
+      if (!p) continue
+      return { key: `deferred:${q.id}`, kind: 'answer', label: this.label('YOUR ANSWER', p.sources[0]), text: q.ai_answer?.text ?? this.answerText(p, q.kw), sources: p.sources.slice(0, 1), priority: 6, target: { point_id: p.point_id, question_id: q.id } }
     }
     return null
   }
@@ -926,7 +1178,43 @@ export class LiveSession {
   }
 
   private desiredStatus(): Desired | null {
-    return this.fixedWarning() ?? this.timingCue() ?? this.handoffCue()
+    // Q&A: no time advice or handoffs (the talk is over); the lens shows a Q&A clock instead.
+    if (this.phase === 'qa') return null
+    // Past the limit with over-time reminders on, they own the TIME line: the older section advice
+    // ("Time up · ask") would otherwise come back between them and alternate on the lens.
+    const limit = this.prepared.time_limit_s
+    const overOwns = !!this.deps.cues?.overTime && !!limit && this.audioMs / 1000 >= limit && this.allowed('time')
+    return this.overTimeCue() ?? this.fixedWarning() ?? (overOwns ? null : this.timingCue()) ?? this.handoffCue()
+  }
+
+  /**
+   * Settings timing.over_time: past the limit, "Time's up · wrap up" (unless warn_0 already said
+   * "Time up"), then "Over 0:30 · wrap up", "Over 1:00 · wrap up"… each shown once, for
+   * WARNING_SHOW_MS, until Q&A starts. A reminder the speaker never paused for is replaced by the next.
+   */
+  private overTimeCue(): Desired | null {
+    const cfg = this.deps.cues
+    const limit = this.prepared.time_limit_s
+    if (!cfg?.overTime || !limit || this.phase !== 'talk' || !this.allowed('time')) return null
+    const over = this.audioMs / 1000 - limit
+    if (over < 0) return null
+    const step = Math.floor(over / OVER_STEP_S)
+    if (step === 0 && cfg.warn0) return null
+    const key = `over:${step}`
+    const done = this.cues.find(c => c.key === key)
+    if (done && (done.cleared || (done.shown_ms !== undefined && this.audioMs - done.shown_ms >= WARNING_SHOW_MS))) return null
+    const text = step === 0 ? "Time's up · wrap up" : `Over ${mss(step * OVER_STEP_S * 1000)} · wrap up`
+    return { key, kind: 'timing', label: 'TIME', text, sources: [], priority: 3, target: {} }
+  }
+
+  /** Past the limit, the reminders follow the clock, not only speech: look once per audio second. */
+  private tickOverTime() {
+    const limit = this.prepared.time_limit_s
+    if (this.ended || !this.deps.cues?.overTime || !limit || this.phase !== 'talk' || this.audioMs < limit * 1000) return
+    const sec = Math.floor(this.audioMs / 1000)
+    if (sec === this.overTick) return
+    this.overTick = sec
+    this.applyStatus(this.desiredStatus())
   }
 
   /** Settings' fixed warnings (1:00, 0:30, 0:00 left): each at most once, in the last section too. */
@@ -1026,7 +1314,8 @@ export class LiveSession {
   /** Send the steady line when it changes (cues.next_line 'always' only). */
   private applyLine() {
     if (this.ended || !this.steadyLine()) return
-    const at = this.linePointNow()
+    // Q&A: the script is done, so the line clears.
+    const at = this.phase === 'qa' ? null : this.linePointNow()
     const want = at ? this.lineFor(at.p, at.s) : null
     const key = at && want ? `${at.p.point_id}|${want.label}|${want.text}` : ''
     if (key === this.lineKey) return
@@ -1052,6 +1341,27 @@ export class LiveSession {
   /** The outline the session is running on now (tests, traces). */
   get preparedNow(): Prepared {
     return this.prepared
+  }
+
+  /** The pitch clock now (session_clock): at Start, on a phase change, every 30 s of audio, and for
+   *  a page that reattaches. The lens ticks locally from it. */
+  clockNow(): SessionClock {
+    return {
+      v: CONTRACT_VERSION,
+      type: 'session_clock',
+      msg_id: msgId(),
+      session_id: this.session_id,
+      elapsed_ms: Math.round(this.audioMs),
+      time_limit_s: this.prepared.time_limit_s ?? null,
+      phase: this.phase,
+      ...(this.phase === 'qa' && this.qaStartedMs !== null ? { phase_started_ms: this.qaStartedMs } : {}),
+    }
+  }
+
+  private sendClock() {
+    if (this.ended) return
+    this.clockAt = this.audioMs
+    this.emit(this.clockNow())
   }
 
   /** The steady line now, for a page that reattaches (null: none sent, or the setting is off). */
@@ -1098,6 +1408,13 @@ export class LiveSession {
     }
     if (cur) this.clear(cur, 'superseded')
     this.show(want, 'status')
+    // Inside an open pause the lens shows it at once (an over-time reminder while the speaker is
+    // silent): it is on the lens from now, so its WARNING_SHOW_MS runs from now too.
+    if (this.currentPause && this.status) {
+      this.status.shown_pause = this.currentPause
+      this.status.shown_ms = this.audioMs
+      this.note(`[lens] ${this.status.label} / ${this.status.text}`)
+    }
   }
 
   /** Drop or refresh cues whose evidence changed (source revision, correction, removal). */

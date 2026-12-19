@@ -436,6 +436,44 @@ export interface CueClear extends Base<'cue_clear'> {
   evidence_utterance_id?: string
 }
 
+/**
+ * Live (Dec 19): the pitch clock, so the lens can show a timer without a message every second.
+ * Sent when the pitch starts, to a page that reattaches, whenever the phase changes, and every
+ * 30 s as a resync. The receiver ticks locally from `elapsed_ms` (the audio timeline when sent).
+ */
+export interface SessionClock extends Base<'session_clock'> {
+  session_id: string
+  /** Audio-timeline position when sent, ms. */
+  elapsed_ms: number
+  /** The talk's limit, or null when it has none (the lens counts up). */
+  time_limit_s: number | null
+  /** talk: the pitch itself. qa: the script is done and questions have started (the lens shows a
+   *  Q&A clock instead of the countdown, and over-time reminders stop). */
+  phase: 'talk' | 'qa'
+  /** For qa: when Q&A started on the audio timeline, ms. */
+  phase_started_ms?: number
+}
+
+/**
+ * Live (Dec 19): someone asked a question. Sent once per question to the controller (notes-service),
+ * which forwards it to the team on Telegram when `forward` is true; a teammate's reply comes back as
+ * an ordinary teammate_note. Sent again (same question_id) when the AI answer arrives.
+ */
+export interface QuestionAsked extends Base<'question_asked'> {
+  session_id: string
+  question_id: string
+  /** The question as heard. */
+  text: string
+  asked_ms: number
+  speaker: 'wearer' | 'other' | 'uncertain'
+  /** What the lens shows as the answer, or null while none is known. */
+  answer: string | null
+  /** materials: matched in the deck/script by keywords; ai: written by the model from the materials. */
+  answer_source: 'materials' | 'ai' | null
+  /** The materials can't answer it and settings cues.ask_team is on: ask the team. */
+  forward: boolean
+}
+
 /** Live: a teammate note's substance was spoken. Clears the teammate line. */
 export interface NoteSpoken extends Base<'note_spoken'> {
   session_id: string
@@ -518,6 +556,8 @@ export type AdhvikToAbhi =
   | CueUpdate
   | CueClear
   | NextLine
+  | SessionClock
+  | QuestionAsked
   | NoteSpoken
   | ServiceStatus
   | SessionReview

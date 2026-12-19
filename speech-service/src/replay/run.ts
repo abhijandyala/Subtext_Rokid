@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { AbhiToAdhvik, AdhvikToAbhi, SessionReview, SessionStart, SpeakerLabel } from '../contract'
 import { CONTRACT_VERSION, encodeAudioFrame, decodeAudioFrame, msToSamples } from '../contract'
+import type { Answerer } from '../live/answer'
 import { LiveSession, fmtMs, type SemanticMatcher } from '../live/session'
 import { sessionSettings } from '../live/settings'
 import { ScriptedTranscriber, type ScriptLine, type Transcriber } from '../live/transcriber'
@@ -63,7 +64,17 @@ export function loadScript(path: string): ReplayScript {
 
 export async function runReplay(
   script: ReplayScript,
-  opts: { print?: (line: string) => void; semantic?: SemanticMatcher | null; transcriber?: Transcriber; sessionId?: string; settings?: unknown } = {},
+  opts: {
+    print?: (line: string) => void
+    semantic?: SemanticMatcher | null
+    transcriber?: Transcriber
+    sessionId?: string
+    settings?: unknown
+    answerer?: Answerer | null
+    answerBudgetMs?: number
+    /** Called before each 100 ms frame and awaited (tests: let a model answer land mid-talk). */
+    tick?: (t_ms: number, session: LiveSession) => unknown
+  } = {},
 ): Promise<ReplayResult> {
   const print = opts.print ?? (() => {})
   const store = new TalkStore('replay')
@@ -99,6 +110,8 @@ export async function runReplay(
     transcriber,
     ...(tuned ? { pause: tuned.pause, vad: tuned.vad, cues: tuned.cues } : {}),
     semantic: opts.semantic ?? null,
+    answerer: opts.answerer ?? null,
+    ...(opts.answerBudgetMs !== undefined ? { answerBudgetMs: opts.answerBudgetMs } : {}),
     send: msg => {
       out.push({ t_ms: Math.round(session?.audioMs ?? 0), msg })
       say(describe(session?.audioMs ?? 0, msg))
@@ -113,6 +126,7 @@ export async function runReplay(
   let inGap = false
   const inc = (msg: AbhiToAdhvik) => session.handleMessage(msg)
   for (let t = 0; t < script.end_at * 1000; t += FRAME_MS) {
+    if (opts.tick) await opts.tick(t, session)
     while (nextEvent < events.length && events[nextEvent].at * 1000 <= t) {
       const ev = events[nextEvent++]
       if ('note' in ev) {
@@ -175,6 +189,10 @@ export function describe(atMs: number, m: AdhvikToAbhi): string {
       return `${t}note_spoken ${m.note_id} by ${m.evidence_utterance_id}`
     case 'service_status':
       return `${t}service     ${m.state}${m.reason ? ` (${m.reason})` : ''}`
+    case 'session_clock':
+      return `${t}clock       ${m.phase} ${fmtMs(m.elapsed_ms)}${m.time_limit_s ? ` of ${m.time_limit_s} s` : ''}${m.phase_started_ms !== undefined ? ` (Q&A from ${fmtMs(m.phase_started_ms)})` : ''}`
+    case 'question_asked':
+      return `${t}question    ${m.question_id} "${m.text}" → ${m.answer ? `"${m.answer}" (${m.answer_source})` : 'no answer'}${m.forward ? ', ask the team' : ''}`
     case 'session_review':
       return `${t}review      ${m.transcript.length} utterances, ${m.review.missed_points.length} missed, ${m.review.open_questions.length} open questions`
     default:

@@ -38,6 +38,11 @@
 // tap again: a double tap is Rokid's back, and Rokid closes Subtext on it whatever the page does.
 // The status line also shows for a few seconds at Start (and after a rejoin), even when the
 // settings keep it for problems only. A new cue on the lens shows every line again.
+//
+// The corner timer (settings lens.timer, Dec 19; lib/clock.ts): from the server's session_clock the
+// page ticks one small text once a second, in the corner away from the cue block (top right; bottom
+// right when the block sits at the top), in its own row of the frame so it never covers a line.
+// Dim, full and bold once over the limit; none outside a pitch, on the big status screens, or off.
 // AIUI's TypeScript can't mix type and value names in one import, so they're split.
 import { hideFocus, initialTaps, onKey, showHidden } from '../../lib/taps.ts'
 import type { TapState } from '../../lib/taps.ts'
@@ -55,8 +60,9 @@ import type { LastArrow } from '../../lib/swipe.ts'
 import { Replayer } from '../../lib/replay.ts'
 import { readBatteryPct, startRecorder, wxOpenSocket } from '../../lib/rokid-io.ts'
 import { KeyLog, keyNote } from '../../lib/keylog.ts'
-import { lensClass, lensLook, shapeView } from '../../lib/lens-settings.ts'
-import type { LensLook } from '../../lib/lens-settings.ts'
+import { NO_TIMER, lensClass, lensLook, shapeView, timerRow } from '../../lib/lens-settings.ts'
+import type { LensLook, TimerRow } from '../../lib/lens-settings.ts'
+import { msToNextTick } from '../../lib/clock.ts'
 import { AutoHide } from '../../lib/auto-hide.ts'
 
 /** Height the cue block is anchored in. 'viewport' (100vh) follows whatever
@@ -104,6 +110,11 @@ export default {
   data: {
     lensStyle: LENS_HEIGHT === 'viewport' ? 'height: 100vh' : `height: ${LENS_HEIGHT}px`,
     lensCls: 'lens pos-bottom',
+    frameCls: 'frame fr-bottom',
+    timer: '',
+    timerCls: '',
+    timerTop: false,
+    timerBottom: false,
     hint: DEMO ? 'Tap to hide · swipe for the next frame' : '',
     debug: DEBUG,
     debugText: '',
@@ -118,6 +129,9 @@ export default {
     /** Until when the status is drawn big after Start (lib/view.ts hero). */
     this.startUntil = 0
     this.flashTimer = null as ReturnType<typeof setTimeout> | null
+    /** The corner timer's next tick, and what it last drew. */
+    this.timerTick = null as ReturnType<typeof setTimeout> | null
+    this.lastTimer = NO_TIMER as TimerRow
     this.endArmedUntil = null as number | null
     this.lastArrow = null as LastArrow | null
     this.endHintTimer = null as ReturnType<typeof setTimeout> | null
@@ -305,13 +319,54 @@ export default {
     this.lastKey = lastKey
     const hint = DEMO ? 'Tap to hide · swipe for the next frame' : this.endArmedUntil !== null ? 'Swipe forward again to end' : ''
     const lines = lensLines(view, this.taps.hidden, { flash: this.flash, fonts: look.fonts, bright: look.bright })
+    const timer = this.timerNow(look)
+    this.lastTimer = timer
     this.setData({
       rows: pageRows(lines, look.fonts, look.bright),
       lensCls: lensClass(look),
+      frameCls: `frame fr-${look.position}`,
       debug: look.debug,
       debugText: lastKey ? `${id} · key ${lastKey}` : id,
       hint,
+      timer: timer.text,
+      timerCls: timer.cls,
+      timerTop: timer.corner === 'top',
+      timerBottom: timer.corner === 'bottom',
     })
+    this.scheduleTimerTick()
+  },
+
+  /** The corner timer now (lib/clock.ts): none in the demo, outside a pitch, or on the big status
+   *  screen just after Start (the same rule as current()'s hero). */
+  timerNow(look: LensLook): TimerRow {
+    const live = this.live as LiveSession | null
+    if (!live) return NO_TIMER
+    const hero = live.phase !== 'live' || Date.now() < this.startUntil
+    return timerRow(live.timer(), look, hero)
+  },
+
+  /** Tick the timer just after its shown second changes. Every draw reschedules it (a new
+   *  session_clock may have moved the second); nothing is scheduled while no timer shows. */
+  scheduleTimerTick() {
+    if (this.timerTick) clearTimeout(this.timerTick)
+    this.timerTick = null
+    const live = this.live as LiveSession | null
+    if (!live || !live.pitchClock || (this.lastTimer as TimerRow).corner === '') return
+    this.timerTick = setTimeout(() => {
+      this.timerTick = null
+      this.tickTimer()
+    }, msToNextTick(live.pitchClock, Date.now()))
+  },
+
+  /** One tick: only the timer's own text and classes change (one small setData), unless it
+   *  appeared, went away or moved corner, which takes a full draw. */
+  tickTimer() {
+    const was = this.lastTimer as TimerRow
+    const now = this.timerNow(this.look())
+    if (now.corner !== was.corner) return this.draw(this.lastKey)
+    if (now.text !== was.text || now.cls !== was.cls) this.setData({ timer: now.text, timerCls: now.cls })
+    this.lastTimer = now
+    this.scheduleTimerTick()
   },
 
   /** Light the status line up for a moment (and show it even when the settings keep it for
@@ -340,6 +395,7 @@ export default {
 
   onUnload() {
     if (this.flashTimer) clearTimeout(this.flashTimer)
+    if (this.timerTick) clearTimeout(this.timerTick)
     if (this.endHintTimer) clearTimeout(this.endHintTimer)
     if (this.recycleTimer) clearTimeout(this.recycleTimer)
     if (this.batteryTimer) clearTimeout(this.batteryTimer)
@@ -444,23 +500,29 @@ export default {
 </script>
 
 <page>
-  <view class="{{ lensCls }}" style="{{ lensStyle }}" bindtap="handleTap">
-    <block ink:for="{{ rows }}" ink:key="key">
-      <!-- Ink draws a <text> nested in a <text> on top of it, so the sender and
-           the note are two texts side by side in a row. -->
-      <view ink:if="{{ item.mate }}" class="mate-row {{ item.cls }}">
-        <text class="who {{ item.size }} {{ item.whoCls }}">{{ item.sender }} · </text>
-        <text class="line body {{ item.size }}">{{ item.body }}</text>
-      </view>
-      <!-- Status with the hidden marker: the marker is never cut and stays dim. -->
-      <view ink:elif="{{ item.marker }}" class="marker-row {{ item.cls }}">
-        <text class="line grow {{ item.size }}">{{ item.text }}</text>
-        <text class="marker {{ item.size }} {{ item.markerCls }}">{{ item.marker }}</text>
-      </view>
-      <text ink:else class="line {{ item.cls }} {{ item.size }}">{{ item.text }}</text>
-    </block>
-    <text class="hint" ink:if="{{ hint }}">{{ hint }}</text>
-    <text class="debug" ink:if="{{ debug }}">{{ debugText }}</text>
+  <!-- The frame is the full lens: the corner timer in its own row (top, or bottom when the cue
+       block sits at the top) and the cue block filling the rest, so the two never overlap. -->
+  <view class="{{ frameCls }}" style="{{ lensStyle }}" bindtap="handleTap">
+    <text ink:if="{{ timerTop }}" class="{{ timerCls }} tm-top">{{ timer }}</text>
+    <view class="{{ lensCls }}">
+      <block ink:for="{{ rows }}" ink:key="key">
+        <!-- Ink draws a <text> nested in a <text> on top of it, so the sender and
+             the note are two texts side by side in a row. -->
+        <view ink:if="{{ item.mate }}" class="mate-row {{ item.cls }}">
+          <text class="who {{ item.size }} {{ item.whoCls }}">{{ item.sender }} · </text>
+          <text class="line body {{ item.size }}">{{ item.body }}</text>
+        </view>
+        <!-- Status with the hidden marker: the marker is never cut and stays dim. -->
+        <view ink:elif="{{ item.marker }}" class="marker-row {{ item.cls }}">
+          <text class="line grow {{ item.size }}">{{ item.text }}</text>
+          <text class="marker {{ item.size }} {{ item.markerCls }}">{{ item.marker }}</text>
+        </view>
+        <text ink:else class="line {{ item.cls }} {{ item.size }}">{{ item.text }}</text>
+      </block>
+      <text class="hint" ink:if="{{ hint }}">{{ hint }}</text>
+      <text class="debug" ink:if="{{ debug }}">{{ debugText }}</text>
+    </view>
+    <text ink:if="{{ timerBottom }}" class="{{ timerCls }} tm-bottom">{{ timer }}</text>
   </view>
 </page>
 
@@ -469,7 +531,20 @@ export default {
    black is see-through. (docs: 6-design/visual/monochrome; aiui-notes Q3)
    Settings switch classes, never this block: position (pos-*), text size (px*),
    brightness (op-*); only single-class selectors, so no rule depends on the cascade. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  background: #000000;
+}
+/* The frame's own anchoring only matters if the block didn't grow to fill it: then the block
+   (and a top timer with it) still sits where lens.position says. */
+.fr-bottom { justify-content: flex-end; }
+.fr-middle { justify-content: center; }
+.fr-top { justify-content: flex-start; }
+/* The cue block: fills the frame below (or above) the timer row and anchors its lines by position. */
 .lens {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 0 12px;
@@ -597,6 +672,19 @@ export default {
   font-family: sans-serif;
   font-weight: 400;
 }
+
+/* The corner timer (Dec 19): one small line at the right edge, in its own row of the frame.
+   Size and opacity come as px* / op-* classes; over the limit it is op-100 and bold. */
+.timer {
+  align-self: flex-end;
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+  font-family: sans-serif;
+  margin-right: 12px;
+}
+.tm-top { margin-top: 6px; }
+.tm-bottom { margin-bottom: 8px; }
 
 /* Demo only: how to drive it. Small and dim so the frame still reads as a real lens. */
 .hint {

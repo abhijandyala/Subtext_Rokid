@@ -20,6 +20,12 @@ export interface CueOptions {
   warn60: boolean
   warn30: boolean
   warn0: boolean
+  /** Dec 19: past the limit, a TIME reminder every 30 s ("Over 0:30 · wrap up") until Q&A starts. */
+  overTime: boolean
+  /** Dec 19: a question also gets a short answer written by the model from the materials. */
+  answerAi: boolean
+  /** Dec 19: a question the materials can't answer goes to the team (question_asked forward). */
+  askTeam: boolean
 }
 
 export interface SessionSettings {
@@ -57,6 +63,9 @@ export function sessionSettings(raw: unknown): SessionSettings | undefined {
       warn60: s.timing.warn_60,
       warn30: s.timing.warn_30,
       warn0: s.timing.warn_0,
+      overTime: s.timing.over_time,
+      answerAi: s.cues.answer_ai,
+      askTeam: s.cues.ask_team,
     },
   }
 }
@@ -65,5 +74,5 @@ export function sessionSettings(raw: unknown): SessionSettings | undefined {
 export function describeSettings(s: SessionSettings): string {
   const off = Object.entries(s.cues.types).filter(([, on]) => !on).map(([t]) => t)
   const warns = [s.cues.warn60 && '1:00', s.cues.warn30 && '0:30', s.cues.warn0 && '0:00'].filter(Boolean)
-  return `${s.settings.preset}: wait ${s.pause.thresholdMs} ms, noise ${s.settings.cues.noise}, gap ${s.cues.minGapMs / 1000} s, auto-hide ${s.cues.autoHideMs / 1000} s, time cues ${s.cues.timeCues}, next line ${s.cues.nextLine}${warns.length ? `, warnings ${warns.join('/')}` : ''}${off.length ? `, off: ${off.join(' ')}` : ''}`
+  return `${s.settings.preset}: wait ${s.pause.thresholdMs} ms, noise ${s.settings.cues.noise}, gap ${s.cues.minGapMs / 1000} s, auto-hide ${s.cues.autoHideMs / 1000} s, time cues ${s.cues.timeCues}, next line ${s.cues.nextLine}${warns.length ? `, warnings ${warns.join('/')}` : ''}${s.cues.overTime ? '' : ', no over-time reminders'}${s.cues.answerAi ? '' : ', no AI answers'}${s.cues.askTeam ? '' : ', no asking the team'}${off.length ? `, off: ${off.join(' ')}` : ''}`
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { timerCorner as glassesCorner, timerFace } from '../../../glasses-rokid/lib/clock.ts'
 import { CUE_TYPES, DEFAULT_SETTINGS, normalizeSettings, presetSettings, type SubtextSettings } from '../contract/settings'
-import { isProblemStatus, lensClasses, linesFor, sampleView, SAMPLE_VIEW } from './lens-settings'
-import { activePreset, applyPreset, getAt, groupChanges, isChanged, optionsFor, parseFillers, presetLabel, resetAll, resetGroup, ROWS, setLocked, settingsLine, withPace, withValue } from './settings-model'
+import { cornerClock, isProblemStatus, lensClasses, lensTimer, linesFor, sampleTimer, sampleView, SAMPLE_VIEW, timerCorner, type PitchClock } from './lens-settings'
+import { activePreset, applyPreset, getAt, GROUPS, groupChanges, groupRows, isChanged, optionsFor, parseFillers, presetLabel, resetAll, resetGroup, ROWS, setLocked, settingsLine, withPace, withValue } from './settings-model'
 
 const std = (): SubtextSettings => presetSettings('standard')
 
@@ -164,5 +165,108 @@ describe('next line on the lens (Dec 19)', () => {
   it('the sample lens shows the next point when it is always on, even with NEXT cues off', () => {
     const s = withValue(withValue(presetSettings('standard'), 'cues.next_line', 'always'), 'cues.types.next', false)
     expect(sampleView(s).cue).toBe(SAMPLE_VIEW.cue)
+  })
+})
+
+describe('timer, over-time reminders and questions (Dec 19)', () => {
+  it('every setting has exactly one row, so a group reset by its rows covers the whole object', () => {
+    const leaves: string[] = []
+    const walk = (v: unknown, path: string) => {
+      if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k)
+      else leaves.push(path)
+    }
+    const d = DEFAULT_SETTINGS
+    walk({ lens: d.lens, cues: d.cues, timing: d.timing, controls: d.controls, review: d.review }, '')
+    expect(ROWS.map(r => r.key).sort()).toEqual(leaves.sort())
+    // Every row is in a group on screen, or featured on the main screen.
+    for (const r of ROWS) expect(r.featured || GROUPS.some(g => g.id === r.group), r.key).toBeTruthy()
+  })
+  it('the four new rows, where they belong, with their words', () => {
+    const row = (k: string) => ROWS.find(r => r.key === k)!
+    expect(row('lens.timer')).toMatchObject({ group: 'lens', label: 'Timer on the lens', kind: 'choice' })
+    expect(row('lens.timer').options!.map(o => o.label)).toEqual(['Time left', 'Since start', 'Off'])
+    expect(row('timing.over_time')).toMatchObject({ group: 'timing', label: 'Remind me when I go over', kind: 'switch' })
+    expect(row('cues.answer_ai')).toMatchObject({ group: 'qa', label: 'Answer questions with AI', kind: 'switch' })
+    expect(row('cues.ask_team')).toMatchObject({ group: 'qa', label: 'Send questions it can’t answer to your team', kind: 'switch' })
+    expect(groupRows('qa').map(r => r.key)).toEqual(['cues.answer_ai', 'cues.ask_team'])
+    expect(GROUPS.map(g => g.label)).toEqual(['Lens', 'Cues', 'Questions', 'Timing', 'Controls', 'Review'])
+    for (const r of ROWS) expect(`${r.label} ${r.help}`, r.key).not.toMatch(/—/)
+  })
+  it('the question rows count toward Questions, not Cues, and each group resets only its own rows', () => {
+    let s = withValue(withValue(std(), 'cues.answer_ai', false), 'cues.wait_ms', 3000)
+    expect(groupChanges(s, 'qa')).toBe(1)
+    expect(groupChanges(s, 'cues')).toBe(1)
+    s = resetGroup(s, 'cues')
+    expect(s.cues.wait_ms).toBe(1500)
+    expect(s.cues.answer_ai).toBe(false)
+    s = resetGroup(withValue(s, 'cues.ask_team', false), 'qa')
+    expect(s.cues).toMatchObject({ answer_ai: true, ask_team: true })
+    const t = resetGroup(withValue(withValue(std(), 'timing.over_time', false), 'lens.timer', 'off'), 'timing')
+    expect(t.timing.over_time).toBe(true)
+    expect(t.lens.timer).toBe('off')
+    expect(resetGroup(t, 'lens').lens.timer).toBe('left')
+  })
+  it('presets leave the four at their defaults', () => {
+    for (const p of ['calm', 'standard', 'coach'] as const) {
+      const s = presetSettings(p)
+      expect([s.lens.timer, s.timing.over_time, s.cues.answer_ai, s.cues.ask_team], p).toEqual(['left', true, true, true])
+    }
+  })
+})
+
+describe('the lens corner timer (lens.timer)', () => {
+  const left = std()
+  const elapsed = withValue(std(), 'lens.timer', 'elapsed')
+  const off = withValue(std(), 'lens.timer', 'off')
+  const talk = (ms: number, limitS: number | null = 300): PitchClock => ({ elapsedMs: ms, limitS, phase: 'talk' })
+  it('time left counts down, then "+0:12" over; emphasised from the limit on', () => {
+    expect(lensTimer(talk(108_000), left)).toEqual({ text: '3:12', over: false })
+    expect(lensTimer(talk(0), left)).toEqual({ text: '5:00', over: false })
+    expect(lensTimer(talk(297_600), left)).toEqual({ text: '0:03', over: false })
+    expect(lensTimer(talk(299_999), left)).toEqual({ text: '0:01', over: false })
+    expect(lensTimer(talk(300_000), left)).toEqual({ text: '0:00', over: true })
+    expect(lensTimer(talk(301_000), left)).toEqual({ text: '+0:01', over: true })
+    expect(lensTimer(talk(312_400), left)).toEqual({ text: '+0:12', over: true })
+    expect(lensTimer(talk(372_000), left)).toEqual({ text: '+1:12', over: true })
+  })
+  it('since start counts up; with no limit, time left counts up too', () => {
+    expect(lensTimer(talk(108_900), elapsed)).toEqual({ text: '1:48', over: false })
+    expect(lensTimer(talk(400_000), elapsed)).toEqual({ text: '6:40', over: true }) // past the 5:00 limit
+    expect(lensTimer(talk(400_000, null), elapsed)).toEqual({ text: '6:40', over: false })
+    expect(lensTimer(talk(65_000, null), left)).toEqual({ text: '1:05', over: false })
+  })
+  it('in Q&A it counts the questions from when they started', () => {
+    const qa: PitchClock = { elapsedMs: 345_000, limitS: 300, phase: 'qa', phaseStartedMs: 300_000 }
+    expect(lensTimer(qa, left)).toEqual({ text: 'Q&A 0:45', over: false })
+    expect(lensTimer(qa, elapsed)).toEqual({ text: 'Q&A 0:45', over: false })
+    expect(lensTimer({ ...qa, phaseStartedMs: undefined }, left)).toEqual({ text: 'Q&A 0:00', over: false })
+    expect(lensTimer({ ...qa, phaseStartedMs: 0 }, left)).toEqual({ text: 'Q&A 5:45', over: false })
+  })
+  it('off, or no clock yet: nothing', () => {
+    expect(lensTimer(talk(108_000), off)).toBeNull()
+    expect(lensTimer({ elapsedMs: 1, limitS: 300, phase: 'qa', phaseStartedMs: 0 }, off)).toBeNull()
+    expect(lensTimer(null, left)).toBeNull()
+  })
+  it('sits in the corner away from the lines, as on the glasses (lines at the top: timer at the bottom)', () => {
+    expect(timerCorner(left)).toBe('top')
+    expect(timerCorner(withValue(std(), 'lens.position', 'middle'))).toBe('top')
+    expect(timerCorner(withValue(std(), 'lens.position', 'top'))).toBe('bottom')
+  })
+  it('matches the glasses’ corner (glasses-rokid lib/clock.ts) second by second and in every position', () => {
+    for (const s of [left, elapsed, off])
+      for (const limitS of [300, null])
+        for (const phase of ['talk', 'qa'] as const)
+          for (let ms = 0; ms <= 420_000; ms += 3_700) {
+            const c: PitchClock = { elapsedMs: ms, limitS, phase, phaseStartedMs: phase === 'qa' ? 200_000 : undefined }
+            expect(lensTimer(c, s), `${s.lens.timer} ${limitS} ${phase} ${ms}`).toEqual(timerFace(s.lens.timer, limitS, ms, phase, phase === 'qa' ? 200_000 : 0))
+          }
+    for (const position of ['bottom', 'middle', 'top'] as const) expect(timerCorner(withValue(std(), 'lens.position', position))).toBe(glassesCorner(position))
+  })
+  it('the Settings sample shows each option its own way', () => {
+    expect(sampleTimer(left)?.text).toBe('3:12')
+    expect(sampleTimer(elapsed)?.text).toBe('1:48')
+    expect(sampleTimer(off)).toBeNull()
+    expect(cornerClock(-5)).toBe('0:00')
+    expect(cornerClock(3600)).toBe('60:00')
   })
 })

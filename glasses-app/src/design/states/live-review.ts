@@ -39,6 +39,28 @@ const cue = (kind: string, label: string, text: string, turn: number, priority: 
   priority,
 })
 
+/** speech-service's pitch clock (Dec 19), `elapsedS` into Campus Crate's 4:00 when the frame opens. The
+ *  events are about 3 s old (events()), so the clock is sent that much earlier on the audio timeline. */
+const pitchClock = (elapsedS: number, qaFromS?: number) => ({
+  type: 'session_clock',
+  elapsed_ms: (elapsedS - 3) * 1000,
+  time_limit_s: 240,
+  phase: qaFromS === undefined ? 'talk' : 'qa',
+  ...(qaFromS === undefined ? {} : { phase_started_ms: qaFromS * 1000 }),
+})
+/** A question someone else asked, and what the lens answered (question_asked). */
+const asked = (id: string, text: string, atS: number, o: { answer?: string; source?: 'materials' | 'ai'; forward?: boolean } = {}) => ({
+  type: 'question_asked',
+  question_id: id,
+  text,
+  asked_ms: atS * 1000,
+  speaker: 'other',
+  answer: o.answer ?? null,
+  answer_source: o.source ?? null,
+  forward: o.forward ?? false,
+})
+const other = (text: string, startS: number, turn: number) => ({ ...said(text, startS, turn), speaker: 'other' })
+
 /** Maya is in Solution, pauses, and the next point (Traction, slide 4) comes up. */
 const nextCue = () => events([said('So student couriers on e-bikes take it to any dorm in twenty minutes, no minimum.', 70, 3), pause(78, 3), cue('next', 'NEXT · SLIDE 4', 'Traction · 1,200 orders a week', 3, 4, 4)])
 
@@ -399,6 +421,87 @@ export const states: DesignState[] = [
       ]),
     }),
     note: 'A timing cue sits on the status line under the main cue; it shows even with “only problems”.',
+  },
+  {
+    id: 'glasses-live-timer',
+    group: 'live-review',
+    title: 'Live · timer in the lens corner',
+    route: GLASSES,
+    api: live({
+      elapsedS: 83,
+      events: events([pitchClock(83), said('So student couriers on e-bikes take it to any dorm in twenty minutes, no minimum.', 70, 3), pause(78, 3), cue('next', 'NEXT · SLIDE 4', 'Traction · 1,200 orders a week', 3, 4, 4)]),
+    }),
+    note: 'Timer on the lens: Time left. 2:37 of the 4:00 left, ticking each second between the clock messages.',
+  },
+  {
+    id: 'glasses-live-over-time',
+    group: 'live-review',
+    title: 'Live · over time',
+    route: GLASSES,
+    api: live({
+      elapsedS: 272,
+      events: events([
+        pitchClock(272),
+        said('And with the pilot we learned that couriers want fixed shifts.', 262, 9),
+        pause(268, 9),
+        cue('timing', 'TIME', 'Over 0:30 · wrap up', 9, 3),
+        cue('next', 'NEXT · SLIDE 7', 'The ask · $500K pre-seed', 9, 4, 7),
+      ]),
+    }),
+    note: 'Past the 4:00 limit: “+0:32” bold in the corner, and a reminder every 30 s on the status line (it shows even with “only problems”).',
+  },
+  {
+    id: 'glasses-live-qa-answer',
+    group: 'live-review',
+    title: 'Live · Q&A, answered',
+    route: GLASSES,
+    api: live({
+      elapsedS: 268,
+      events: events([
+        pitchClock(268, 236),
+        other('How many of those students actually come back and order again?', 258, 11),
+        asked('q-repeat', 'How many of those students actually come back and order again?', 258, { answer: 'Repeat orders · 41% within 7 days', source: 'materials' }),
+        pause(264, 11),
+        cue('answer', 'ANSWER · SLIDE 4', 'Repeat orders · 41% within 7 days', 11, 8, 4),
+      ]),
+    }),
+    note: 'After “Any questions?”: the lens counts Q&A, no next line. The question and the answer from the deck are on the phone too.',
+  },
+  {
+    id: 'glasses-live-qa-ai',
+    group: 'live-review',
+    title: 'Live · Q&A, AI answer',
+    route: GLASSES,
+    api: live({
+      elapsedS: 290,
+      events: events([
+        pitchClock(290, 236),
+        other('Why would a student pay for delivery when the store is right there?', 280, 12),
+        asked('q-why', 'Why would a student pay for delivery when the store is right there?', 280),
+        pause(285, 12),
+        asked('q-why', 'Why would a student pay for delivery when the store is right there?', 280, { answer: 'The nearest store is 2.4 miles away and 68% of first-years have no car.', source: 'ai' }),
+        cue('answer', 'ANSWER · SLIDE 2', 'The nearest store is 2.4 miles away and 68% of first-years have no car.', 12, 8, 2),
+      ]),
+    }),
+    note: 'No keyword match, so the AI wrote a short answer from the deck and script (the ANSWER cue updates in place when it lands).',
+  },
+  {
+    id: 'glasses-live-qa-team',
+    group: 'live-review',
+    title: 'Live · Q&A, sent to your team',
+    route: GLASSES,
+    api: live({
+      elapsedS: 310,
+      events: events([
+        pitchClock(310, 236),
+        other('Who are your competitors on other campuses?', 300, 13),
+        asked('q-rivals', 'Who are your competitors on other campuses?', 300),
+        pause(306, 13),
+        cue('answer', 'ANSWER', 'Not in your materials · asked your team', 13, 8),
+        asked('q-rivals', 'Who are your competitors on other campuses?', 300, { forward: true }),
+      ]),
+    }),
+    note: 'Neither the deck nor the AI could answer: the question went to the team on Telegram. A reply shows on the lens as a teammate note.',
   },
   {
     id: 'glasses-live-cue-hidden',

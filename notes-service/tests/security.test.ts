@@ -120,7 +120,7 @@ describe('T9 names and the fact boundary', () => {
         expect(code, `${f}: ${forbidden}`).not.toContain(`'${forbidden}'`)
       }
     }
-    for (const f of ['bot.ts', 'relay.ts', 'pairing.ts', 'cards.ts', 'copy.ts', 'poller.ts']) {
+    for (const f of ['bot.ts', 'relay.ts', 'pairing.ts', 'cards.ts', 'copy.ts', 'poller.ts', 'questions.ts']) {
       expect(readFileSync(dir + f, 'utf8'), `${f} must not reach the prep path`).not.toMatch(/from '\.\/(prep|api|speaker-bot)\.ts'/)
     }
     // Section 4 (Q4): a correction is written only by the owner-token phone API and by the

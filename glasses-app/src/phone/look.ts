@@ -59,6 +59,11 @@ export function lensPreview(lines: LensLines, o: { caption?: string; type?: bool
   return box
 }
 
+/** The pitch clock in the lens's top-right corner, or bottom-right when the lines sit at the top (settings lens.timer): "3:12", or "+0:12" emphasised
+ *  once over. Its text is updated in place as the clock ticks. */
+export const lensCorner = (t: { text: string; over: boolean }, corner: 'top' | 'bottom' = 'top') =>
+  h('div', { class: `lens-timer${t.over ? ' over' : ''}${corner === 'bottom' ? ' at-bottom' : ''}`, 'aria-label': `Timer ${t.text}` }, t.text)
+
 /** A thin progress ring with "n/m" inside. */
 export function ring(done: number, total: number, size = 44) {
   const r = (size - 5) / 2

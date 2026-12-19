@@ -138,7 +138,8 @@ describe('time cues', () => {
     expect(statusCues(end).some(c => c.kind === 'timing')).toBe(false)
     const tight = await runReplay(timed(30), { settings: tuned({ timing: { time_cues: 'end' } }) })
     expect(statusCues(tight).some(c => c.kind === 'timing' && c.shown_pause)).toBe(true)
-    const off = await runReplay(timed(30), { settings: tuned({ timing: { time_cues: 'off' } }) })
+    // (Over-time reminders are their own switch, timing.over_time: off here, tested in qa-timer.test.ts.)
+    const off = await runReplay(timed(30), { settings: tuned({ timing: { time_cues: 'off', over_time: false } }) })
     expect(statusCues(off)).toHaveLength(0)
     const typeOff = await runReplay(timed(30), { settings: tuned({ types: { time: false } }) })
     expect(statusCues(typeOff)).toHaveLength(0)
@@ -155,7 +156,7 @@ describe('time cues', () => {
     expect(new Set(warns.map(c => c.key)).size).toBe(warns.length)
     valid(r)
     // Off by default, and nothing without a time limit.
-    const none = await runReplay(timed(40), { settings: tuned({ timing: { time_cues: 'off' } }) })
+    const none = await runReplay(timed(40), { settings: tuned({ timing: { time_cues: 'off', over_time: false } }) })
     expect(statusCues(none)).toHaveLength(0)
     const noLimit = await runReplay(script('run-a'), { settings: tuned({ timing: { warn_0: true, warn_30: true } }) })
     expect(statusCues(noLimit).some(c => c.key.startsWith('warn:'))).toBe(false)

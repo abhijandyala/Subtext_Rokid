@@ -719,6 +719,11 @@ function injectStyles() {
     .lens-caption { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 11px 20px; border-top: 1px solid rgba(77,255,136,0.12); font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
     .lens-caption[hidden] { display: none; }
     .lens-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--hud); box-shadow: 0 0 10px rgba(77,255,136,0.9); animation: ph-pulse 2.4s ease-in-out infinite; }
+    /* The pitch clock in the lens corner (lens.timer): small and faint; over the limit, bright and bold. */
+    .lens-timer { position: absolute; top: 10px; right: 16px; font: 500 11px var(--mono); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; opacity: .6; }
+    .lens-timer.over { opacity: 1; font-weight: 700; font-size: 13px; }
+    .lens.compact .lens-timer { top: 8px; right: 14px; }
+    .lens-timer.at-bottom { top: auto; bottom: 10px; } .lens.compact .lens-timer.at-bottom { top: auto; bottom: 8px; }
     .lens.compact .lens-glass { padding: 16px 16px 14px; } .lens.compact .lens-cue { font-size: 16px; } .lens.compact .lens-status { margin-top: 12px; }
     .ring { position: relative; flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
     .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
