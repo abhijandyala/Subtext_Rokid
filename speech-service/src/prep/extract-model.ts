@@ -89,8 +89,14 @@ export function validate(source: SourceUpsert, output: z.infer<typeof Schema>, l
           rejected += 1
           continue
         }
-        // Code is the authority on the value: display the source's own quantity, bound and rate included.
-        details.push({ text: formatQuantity({ ...inSource, negated: false }), quantity: inSource, subject: d.subject, qualifier: d.qualifier, excerpt: d.excerpt })
+        // Code is the authority on the value (quantity: the source's own); the model's short wording is
+        // the display when it's short, because the parser can take the next word for a unit
+        // ("8.5 million Windows PCs" → "8.5M pcses", "November 2025" → "2,025 doubls").
+        // Only when its numbers are written as the slide writes them ("two days" for "48 hours" isn't).
+        const shown = d.text.trim()
+        const nums = shown.match(/\d[\d.,]*/g) ?? []
+        const asWritten = nums.length > 0 && nums.every(n => d.excerpt.includes(n)) && shown.length <= 40
+        details.push({ text: asWritten ? shown : formatQuantity({ ...inSource, negated: false }), quantity: inSource, subject: d.subject, qualifier: d.qualifier, excerpt: d.excerpt })
       } else {
         details.push({ text: d.text.trim(), subject: d.subject, qualifier: d.qualifier, excerpt: d.excerpt })
       }

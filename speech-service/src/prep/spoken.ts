@@ -17,11 +17,11 @@ import { z } from 'zod'
 import { callStructured } from '../ai/provider'
 import type { SourceRef } from '../contract'
 import { scriptLine, SCRIPT_LINE_MAX } from '../live/line'
-import { extractQuantities, oneLine, type Quantity } from '../text/normalize'
+import { extractQuantities, formatQuantity, oneLine, type Quantity } from '../text/normalize'
 import { isFurniture, usableDetails, type Point, type Prepared, type Section } from './model'
 
 /** Bump when the prompt or the lint changes: every cached line is written again. */
-export const SPOKEN_PROMPT_VERSION = 'spoken-v3'
+export const SPOKEN_PROMPT_VERSION = 'spoken-v4'
 export const SPOKEN_MAX_WORDS = 16
 export const SPOKEN_MIN_WORDS = 4
 export const SPOKEN_MAX_CHARS = SCRIPT_LINE_MAX
@@ -276,6 +276,11 @@ export function lintSpoken(line: string, point: LintPoint): string[] {
     const given = extractQuantities(`${point.source} ${point.details.join(' ')}`)
     for (const q of said) if (/\d/.test(q.raw) && !given.some(g => sameFigure(q, g))) problems.push(`adds “${q.raw.trim()}”, which isn’t on the slide`)
   }
+  // Written, not said: a score as "0/10" or a month as "Nov".
+  const score = /(?<![$\w])\d+\/\d+(?![\w/])/.exec(t)
+  if (score) problems.push(`writes a score as “${score[0]}” (say “${score[0].replace('/', ' out of ')}”)`)
+  const month = /\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?(?=\s+\d)/.exec(t)
+  if (month) problems.push(`abbreviates a month: “${month[0]}”`)
   // A heading's capitals carried into the middle of a sentence ("We put Five-minute meal kits…").
   const mid = t.split(/\s+/).slice(1).find(w => /^[A-Z][a-z]+-[a-z]/.test(w) || /^(Five|Four|Three|Two|One|Six|Seven|Eight|Nine|Ten|And|Our|We|Your|With|For)\b/.test(w))
   if (mid) problems.push(`has a stray capital: “${mid.replace(/[^\p{L}\p{N}’'-]+$/u, '')}”`)
@@ -359,6 +364,18 @@ export function spokenKey(title: string | undefined, p: SpokenPoint): string {
     .slice(0, 32)
 }
 
+/** A figure as the slide words it, for the writer: the number as written ("8.5 million", "2025", "3.5"),
+ *  with its unit only where the parser is reliable (money, percent, durations, times). The outline's
+ *  display text guesses the next word as a unit ("2,025 doubls", "8.5M pcses", "3.5 lightns"). */
+export function figureText(d: { text: string; quantity?: Quantity }): string {
+  const q = d.quantity
+  if (!q) return d.text
+  if (q.kind === 'money' || q.kind === 'percent' || q.kind === 'duration' || q.kind === 'time') return formatQuantity({ ...q, negated: false }).replace(/^~/, 'about ')
+  const num = /[\d][\d.,]*(?:\s*(?:million|billion|thousand|k|m|bn)\b)?/i.exec(q.raw)?.[0]
+  return (q.bound === 'up_to' ? 'up to ' : q.bound === 'over' ? 'over ' : q.bound === 'about' ? 'about ' : '') + (num ?? d.text)
+}
+const dedupe = (xs: string[]) => [...new Set(xs)]
+
 /** The writer's view of a talk: every point the lens can show (not furniture, not a teammate's part). */
 export function spokenPoints(prepared: Prepared, team: Array<{ presenter_id: string; name: string }> = prepared.team): SpokenPoint[] {
   const name = (id?: string) => team.find(t => t.presenter_id === id)?.name
@@ -374,7 +391,7 @@ export function spokenPoints(prepared: Prepared, team: Array<{ presenter_id: str
             slide_title: realTitle(s),
             label: p.label,
             summary: p.summary,
-            figures: usableDetails(p).map(d => d.text),
+            figures: dedupe(usableDetails(p).map(figureText)),
             excerpt: oneLine(p.sources[0]?.excerpt ?? ''),
             presenter: name(s.presenter_id),
           })),
@@ -390,8 +407,9 @@ How people actually talk to a room:
 - Use contractions (we're, it's, don't, that's, we've) and short, everyday words. If you wouldn't say a word to a friend across a table, don't write it.
 - Put who does what up front: "We cut no-shows in half", not "A reduction in no-shows was achieved".
 - One sentence, 6 to 16 words, at most 90 characters, easy to say in one breath. End with a full stop. Ask a question only if the slide asks one.
-- Keep every number, unit, price, date and name exactly as the point gives it. Every figure in "figures" must appear in the line. Never add a number, name, comparison or claim that isn't in the point. Plain beats impressive.
+- Keep every number, unit, price, date and name as the slide gives it (the summary and excerpt show how it's worded). Every number in "figures" must appear in the line, worded the way a person says it ("8.5 million Windows PCs", "November 2025", "about three hours"). Never add a number, name, comparison or claim that isn't in the point. Plain beats impressive.
 - A bare number on a slide whose meaning the slide doesn't say (a stat tile like "5 25 Systems in one view") must not be guessed at: say what the slide clearly means and leave the unclear number out.
+- Say scores and dates the way people say them: "zero out of ten", "12 for 12", "30 out of 30", "November 2025" (never "0/10", "30/30" or "Nov 2025").
 - Counts of one to nine things are said as words ("one cue", "two partners"), unless they're a figure with a unit ("3 hours", "$5").
 - Normal sentence capitals: only the first word, names and acronyms start with a capital. Lower-case words the slide capitalized as a heading ("Five-minute meal kits" becomes "five-minute meal kits").
 - Say what the slide means, the way the speaker would. Don't describe the slide ("This slide shows") and don't read its title back.

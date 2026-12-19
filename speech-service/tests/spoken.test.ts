@@ -571,3 +571,13 @@ describe('lint: capitals, counts and unclear numbers (spoken-v3)', () => {
     expect(lintSpoken('We replay every change against real traffic.', { details: ['30 days'] }).join(' ')).toMatch(/leaves out/)
   })
 })
+
+describe('lint: scores and months as people say them (spoken-v4)', () => {
+  it('flags 0/10 and Nov 2025, leaves $30/month and 24/7 words alone', () => {
+    expect(lintSpoken('Nemotron alone went 0/10 and answered unsure every time.', { details: [] }).join(' ')).toMatch(/score/)
+    expect(lintSpoken('In Nov 2025, one change broke much of the web.', { details: [] }).join(' ')).toMatch(/month/)
+    expect(lintSpoken('Nemotron alone got zero out of ten every time.', { details: [] })).toEqual([])
+    expect(lintSpoken('It costs $30/month for each clinic we sign.', { details: ['$30/month'] })).toEqual([])
+    expect(lintSpoken('In November 2025, one change broke much of the web.', { details: [] })).toEqual([])
+  })
+})

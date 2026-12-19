@@ -127,3 +127,15 @@ describe('demo deck sanity', () => {
     expect(usableDetails(allPoints(store.prepared).find(p => p.label === 'First customer')!).length).toBe(2)
   })
 })
+
+describe('figure wording from the model (Dec 19)', () => {
+  it('keeps the slide’s own wording when its numbers match, not the parser’s guess', async () => {
+    const { figureText } = await import('../src/prep/spoken')
+    const { extractQuantities } = await import('../src/text/normalize')
+    const q = (t: string) => extractQuantities(t)[0]
+    expect(figureText({ text: '2,025 doubls', quantity: q('November 2025 doubled') })).toBe('2025')
+    expect(figureText({ text: '8.5M pcses', quantity: q('8.5 million Windows PCs') })).toBe('8.5 million')
+    expect(figureText({ text: '~3 hours', quantity: q('about three hours') })).toMatch(/^about 3 hours$/)
+    expect(figureText({ text: '$30/month', quantity: q('$30 per month') })).toBe('$30/month')
+  })
+})
