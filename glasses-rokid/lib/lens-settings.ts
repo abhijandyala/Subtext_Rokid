@@ -94,9 +94,16 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   let cue = view.cue
   let mate = view.mate
   let status = view.status
+  let script = false
   if (autoHidden) {
     label = null
     cue = null
+  }
+  // The steady next line fills the cue's place when no cue is showing.
+  if ((cue === null || cue.trim() === '') && view.under) {
+    label = view.under.label
+    cue = view.under.cue
+    script = view.under.script
   }
   if (label !== null && !look.slideLabel) label = stripSlide(label) || null
   if (look.lines !== 'all') {
@@ -113,7 +120,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   const has = (s: string | null) => s !== null && s.trim() !== ''
   const focusOk = view.focus === 'cue' ? has(cue) : view.focus === 'mate' ? mate !== null : false
   const focus = focusOk ? view.focus : has(cue) ? 'cue' : mate !== null ? 'mate' : null
-  return { ...view, label, cue, mate, status, focus }
+  return { ...view, label, cue, mate, status, focus, ...(script ? { script } : {}) }
 }
 
 /** The lens container's classes: where the block sits on the 352 px lens. */

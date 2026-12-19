@@ -35,7 +35,7 @@ import type { SubtextSettings } from './g2/settings.ts'
 import { AGENT_VERSION } from './config.ts'
 import { encodeAudioFrame, BYTES_PER_SAMPLE, SAMPLE_RATE } from './g2/audio-frame.ts'
 import type { AdhvikToAbhi } from './g2/events.ts'
-import type { LensView } from './view.ts'
+import type { LensView, SteadyLine } from './view.ts'
 import type { DemoPhase } from './demo.ts'
 
 export interface SocketHandlers {
@@ -138,6 +138,8 @@ export class LiveSession {
   replaced = false
   /** The teammate note (id#revision) last reported as shown. */
   reportedNote = ''
+  /** The steady next line from the server (next_line, settings cues.next_line 'always'). */
+  line: SteadyLine | null = null
   attempts = 0
   retryTimer: unknown = null
   endTimer: unknown = null
@@ -237,7 +239,20 @@ export class LiveSession {
     if (this.replaced) return { ...v, label: null, cue: null, mate: null, focus: null, status: REPLACED_STATUS }
     // Standby: the G2 rules would say "Ready"; on Rokid the phone has the Start button.
     if (this.stage === 'standby' && this.link === 'open') return { ...v, status: STANDBY_STATUS }
-    return v
+    return this.pitching() && this.line ? { ...v, under: this.line } : v
+  }
+
+  pitching(): boolean {
+    const p = this.model.state.phase
+    return p === 'armed' || p === 'live'
+  }
+
+  /** next_line: the steady line for this pitch (text null clears it). */
+  onLine(m: Record<string, unknown>) {
+    if (m.session_id !== this.sessionId || typeof m.line_id !== 'string') return
+    const text = typeof m.text === 'string' ? m.text.trim() : ''
+    const label = typeof m.label === 'string' ? m.label : ''
+    this.line = text ? { id: m.line_id, label, cue: text, script: /^SCRIPT\b/.test(label) } : null
   }
 
   /** The main cue on the lens now, for the page's auto-hide timer. */
@@ -258,7 +273,8 @@ export class LiveSession {
   /** Changes when a different cue or teammate note takes the lens: the page then shows
    *  every line again (a new cue on G2 always shows, even after a tap hid the last one). */
   contentKey(): string {
-    return `${visibleMainCue(this.model.state)?.cue_id ?? ''}|${visibleNote(this.model.state)?.note_id ?? ''}`
+    const line = this.pitching() && this.line ? this.line.id : ''
+    return `${visibleMainCue(this.model.state)?.cue_id ?? ''}|${visibleNote(this.model.state)?.note_id ?? ''}|${line}`
   }
 
   /** Position on the audio timeline, in ms since Start. */
@@ -367,6 +383,7 @@ export class LiveSession {
           this.sendJson({ type: 'note_state', session_id: this.sessionId, note_id: any.note_id, revision: any.revision, state: 'delivered' })
         }
         else if (any.type === 'teammate_note_withdrawn' && typeof any.note_id === 'string') this.model.withdrawNote(any.note_id, this.opts.clock.now())
+        else if (any.type === 'next_line') this.onLine(any)
         else this.model.receive(m, this.opts.clock.now(), this.audioMs())
         this.reportNote()
         if (m.type === 'session_review') {
@@ -481,6 +498,7 @@ export class LiveSession {
       const link = this.model.state.link
       this.model = new SessionModel({ cooldownMs: this.settings.cues.repeat_cooldown_s * 1000 })
       this.model.setLink(link)
+      this.line = null
       const resumeAt = typeof m.resume_at_ms === 'number' && isFinite(m.resume_at_ms) && m.resume_at_ms > 0 ? m.resume_at_ms : 0
       this.log(`[live] device_start ${sid} (talk ${m.talk_id})${resumeAt ? `, rejoining at ${Math.round(resumeAt / 1000)} s` : ''}`)
       this.begin(resumeAt)

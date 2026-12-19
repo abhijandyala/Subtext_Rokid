@@ -77,7 +77,8 @@ export function charsPerLine(font: LensFont, ch = '0', width = LINE_WIDTH): numb
 
 // ---- fitting ----------------------------------------------------------------
 
-export type FitKind = 'label' | 'cue' | 'note' | 'status'
+/** script (Dec 19): the wearer's own script sentence on the steady next line: cut at a word, never reworded. */
+export type FitKind = 'label' | 'cue' | 'note' | 'status' | 'script'
 
 export interface FitOptions {
   /** Text that must stay intact at the start (e.g. "Adhvik · "). */
@@ -210,6 +211,16 @@ export function fitLine(input: string, kind: FitKind, font: LensFont, opts: FitO
   const done = (text: string, lostProtected = false): FitResult => ({ text, width: size(text), fitted: steps.length === 0, steps, lostProtected })
 
   if (size(clean) <= limit) return done(clean)
+
+  // The wearer's own script sentence: their words in their order, cut at a word with "…". No
+  // abbreviations or dropped words, which would reword it.
+  if (kind === 'script') {
+    const excerpt = excerptAtWord(clean, limit, size)
+    if (excerpt) {
+      steps.push('excerpt')
+      return done(excerpt)
+    }
+  }
 
   // A kept prefix ("Adhvik · ") is not shortened, unless it alone would take
   // more than 40 % of the line (a very long sender name): then it is cut.

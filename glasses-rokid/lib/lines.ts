@@ -125,7 +125,8 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
     const check = present(view.label) && /^CHECK\b/.test(view.label)
     // An honest "no figure" answer must not read as a number (spec, Part 2).
     const dim = mateFocused || NO_FIGURE.test(view.cue!)
-    lines.push(line('cue', view.cue!, 'cue', fonts.cue, dim ? op(60) : 100, { check, hidden: hidden.cue, width: check ? LINE_WIDTH - CHECK_INSET : undefined }))
+    // A script sentence is cut at a word with "…" like a note, never compressed: they are the wearer's words.
+    lines.push(line('cue', view.cue!, view.script ? 'script' : 'cue', fonts.cue, dim ? op(60) : 100, { check, hidden: hidden.cue, width: check ? LINE_WIDTH - CHECK_INSET : undefined }))
   }
   if (hasMate) {
     const { sender, text } = view.mate!

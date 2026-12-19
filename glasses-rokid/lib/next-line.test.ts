@@ -1,0 +1,165 @@
+// The steady next line on the Rokid lens (settings cues.next_line 'always', Dec 19): next_line from the
+// server stays up between cues, a cue takes its place, and a script sentence is cut at a word, not reworded.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { LiveSession } from './live.ts'
+import type { Clock, LensAction, LiveOptions, SocketHandlers } from './live.ts'
+import { DEFAULT_SETTINGS } from './g2/settings.ts'
+import { shapeView, lensLook } from './lens-settings.ts'
+import { lensLines } from './lines.ts'
+
+class FakeSocket {
+  sent: Array<string | ArrayBuffer> = []
+  closed = false
+  url: string
+  on: SocketHandlers
+  constructor(url: string, on: SocketHandlers) {
+    this.url = url
+    this.on = on
+  }
+  send(d: string | ArrayBuffer) {
+    this.sent.push(d)
+  }
+  close() {
+    this.closed = true
+    this.on.onClose(1000, '')
+  }
+  json() {
+    return this.sent.filter((d): d is string => typeof d === 'string').map(d => JSON.parse(d))
+  }
+  types() {
+    return this.json().map(m => m.type)
+  }
+  frames() {
+    return this.sent.filter(d => typeof d !== 'string').length
+  }
+  push(m: Record<string, unknown>) {
+    this.on.onMessage(JSON.stringify({ v: 0, msg_id: `srv-${Math.random()}`, ...m }))
+  }
+}
+
+function setup(over: Partial<LiveOptions> = {}) {
+  let t = 1_000_000
+  const timers: Array<{ at: number; fn: () => void; id: number }> = []
+  let ids = 0
+  const clock: Clock = {
+    now: () => t,
+    setTimeout: (fn, ms) => {
+      const id = ++ids
+      timers.push({ at: t + ms, fn, id })
+      return id
+    },
+    clearTimeout: id => {
+      const i = timers.findIndex(x => x.id === id)
+      if (i >= 0) timers.splice(i, 1)
+    },
+  }
+  const advance = (ms: number) => {
+    const end = t + ms
+    for (;;) {
+      const due = timers.filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0]
+      if (!due) break
+      timers.splice(timers.indexOf(due), 1)
+      t = Math.max(t, due.at)
+      due.fn()
+    }
+    t = end
+  }
+  const sockets: FakeSocket[] = []
+  const calls = { start: [] as Array<SubtextSettings | null>, lens: [] as LensAction[], done: 0 }
+  const live = new LiveSession({
+    server: 'wss://speech.example',
+    token: 'tok-123',
+    talkId: '',
+    standby: true,
+    deviceId: 'rokid-dev1',
+    battery: () => 87,
+    clock,
+    openSocket: (url, _headers, on) => {
+      const s = new FakeSocket(url, on)
+      sockets.push(s)
+      return s
+    },
+    random: () => 1,
+    onStart: settings => calls.start.push(settings),
+    onLensAction: a => calls.lens.push(a),
+    onDone: () => calls.done++,
+    ...over,
+  })
+  return { live, sockets, advance, calls, last: () => sockets[sockets.length - 1] }
+}
+
+const coach = { ...DEFAULT_SETTINGS, preset: 'coach', cues: { ...DEFAULT_SETTINGS.cues, repeat_cooldown_s: 60 }, lens: { ...DEFAULT_SETTINGS.lens, text_size: 'large', bogus: 1 } }
+const deviceStart = (session_id = 'sess-1', settings: unknown = coach) => ({ type: 'device_start', talk_id: 'talk-9', session_id, settings })
+
+/** Open in standby and start a pitch from the phone. */
+function started(over: Partial<LiveOptions> = {}) {
+  const env = setup(over)
+  env.live.start()
+  env.last().on.onOpen()
+  env.last().push(deviceStart())
+  return env
+}
+
+
+const S = { session_id: 'sess-1' }
+const lineMsg = (line_id: string, label: string, text: string | null) => ({ ...S, type: 'next_line', line_id, label, text, sources: [] })
+/** What the page draws: the live view shaped by this pitch's settings, as pages/cue/index.ink does. */
+const drawn = (live: LiveSession, autoHidden = false) => shapeView(live.view(), lensLook(live.settings, false), true, autoHidden)
+
+test('next line: up at once, without waiting for a pause, and never the auto-hide timer’s', () => {
+  const { live, last } = started()
+  last().push(lineMsg('l-1', 'NEXT · SLIDE 1', 'Problem · speakers lose their place'))
+  const v = drawn(live)
+  assert.equal(v.cue, 'Problem · speakers lose their place')
+  assert.equal(v.label, 'NEXT · SLIDE 1')
+  assert.equal(live.cueId(), null) // nothing for the auto-hide timer to take down
+})
+
+test('next line: a cue takes its place while it shows, and the line comes back after', () => {
+  const { live, last } = started()
+  last().push(lineMsg('l-1', 'NEXT · SLIDE 2', 'How it works · glasses listen'))
+  const before = live.contentKey()
+  last().push({ ...S, type: 'cue_show', cue_id: 'c1', kind: 'answer', label: 'ANSWER · SLIDE 3', text: 'First customer · $30/month', sources: [], turn_id: 1, priority: 6, recipient_presenter_id: 'p1' })
+  last().push({ ...S, type: 'pause_start', pause_id: 'pz-1', turn_id: 1, at_ms: 200 })
+  assert.equal(drawn(live).cue, 'First customer · $30/month')
+  assert.notEqual(live.contentKey(), before)
+  // Auto-hidden: the line, not a blank lens.
+  assert.equal(drawn(live, true).cue, 'How it works · glasses listen')
+  last().push({ ...S, type: 'cue_clear', cue_id: 'c1', reason: 'spoken' })
+  assert.equal(drawn(live).cue, 'How it works · glasses listen')
+})
+
+test('next line: a new point is new content (a tap-hidden line shows again); null clears it', () => {
+  const { live, last } = started()
+  last().push(lineMsg('l-1', 'NEXT · SLIDE 1', 'Problem'))
+  const k1 = live.contentKey()
+  last().push(lineMsg('l-2', 'NEXT · SLIDE 2', 'How it works'))
+  assert.notEqual(live.contentKey(), k1)
+  last().push(lineMsg('l-3', '', null))
+  assert.equal(drawn(live).cue, null)
+})
+
+test('next line: another pitch’s line is ignored, and a new pitch starts without one', () => {
+  const { live, last } = started()
+  last().push({ ...lineMsg('l-1', 'NEXT · SLIDE 1', 'Problem'), session_id: 'sess-other' })
+  assert.equal(drawn(live).cue, null)
+  last().push(lineMsg('l-2', 'NEXT · SLIDE 1', 'Problem'))
+  assert.equal(drawn(live).cue, 'Problem')
+  live.line = { id: 'x', label: 'NEXT', cue: 'stale', script: false }
+  live.model.end(0)
+  assert.equal(drawn(live).cue, null) // ended: the line is gone with the pitch
+})
+
+test('next line from a script: the wearer’s words, cut at a word with "…", never compressed', () => {
+  const { live, last } = started()
+  const sentence = 'Our glasses listen during the talk and offer…'
+  last().push(lineMsg('l-1', 'SCRIPT · PARA 3', sentence))
+  const v = drawn(live)
+  assert.equal(v.script, true)
+  const cue = lensLines(v).find(l => l.role === 'cue')!
+  // Every word drawn is the script's own, in order: only the end may be cut.
+  const words = cue.text.replace(/…$/, '').trim().split(' ')
+  assert.deepEqual(words, sentence.replace(/…$/, '').split(' ').slice(0, words.length))
+  assert.ok(words.length >= 3)
+})

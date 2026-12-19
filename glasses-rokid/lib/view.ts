@@ -24,6 +24,20 @@ export interface LensView {
   focus: 'cue' | 'mate' | null
   /** Cues come from a simulated service: prefix the status line with "SIM". */
   sim: boolean
+  /** Rokid only (Dec 19): the steady next line (settings cues.next_line 'always'). shapeView puts it in
+   *  the cue's place whenever no cue is up or the cue was auto-hidden; a cue takes its place again. */
+  under?: SteadyLine | null
+  /** The cue line is the wearer's own script sentence: fitted like a note (cut at a word, with "…"),
+   *  never compressed or reworded. */
+  script?: boolean
+}
+
+export interface SteadyLine {
+  /** Changes with the point: a tap hides the line until it changes. */
+  id: string
+  label: string
+  cue: string
+  script: boolean
 }
 
 export const EMPTY_VIEW: LensView = { label: null, cue: null, mate: null, status: null, focus: null, sim: false }
