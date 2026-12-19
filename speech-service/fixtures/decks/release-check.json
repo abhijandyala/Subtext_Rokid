@@ -1,0 +1,62 @@
+{
+ "note": "Synthetic deck (no real company data): a title that is a sentence, slide furniture, a stat tile, a busy how-it-works slide and a closing ask with a website.",
+ "messages": [
+  {
+   "v": 0,
+   "type": "talk_upsert",
+   "msg_id": "talk-release-1",
+   "talk_id": "talk-release",
+   "title": "Release check pitch",
+   "time_limit_s": 180,
+   "team": [
+    {
+     "presenter_id": "p-me",
+     "name": "Me"
+    }
+   ],
+   "wearer_presenter_id": "p-me"
+  },
+  {
+   "v": 0,
+   "type": "source_upsert",
+   "msg_id": "talk-release-2",
+   "talk_id": "talk-release",
+   "source_id": "deck",
+   "revision": 1,
+   "name": "Release check pitch.pdf",
+   "format": "pdf",
+   "units": [
+    {
+     "ref": "slide 1",
+     "kind": "slide",
+     "text": "Test a change against everything it touches.\nOpen Agent Hackathon\n2026 · Track 1\nTripwire tripwire.example.dev",
+     "readable": true
+    },
+    {
+     "ref": "slide 2",
+     "kind": "slide",
+     "text": "Two routine changes.\nA config push and a permissions change took a major CDN offline for 3 hours.\nBoth passed review.",
+     "readable": true
+    },
+    {
+     "ref": "slide 3",
+     "kind": "slide",
+     "text": "Five systems, one view\n5\n25\nSystems in one view\nData-quality rules",
+     "readable": true
+    },
+    {
+     "ref": "slide 4",
+     "kind": "slide",
+     "text": "How Tripwire checks a change\nGather the facts from Git, the database and the logs.\nReplay the change against 30 days of real traffic.\nFlag anything that would break before it ships.",
+     "readable": true
+    },
+    {
+     "ref": "slide 5",
+     "kind": "slide",
+     "text": "The ask: Two design partners running weekly releases. tripwire.example.dev",
+     "readable": true
+    }
+   ]
+  }
+ ]
+}

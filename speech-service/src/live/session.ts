@@ -20,6 +20,7 @@ import { CONTRACT_VERSION, samplesIn, samplesToMs, validateMessage } from '../co
 import { msgId } from '../ids'
 import { allPoints, usableDetails, type Detail, type Point, type Prepared, type Section } from '../prep/model'
 import type { TalkStore } from '../prep/talk-store'
+import { lineSkips, pointLine } from '../prep/spoken'
 import { buildReview } from '../review/review'
 import {
   asksForValue,
@@ -38,7 +39,6 @@ import {
   type Quantity,
 } from '../text/normalize'
 import { DEFAULT_PAUSE, EnergyVad, PauseDetector, type PauseEvent, type PauseOptions, type VadOptions } from './pause'
-import { scriptLine } from './line'
 import type { CueOptions } from './settings'
 import type { ServiceState, Transcriber, TranscriptEvent } from './transcriber'
 
@@ -1000,28 +1000,27 @@ export class LiveSession {
     return this.deps.cues?.nextLine === 'always'
   }
 
-  /** The next open point after where the speaker is (null: none left, or a teammate's part is next). */
+  /** The next open point after where the speaker is (null: none left, or a teammate's part is next).
+   *  Slide furniture (an event name, a website) is passed: it's on the slide, not something to say. */
   private linePointNow(): { p: Point; s: Section } | null {
     for (const s of this.prepared.sections) {
       for (const p of s.points) {
         if (p.order <= this.linePos || this.pointHits.has(p.point_id)) continue
-        return this.isWearerSection(s) ? { p, s } : null
+        if (!this.isWearerSection(s)) return null
+        if (lineSkips(this.prepared, s, p)) continue
+        return { p, s }
       }
     }
     return null
   }
 
-  /** What the steady line says for a point: the wearer's own sentence when a script has one
-   *  (a text or Word upload, or PowerPoint speaker notes), else the point as the NEXT cue words it. */
-  lineFor(p: Point, s: Section): { label: string; text: string; sources: SourceRef[] } {
-    const script = p.sources.find(src => this.isScript(src) && src.excerpt?.trim())
-    if (script) return { label: `SCRIPT · ${script.ref.toUpperCase()}`, text: oneLine(scriptLine(script.excerpt!)), sources: [script] }
-    return { label: this.label('NEXT', p.sources[0]), text: oneLine(joinTitle(s.title, p.label)), sources: p.sources.slice(0, 1) }
-  }
-
-  private isScript(src: SourceRef): boolean {
-    const fmt = this.prepared.source_formats[src.source_id]
-    return fmt === 'text' || fmt === 'docx' || /^speaker notes/i.test(src.ref)
+  /** What the steady line says for a point, a sentence to say (prep/spoken.ts pointLine): the speaker's
+   *  own edit, else their script's sentence (a text or Word upload, or PowerPoint speaker notes), else the
+   *  line the model wrote from the slides, else a sentence built from the outline. Never "Title · label". */
+  lineFor(p: Point, _s?: Section): { label: string; text: string; sources: SourceRef[] } {
+    const line = pointLine(this.prepared, p)
+    if (line.script) return { label: `SCRIPT · ${line.script.ref.toUpperCase()}`, text: line.text, sources: [line.script] }
+    return { label: this.label('NEXT', p.sources[0]), text: line.text, sources: p.sources.slice(0, 1) }
   }
 
   /** Send the steady line when it changes (cues.next_line 'always' only). */

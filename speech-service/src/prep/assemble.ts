@@ -63,6 +63,7 @@ export function assemble(input: AssembleInput): Prepared {
 
   return {
     talk_id: input.talk_id,
+    title: talk?.title,
     version: input.version,
     basis: ordered.map(s => ({ source_id: s.source_id, revision: s.revision })),
     sections,
@@ -170,6 +171,9 @@ function latestBy(corrections: CorrectionConfirmed[], key: (c: CorrectionConfirm
  * Corrections to one point (the phone's Fix and Don't use). `exclude` drops the point. `custom_value`
  * replaces its text with the speaker's wording, keeps its source references, and replaces its details
  * with the values in that wording. A correction to a point that no longer exists isn't applied.
+ * The latest correction per point wins, so a later `use_option` (its option_index is ignored on a point;
+ * notes-service always sends one) or a `custom_value` with no value undoes an edit: the point is back as
+ * extracted, and its generated spoken line shows again.
  */
 function applyPointCorrections(sections: Section[], corrections: CorrectionConfirmed[], applied: string[]) {
   const latest = latestBy(corrections, c => (c.conflict_id ? undefined : c.point_id))

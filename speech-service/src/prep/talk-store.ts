@@ -1,6 +1,7 @@
 // Holds one talk's prep state and rebuilds the outline when anything changes.
 // The heuristic result is published at once; a model (OpenAI or Claude) result replaces it when
-// it arrives, if that source revision is still current.
+// it arrives, if that source revision is still current. Once no extraction is pending, the spoken
+// lines (prep/spoken.ts) are written for the points that need one and the outline is published again.
 import type { ConflictsReport, CorrectionConfirmed, PrepResult, SourceRemove, SourceUpsert, TalkUpsert } from '../contract'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -11,6 +12,7 @@ import { jaccard, keywords, slug } from '../text/normalize'
 import { assemble } from './assemble'
 import { extractSourceHeuristic } from './extract-heuristic'
 import { usableDetails, type Prepared, type RawPoint } from './model'
+import { isWearerSection, lineSkips, pointLine, scriptSourceOf, spokenKey, spokenPoints, type SpokenWriter } from './spoken'
 
 export type PrepMessage = TalkUpsert | SourceUpsert | SourceRemove | CorrectionConfirmed
 export type Extractor = (source: SourceUpsert) => Promise<RawPoint[] | null>
@@ -37,10 +39,16 @@ export class TalkStore {
   /** By source_id: every point ID handed out, and what it was for. Never reused for a different idea. */
   private ids = new Map<string, IdEntry[]>()
   private idsFile?: string
+  /** Model extractions still out, by "source_id@revision": spoken lines wait for them. */
+  private extracting = new Set<string>()
+  /** spokenKey → the model's line (null: tried, none good, so the outline sentence shows). */
+  private spoken = new Map<string, string | null>()
+  private writing = false
+  private writeQueued = false
 
   constructor(
     readonly talk_id: string,
-    private opts: { extractor?: Extractor; log?: (l: string) => void; stateDir?: string } = {},
+    private opts: { extractor?: Extractor; writer?: SpokenWriter; log?: (l: string) => void; stateDir?: string } = {},
   ) {
     if (opts.stateDir) {
       this.idsFile = join(opts.stateDir, `point-ids-${slug(talk_id)}.json`)
@@ -145,13 +153,20 @@ export class TalkStore {
 
   private startModelExtraction(source: SourceUpsert) {
     if (!this.opts.extractor) return
+    const tag = `${source.source_id}@${source.revision}`
+    this.extracting.add(tag)
     const job = this.opts.extractor(source).then(points => {
-      if (!points) return
-      if (this.sources.get(source.source_id)?.revision !== source.revision) return // superseded meanwhile
+      this.extracting.delete(tag)
+      if (!points || this.sources.get(source.source_id)?.revision !== source.revision) return this.queueWrite() // failed or superseded
       this.raw.set(source.source_id, this.assignIds(source.source_id, points))
       this.rebuild()
     })
-    const tracked = job.catch(err => this.opts.log?.(`[prep] extractor error: ${String(err)}`)).finally(() => this.pending.delete(tracked))
+    const tracked = job
+      .catch(err => this.opts.log?.(`[prep] extractor error: ${String(err)}`))
+      .finally(() => {
+        if (this.extracting.delete(tag)) this.queueWrite()
+        this.pending.delete(tracked)
+      })
     this.pending.add(tracked)
   }
 
@@ -165,8 +180,65 @@ export class TalkStore {
       corrections: this.corrections,
       version: this.version,
     })
+    // Lines the model already wrote, for points that haven't changed since.
+    const title = this.prepared.title
+    for (const sp of spokenPoints(this.prepared)) {
+      const line = this.spoken.get(spokenKey(title, sp))
+      if (line) this.pointById(sp.point_id)!.spoken = line
+    }
     if (emit) for (const cb of this.listeners) cb(this.prepared)
+    this.queueWrite()
     return this.prepared
+  }
+
+  private pointById(id: string) {
+    for (const s of this.prepared.sections) for (const p of s.points) if (p.point_id === id) return p
+    return undefined
+  }
+
+  /** After this tick's messages (a fixture's sources arrive together), write the lines still missing. */
+  private queueWrite() {
+    if (!this.opts.writer || this.writeQueued) return
+    this.writeQueued = true
+    const job = Promise.resolve().then(() => {
+      this.writeQueued = false
+      return this.writeMissing()
+    })
+    const tracked = job.catch(err => this.opts.log?.(`[spoken] writer error: ${String(err)}`)).finally(() => this.pending.delete(tracked))
+    this.pending.add(tracked)
+  }
+
+  /** One writer call at a time, only once no extraction is pending, only for points whose line it would show. */
+  private async writeMissing() {
+    const writer = this.opts.writer
+    if (!writer || this.writing || this.extracting.size) return
+    const prepared = this.prepared
+    const title = prepared.title
+    const points = spokenPoints(prepared)
+    const want = points.filter(sp => {
+      const p = this.pointById(sp.point_id)!
+      return !p.wording?.trim() && !scriptSourceOf(prepared, p) && !this.spoken.has(spokenKey(title, sp))
+    })
+    if (!want.length) return
+    const known: Record<string, string> = {}
+    for (const sp of points) {
+      const line = pointLine(prepared, this.pointById(sp.point_id)!)
+      if (line.source !== 'outline') known[sp.point_id] = line.text
+    }
+    this.writing = true
+    let got: Record<string, string | null> | null = null
+    try {
+      got = await writer({ title, points, write: want.map(sp => sp.point_id), known })
+    } catch (err) {
+      this.opts.log?.(`[spoken] writer error: ${String(err)}`)
+    }
+    this.writing = false
+    // Remember every point asked for, even when the call failed (no loop of retries); a changed point
+    // has a new key, and a restart tries again (failures aren't cached on disk).
+    for (const sp of want) this.spoken.set(spokenKey(title, sp), got?.[sp.point_id] ?? null)
+    const n = want.filter(sp => got?.[sp.point_id]).length
+    this.opts.log?.(`[spoken] ${this.talk_id}: ${n} of ${want.length} lines written${got ? '' : ' (writer failed; outline sentences stay)'}`)
+    this.rebuild()
   }
 }
 
@@ -182,12 +254,18 @@ export function toPrepResult(p: Prepared): PrepResult {
       title: s.title,
       presenter_id: s.presenter_id,
       est_duration_s: s.est_duration_s,
-      points: s.points.map(pt => ({
-        point_id: pt.point_id,
-        summary: pt.wording ?? `${pt.label} · ${pt.summary}`,
-        details: usableDetails(pt).map(d => d.text),
-        sources: pt.sources,
-      })),
+      points: s.points.map(pt => {
+        // The steady next line exactly as the lens would show it; none for a point the lens passes
+        // (slide furniture) or a teammate's part.
+        const line = !isWearerSection(p, s) || lineSkips(p, s, pt) ? null : pointLine(p, pt)
+        return {
+          point_id: pt.point_id,
+          summary: pt.wording ?? `${pt.label} · ${pt.summary}`,
+          details: usableDetails(pt).map(d => d.text),
+          sources: pt.sources,
+          ...(line ? { line: line.text, line_source: line.source } : {}),
+        }
+      }),
     })),
     unreadable: p.unreadable,
     applied_corrections: p.applied_corrections,

@@ -54,6 +54,9 @@ export interface Point {
   wording?: string
   /** The point correction in effect, if any. */
   correction_id?: string
+  /** The sentence the model wrote for the speaker to say (prep/spoken.ts), once it has passed the lint.
+   *  The steady next line shows it unless the speaker's own wording or script sentence wins. */
+  spoken?: string
 }
 
 export interface Section {
@@ -76,6 +79,8 @@ export interface Conflict {
 
 export interface Prepared {
   talk_id: string
+  /** The talk's title, from talk_upsert. */
+  title?: string
   /** Bumped on every rebuild; live sessions compare it to notice corrections. */
   version: number
   basis: Array<{ source_id: string; revision: number }>

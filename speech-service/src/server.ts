@@ -20,6 +20,7 @@ import { talkKeyterms } from './live/keyterms'
 import { DeepgramTranscriber, type ServiceState, type Transcriber } from './live/transcriber'
 import { extractSourceModel } from './prep/extract-model'
 import { interpretCorrection, transcribeClip } from './voice'
+import { cachedSpokenWriter, modelSpokenWriter, SPOKEN_PROMPT_VERSION } from './prep/spoken'
 import { cachedExtractor, TalkStore, toConflicts, toPrepResult, type Extractor, type PrepMessage } from './prep/talk-store'
 
 const PREP_TYPES = new Set(['talk_upsert', 'source_upsert', 'source_remove', 'correction_confirmed'])
@@ -132,7 +133,10 @@ export async function startServer(opts: ServerOptions) {
       const model: Extractor = src => extractSourceModel(src, log)
       // v2: "slide two" is a reference, not a fact; a v1 cache could still hold one.
       const extractor = !useAi ? undefined : opts.stateDir ? cachedExtractor(join(opts.stateDir, 'extractions'), `extract-v2 ${describeProvider()}`, model, log) : model
-      store = new TalkStore(id, { extractor, log, stateDir: opts.stateDir })
+      // The spoken lines (one sentence per point for the steady next line), cached per point.
+      const spoken = modelSpokenWriter(log)
+      const writer = !useAi ? undefined : opts.stateDir ? cachedSpokenWriter(join(opts.stateDir, 'spoken'), `${SPOKEN_PROMPT_VERSION} ${describeProvider()}`, spoken, log) : spoken
+      store = new TalkStore(id, { extractor, writer, log, stateDir: opts.stateDir })
       talks.set(id, store)
       let queued = false
       store.onChange(() => {

@@ -1,0 +1,74 @@
+{
+ "note": "Synthetic team deck (no real company data): PowerPoint with a speaker note, two presenters.",
+ "messages": [
+  {
+   "v": 0,
+   "type": "talk_upsert",
+   "msg_id": "talk-team-1",
+   "talk_id": "talk-team",
+   "title": "Clinic scheduling",
+   "time_limit_s": 180,
+   "team": [
+    {
+     "presenter_id": "p-me",
+     "name": "Sam",
+     "sections": [
+      "Missed appointments",
+      "How it works"
+     ]
+    },
+    {
+     "presenter_id": "p-ana",
+     "name": "Ana",
+     "sections": [
+      "Pilot results",
+      "The ask"
+     ]
+    }
+   ],
+   "wearer_presenter_id": "p-me"
+  },
+  {
+   "v": 0,
+   "type": "source_upsert",
+   "msg_id": "talk-team-2",
+   "talk_id": "talk-team",
+   "source_id": "deck",
+   "revision": 1,
+   "name": "Clinic scheduling.pptx",
+   "format": "pptx",
+   "units": [
+    {
+     "ref": "slide 1",
+     "kind": "slide",
+     "text": "Missed appointments\nClinics lose 1 in 5 appointments to no-shows.",
+     "readable": true
+    },
+    {
+     "ref": "speaker notes 1",
+     "kind": "speaker_notes",
+     "text": "Start with the story of the dentist who lost a whole Friday.",
+     "readable": true
+    },
+    {
+     "ref": "slide 2",
+     "kind": "slide",
+     "text": "How it works\nPatients confirm by text the day before.\nOpen slots go to the waitlist in minutes.",
+     "readable": true
+    },
+    {
+     "ref": "slide 3",
+     "kind": "slide",
+     "text": "Pilot results\nNo-shows fell from 20% to 8% at 4 clinics.",
+     "readable": true
+    },
+    {
+     "ref": "slide 4",
+     "kind": "slide",
+     "text": "The ask\nIntroductions to two clinic networks.",
+     "readable": true
+    }
+   ]
+  }
+ ]
+}

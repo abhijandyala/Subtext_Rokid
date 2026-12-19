@@ -25,6 +25,8 @@ Keys go in `speech-service/.env`. Copy `.env.example`; the file is git-ignored.
 
 `npm run check-ai` makes two small real calls, one extraction and one live match. It shows what the model returned and what the code checks rejected.
 
+Spoken lines (Dec 19): after extraction, one more prep call writes a sentence per point for the steady next line (`src/prep/spoken.ts`), checked by a plain-words lint and cached per point in `.state/spoken/`. `npm run script-eval` prints every line of the fixture talks (or `-- deck.json`, `-- slides.txt` with slides split by `---`) with its lint result and a summary. It uses a fake model unless you add `--real`, which spends AI credit (cached in `.state/script-eval/`).
+
 Point IDs and model extractions are kept in `speech-service/.state/` (git-ignored), so a restart gives
 the same outline and the same point IDs without calling the model again. `STATE_DIR=off` keeps them in
 memory only.

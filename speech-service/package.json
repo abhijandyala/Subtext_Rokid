@@ -15,7 +15,8 @@
     "check-ai": "tsx --env-file-if-exists=.env tools/check-ai.ts",
     "listen": "tsx --env-file-if-exists=.env tools/listen.ts",
     "remote-check": "tsx tools/remote-check.ts",
-    "join": "tsx tools/join-audio.ts"
+    "join": "tsx tools/join-audio.ts",
+    "script-eval": "tsx --env-file-if-exists=.env tools/script-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

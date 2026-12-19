@@ -1,0 +1,68 @@
+{
+ "note": "Synthetic sample pitch (no real company data): figures on every slide.",
+ "messages": [
+  {
+   "v": 0,
+   "type": "talk_upsert",
+   "msg_id": "talk-campus-1",
+   "talk_id": "talk-campus",
+   "title": "Campus Crate",
+   "time_limit_s": 180,
+   "team": [
+    {
+     "presenter_id": "p-me",
+     "name": "Me"
+    }
+   ],
+   "wearer_presenter_id": "p-me"
+  },
+  {
+   "v": 0,
+   "type": "source_upsert",
+   "msg_id": "talk-campus-2",
+   "talk_id": "talk-campus",
+   "source_id": "deck",
+   "revision": 1,
+   "name": "Campus Crate.pdf",
+   "format": "pdf",
+   "units": [
+    {
+     "ref": "slide 1",
+     "kind": "slide",
+     "text": "Campus Crate\nDorm-sized meal kits between classes.",
+     "readable": true
+    },
+    {
+     "ref": "slide 2",
+     "kind": "slide",
+     "text": "The problem\nDining halls close at 8 pm.\n61% of 412 students we surveyed skip dinner twice a week.",
+     "readable": true
+    },
+    {
+     "ref": "slide 3",
+     "kind": "slide",
+     "text": "Our solution\nFive-minute meal kits in dorm fridge lockers.\n$6 per meal, order by noon, pick up by 5 pm.",
+     "readable": true
+    },
+    {
+     "ref": "slide 4",
+     "kind": "slide",
+     "text": "Traction\n1,200 orders a week across 3 campuses.\nOrders up 38% month over month since August.",
+     "readable": true
+    },
+    {
+     "ref": "slide 5",
+     "kind": "slide",
+     "text": "Unit economics\nCAC $14, lifetime value $96.\nPayback in 2 months, 31% gross margin.",
+     "readable": true
+    },
+    {
+     "ref": "slide 6",
+     "kind": "slide",
+     "text": "The ask\nRaising $500K pre-seed for 18 months of runway.",
+     "readable": true
+    }
+   ]
+  }
+ ]
+}
