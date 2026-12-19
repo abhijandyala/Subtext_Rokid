@@ -2,7 +2,7 @@
 // answered from an ApiWorld (world.ts). Writes succeed and change the world where it matters (settings
 // save, Start → a run, End → a review), so a frame can be clicked through. Anything not handled here
 // answers 404 and warns '[design] unmocked'. Other URLs (Vite, fonts, modules) go to the real fetch.
-import type { GlassesPoll, SessionSummary, Talk } from '../phone/api'
+import type { Correction, GlassesPoll, SessionSummary, Talk } from '../phone/api'
 import { campusReview, liveCueEvents, prepEmpty, type ApiWorld, type MockReply, type MockRequest, type MockRoute } from './world'
 
 export const SERVICE = 'http://localhost:8790'
@@ -97,11 +97,20 @@ function builtins(w: ApiWorld): MockRoute[] {
     // what it learned
     r('GET', '/talks/:id/prep', needTalk(({ params }) => ok(w.prep[params.id] ?? prepEmpty()))),
     r('POST', '/talks/:id/corrections', ({ params, body }) => {
-      const b = body as { conflict_id?: string }
+      const b = body as { conflict_id?: string; point_id?: string; resolution?: Correction['resolution']; option_index?: number; value?: string; version?: number }
       const p = w.prep[params.id]
       if (p && b.conflict_id) {
         p.conflicts = p.conflicts.map(k => (k.conflict_id === b.conflict_id ? { ...k, version: k.version + 1 } : k))
         p.unresolved = Math.max(0, p.unresolved - 1)
+      }
+      // A point decision (a fixed point, a rewritten script line, back to the written line): kept, so the
+      // redraw shows it as Saved.
+      if (p && b.point_id && b.resolution) {
+        const version = (b.version ?? 0) + 1
+        p.corrections = [
+          ...p.corrections.map(c => (c.point_id === b.point_id ? { ...c, status: 'replaced' as const } : c)),
+          { correction_id: `cr-${p.corrections.length + 1}`, conflict_id: null, point_id: b.point_id, resolution: b.resolution, option_index: b.option_index ?? null, value: b.value ?? null, via: 'phone', version, at: Date.now(), status: 'saved' },
+        ]
       }
       return ok({ ok: true })
     }),

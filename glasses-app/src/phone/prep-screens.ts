@@ -12,6 +12,8 @@ import { sentenceCase } from './format'
 import { notionButton } from './review'
 import { note, pill } from './ui'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
+import { scriptRow } from './script-entry'
+import { scriptLines } from './script-model'
 
 export { sentenceCase }
 
@@ -299,6 +301,8 @@ export function outlineTab(body: HTMLElement, c: PrepContext) {
       { class: 'dl-tab' },
       attentionCard,
       summary,
+      // The lines the lens will say, one per point: read and hear them on the Script screen.
+      total > 0 && scriptRow(c.talk.talk_id, scriptLines(p).items.length, location.hash),
       h('div', { class: 'dl-cards' }, sections.map(card)),
       removed.length > 0 && h('p', { class: 'dl-sub' }, `${removed.length} point${removed.length === 1 ? '' : 's'} not used.`),
       quietLink('Add a fact', `${talkPath(c)}/paste`),

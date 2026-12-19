@@ -13,6 +13,7 @@ import { lensClasses, linesFor, sampleView } from './lens-settings'
 import { lensPreview } from './look'
 import { fadeAway, fadeIn, MOTION, motionOn, toastIn, toastOut } from './motion'
 import type { PrepContext } from './prep-screens'
+import { scriptLink } from './script-entry'
 import {
   activePreset,
   applyPreset,
@@ -81,6 +82,8 @@ interface SettingsTarget {
   beforeDone?: Array<() => Promise<string | null>>
   /** Pitch mode: the pitch's time limit (Timing says to set one when there's none). */
   timeLimit?: number | null
+  /** Pitch mode: "See your script" under the next line row (the Script screen, back to here). */
+  script?: () => HTMLElement
 }
 
 /** One pitch's Settings tab (#/talk/:id/settings). */
@@ -94,6 +97,7 @@ export function settingsTab(body: HTMLElement, c: PrepContext) {
     refresh: () => c.refresh(),
     beforeDone: c.beforeDone,
     timeLimit: c.talk.time_limit_s,
+    script: () => scriptLink(talkId, location.hash),
   })
 }
 
@@ -453,7 +457,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       ),
       h('p', { class: 'ph-sx-blurb' }, active === 'custom' ? `Custom · ${plural(changes(s).length, 'change')} from ${PRESETS[basePreset(s)].label}` : PRESETS[active].blurb),
       glanceEl(),
-      h('div', { class: 'ph-sx-feature' }, ROWS.filter(r => r.featured).map(r => itemEl(r))),
+      h('div', { class: 'ph-sx-feature' }, ROWS.filter(r => r.featured).map(r => itemEl(r)), c.script?.()),
       h('div', { class: 'ph-sx-list' }, !defaults && lockEl(), GROUPS.map(g => groupEl(g.id, g.label))),
       h(
         'div',

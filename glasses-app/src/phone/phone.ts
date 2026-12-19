@@ -8,6 +8,8 @@ import { h, render } from './dom'
 import { addSample, materialTab, pasteScreen, SAMPLES, sourceScreen, type MaterialContext, type SampleKind } from './material'
 import { beforeStartScreen, liveScreen, startTalk, type LiveContext, type SessionControl } from './live'
 import { conflictsTab, outlineTab, waiting, type GlassesControl, type PrepContext } from './prep-screens'
+import { scriptTab } from './script-screen'
+import { scriptBack, scriptBackLabel, scriptHref } from './script-entry'
 import { reviewScreen } from './review'
 import { defaultSettingsTab, settingsTab } from './settings-tab'
 import { headerPill } from './header-status'
@@ -59,6 +61,7 @@ const TABS = [
 const MORE = [
   ['team', 'Team, timing and teammate notes'],
   ['conflicts', 'Facts that disagree'],
+  ['script', 'Your script'],
 ] as const
 type Tab = (typeof TABS)[number][0] | (typeof MORE)[number][0]
 /** The three steps; screens opened from one of them go back to it (`?from=`). */
@@ -127,7 +130,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
         if (parts[2] === 'source' && parts[3]) return await sourceScreen(main, c, parts[3], q.get('read'), q.get('at'), q.get('from'))
         if (parts[2] === 'add' && SAMPLES.includes(parts[3] as SampleKind)) return await addSample(main, c, parts[3] as SampleKind, parts[4] ?? null)
         if (parts[2] === 'before-start') return beforeStartScreen(main, live(), await api!.talk(parts[1]), STEPS.find(t => t === q.get('from')) ?? 'start')
-        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'), q.get('from'))
+        return await talkScreen(parts[1], ALL_TABS.find(t => t === parts[2] && (t !== 'settings' || opts.rehearse)) ?? 'material', q.get('flash'), q.get('from'), q.get('back'))
       }
       if (parts[0] === 'settings' && opts.rehearse) return await defaultsScreen()
       if (parts[0] === 'new') return newTalkScreen(main, { api: api!, go, useTalk: opts.useTalk ?? null, running: () => opts.session?.running() ?? false })
@@ -385,7 +388,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     start: (noticeShown?: boolean) => startTalk(live(), opts.glassesTalkId, noticeShown),
   }
 
-  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null, fromParam: string | null = null) {
+  async function talkScreen(talkId: string, tab: Tab, flash: string | null = null, fromParam: string | null = null, backParam: string | null = null) {
     if (refreshTimer) clearTimeout(refreshTimer)
     ensureHomeStyles()
     const [talk, prep, sources] = await Promise.all([api!.talk(talkId), api!.prep(talkId), api!.sources(talkId)])
@@ -412,6 +415,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     const menu = overflowMenu(
       [
         { label: 'Team and timing', href: `${path}/team${fromHere}` },
+        points > 0 && tab !== 'script' && { label: 'Your script', href: scriptHref(talkId, location.hash) },
         showFacts && { label: 'Facts that disagree', href: `${path}/conflicts${fromHere}`, badge: facts || null },
         { label: 'What’s recorded', href: `${path}/before-start${fromHere}` },
         { label: 'Delete this pitch', danger: true, onclick: () => confirmDelete(talk) },
@@ -419,15 +423,17 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
       { label: 'More for this pitch' },
     )
     if (facts) menu.classList.add('hm-has-dot')
-    const offTitle = tab === 'team' ? 'Team and timing' : tab === 'conflicts' ? 'Facts that disagree' : tab === 'settings' ? 'Glasses settings' : ''
+    const offTitle = tab === 'team' ? 'Team and timing' : tab === 'conflicts' ? 'Facts that disagree' : tab === 'settings' ? 'Glasses settings' : tab === 'script' ? 'Your script' : ''
+    // The script opens from What it learned, Settings or ⋯, and goes back to whichever it was (`?back=`).
+    const scriptReturn = tab === 'script' ? scriptBack(talkId, backParam) : null
     const body = h('div', { class: 'ph-tabbody hm-body' })
     const screen = page(
       topBar({
         // On the steps, back is the step before (Start → What it learned → Deck → your pitches).
         // A step's back is the step before. Settings, team and facts (opened from ⚙ or ⋯) go back to the step they
         // were opened from; facts default to What it learned, the others to Start (or Deck before there are points).
-        back: onPath ? (tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/') : `${path}/${offBack}`,
-        backLabel: onPath ? (tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches') : STEP_NAME[offBack],
+        back: scriptReturn ?? (onPath ? (tab === 'start' ? `${path}/outline` : tab === 'outline' ? `${path}/material` : '#/') : `${path}/${offBack}`),
+        backLabel: scriptReturn ? scriptBackLabel(scriptReturn) : onPath ? (tab === 'start' ? 'What it learned' : tab === 'outline' ? 'Deck' : 'Pitches') : STEP_NAME[offBack],
         actions: [opts.rehearse && tab !== 'settings' && iconButton('Settings', 'Glasses settings', `${path}/settings${fromHere}`), menu],
       }),
       h(
@@ -448,6 +454,7 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
     else if (tab === 'conflicts') conflictsTab(body, pc, conflictNotices)
     else if (tab === 'start') startTab(body, pc, !!opts.rehearse)
     else if (tab === 'settings') await settingsTab(body, pc)
+    else if (tab === 'script') await scriptTab(body, pc)
     else {
       await teamTab(body, pc)
       body.appendChild(deleteCard(talk))
@@ -466,18 +473,23 @@ export async function mountPhone(root: HTMLElement, opts: PhoneOptions) {
             }
             if (openEdits(body)) return 'Finish or cancel the change you’re making first.'
             // Settings, team and facts return to the step they were opened from; never to the pitch list.
-            go(!onPath ? `${path}/${offBack}` : toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`)
+            go(scriptReturn ?? (!onPath ? `${path}/${offBack}` : toStart ? `${path}/start` : `#/?flash=${encodeURIComponent(`Saved “${talk.title}”.`)}`))
             return null
           },
           toStart ? 'Looks right: go to Start' : 'Done',
         ),
       )
     // While the assistant is working on something, look again shortly, unless the speaker is mid-edit.
-    if ((tab === 'outline' || tab === 'conflicts') && waiting(prep))
-      refreshTimer = setTimeout(() => {
-        if (location.hash === here && !main.querySelector('.ph-editing')) void route()
-        else if (location.hash === here) refreshTimer = setTimeout(() => pc.refresh(), 1500)
-      }, 1500)
+    // The script also waits while a line is read aloud, and keeps waiting (never redraws over an edit).
+    if ((tab === 'outline' || tab === 'conflicts' || tab === 'script') && waiting(prep)) {
+      const look = () => {
+        if (location.hash !== here) return
+        if (!main.querySelector('.ph-editing, .sc-playing')) void route()
+        else if (tab === 'script') refreshTimer = setTimeout(look, 1500)
+        else refreshTimer = setTimeout(() => pc.refresh(), 1500)
+      }
+      refreshTimer = setTimeout(look, 1500)
+    }
   }
 
   // ── settings ───────────────────────────────────────────────────────────────

@@ -137,6 +137,13 @@ Top bar (back, ⚙, ⋯), the pitch title, the stepper; the step's content goes 
 - The green Done bar is the step's one primary. It's left off on Start (its own Start button) and on an
   empty Deck (Upload is the one action). Inline choices inside a step are outlined (`smallButton` ghost);
   only a confirm step is green.
+- Your script (`#/talk/:id/script?back=<hash>`, `script-screen.ts`): opened from What it learned's Script
+  row, Settings' "See your script" and ⋯; back and Done return to `back`. "One at a time" shows the lens
+  as the glasses draw the steady line (`script-lens.ts`, a copy of the glasses' row wrapping), with the green
+  play button as its one loud control (the phone's own voice); "All lines" lists them by slide. Edits are
+  point corrections, and "Back to written line" is a later use_option on the point (the service's undo);
+  `script-lint.ts`, a copy of the service's lint (spoken.ts, kept equal by its test), adds a quiet amber
+  "Sounds written" chip. Points the service sends no line for (slide furniture, a teammate's part) aren't listed.
 
 ## Motion (`motion.ts`)
 

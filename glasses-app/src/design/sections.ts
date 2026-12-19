@@ -43,6 +43,11 @@ export const SECTIONS: Section[] = [
   },
   {
     group: 'deck-learned',
+    title: 'Your script',
+    ids: ['script-one-at-a-time', 'script-all-lines', 'script-editing', 'script-sounds-written', 'script-edit-saved', 'script-edit-back', 'script-no-lines-yet'],
+  },
+  {
+    group: 'deck-learned',
     title: 'Facts that disagree',
     ids: ['conflicts-unresolved', 'conflicts-checking', 'conflicts-none', 'conflicts-confirm', 'conflicts-other-value', 'conflicts-stale', 'conflicts-resolved'],
   },
