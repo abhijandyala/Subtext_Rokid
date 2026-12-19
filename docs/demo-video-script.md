@@ -1,148 +1,165 @@
 # Subtext on Rokid Glasses: demo video script
 
-For the Rokid Glasses Hackathon final submission (due Saturday, December 20, 11:59 PM ET). The limit is
-1 to 3 minutes. **This cut runs 2:51** with the voiceover read at a relaxed 150 words a minute (383 words),
-and 2:56 if read slowly. Every timestamp below comes from that word count, so if a take runs long, trim
-the picture, not the voiceover.
+For the Rokid Glasses Hackathon final submission (due Saturday, December 20, 11:59 PM ET). Limit 1 to 3
+minutes. **This cut runs 2:51** at a normal speaking pace (413 words at 150 a minute). Every timestamp
+comes from the word count. If a take runs long, part 6 is the easiest to shorten.
 
-Judging weights: role of the glasses 35%, a workflow that runs start to finish 30%, use case 25%, demo
-clarity 10%. So the glasses get the most time: the live pitch, Q&A and Telegram run from 0:54 to 2:11.
+## How it looks
+- **Intro:** full screen, three AI pictures with a voiceover.
+- **Parts 1 to 7:** split screen. **Left:** whoever is speaking, on camera, glasses on. **Right:** the app
+  working, as a screen recording: the phone, or the lens mirror from a real run on the glasses.
+- **Two speakers:** Abhi takes parts 1, 3, 5 and 7. Adhvik takes parts 2, 4 and 6.
+- **No dramatic pauses:** read each part straight through, like you're explaining it to a friend. Each
+  part is one thought that runs into the next.
 
-## Rules for this video
-- **The live parts are filmed on the real glasses.** Nothing from 0:54 to 2:11 comes from a simulator.
-- **The lens on screen:** screen-record the phone's live screen (it mirrors the lens) during the take and
-  put it in a corner, captioned "Live mirror of the lens". If you also film through the lens, say so.
-- **The opening pictures are AI-generated.** Caption them "Illustration".
-- **Keep only cues that really fired in the take.** Don't add one in the edit. The lens text below is what
-  our last tests showed; use whatever your take shows.
-- **Settings for the take:** Coach me preset, text size Large, a 3-minute time limit (so the over-time
-  warning comes up without a long take).
-- **Tap once.** Two quick taps close Subtext. If it happens, say "Hi Rokid, open Subtext" and keep going.
+## Recording plan
+1. **Record the app first** (the right side), on the real glasses, using the sample deck:
+   - Phone screen recording for parts 2 and 6.
+   - One live run with the phone's live screen recording the lens mirror, for parts 1, 3, 4 and 5. Have
+     someone ask the two questions from about 3 m away, and a teammate on Telegram.
+2. **Record the talking** (the left side) afterwards, one part per take, then line each part up with its
+   recording.
+3. **Settings for the live run:** Coach me, text size Large, time limit 3 minutes.
 
 ## At a glance
 
-| Time | Chapter | What's on screen |
-|---|---|---|
-| 0:00 | 1. Big talks | Three AI pictures: classroom, executive meeting, founder pitch |
-| 0:13 | 2. Why we built it | You two on camera, glasses on |
-| 0:28 | 3. Prepare | Phone: upload the deck, the Script screen, the presets, Start |
-| 0:54 | 4. The pitch | Real glasses: the next line, then the clock |
-| 1:21 | 5. Q&A | Real glasses: two questions from the room, a web answer, one sent to the team |
-| 1:55 | 6. Telegram | Teammate's phone next to the lens |
-| 2:11 | 7. Review | Phone: the review |
-| 2:19 | 8. Teleprompter or Subtext | Side by side |
-| 2:46 | End card | Logo, "Built on Rokid Glasses" |
-
-## 1. Big talks (0:00–0:13)
-
-Three AI pictures, about 4 seconds each, slow push-in, quick cross-fade. No text on the pictures. Quiet
-music under the voice.
-
-| Time | Picture | Voiceover |
-|---|---|---|
-| 0:00 | A student presenting to a classroom | "A presentation in front of your class." |
-| 0:03 | Someone presenting in a glass-walled boardroom | "A quarterly review with the people who run the company." |
-| 0:08 | A founder pitching on a small stage to three investors | "Five minutes to ask for money you really need." |
-
-**Image prompts** (same style for all three, so they feel like one set):
-1. *Photorealistic, natural window light, 35mm. A university student standing at the front of a
-   classroom, mid-sentence, slides on a screen behind them, classmates watching. Slightly nervous but
-   focused. Warm, muted colours. No text anywhere.*
-2. *Photorealistic, natural light, 35mm. A young professional presenting to five executives around a
-   long table in a glass-walled meeting room high above a city. Charts on a wall screen, blurred. Calm,
-   serious mood. Muted colours. No text anywhere.*
-3. *Photorealistic, stage lighting, 35mm. A young founder on a small stage pitching to three investors
-   seated at a table, a big slide behind them, a timer glowing on the side. Tense but hopeful. Muted
-   colours. No text anywhere.*
-
-## 2. Why we built it (0:13–0:28)
-
-You on camera, glasses on, plain background.
-
-| Time | Picture | Voiceover (you, to camera) |
-|---|---|---|
-| 0:13 | Medium shot, you wearing the glasses | "Everyone has a few talks that really count. You practise for weeks, then one question, and the order in your head is gone." |
-| 0:22 | Adhvik joins, or a two-shot | "We're Abhi and Adhvik. We built Subtext for those talks, on Rokid Glasses." |
-
-## 3. Prepare (0:28–0:54), phone screen recording
-
-| Time | Picture | Voiceover |
-|---|---|---|
-| 0:28 | New pitch → upload the deck → What it learned | "The night before, you give it your slides. It pulls out your points and numbers, and turns each slide into a line you'd say out loud." |
-| 0:39 | The Script screen, one line at a time, tap ▶ to hear one, tap Edit | "Listen to them, and change any that don't sound like you." |
-| 0:44 | Settings: tap **Coach me**, then **Standard**, back to Coach me | "Coach me keeps your next line up the whole time. Standard shows it only when you stall." |
-| 0:51 | "Hi Rokid, open Subtext". Lens: "Ready". Press **Start** | "Put the glasses on and press Start." |
-
-## 4. The pitch (0:54–1:21), real glasses
-
-From here to 2:11 is one continuous take. Film three things at once: a camera on you, the phone's live
-screen, and the person asking questions (off to the side, about 3 m away). Clap once at the start to
-line them up. A teammate holds a second phone with Telegram open for chapter 6.
-
-| Time | You / the room | Lens (mirror in the corner) | Voiceover |
+| Time | Part | Speaker | Right side shows |
 |---|---|---|---|
-| 0:54 | Start talking, slide 1. Finish the sentence | One line: "Domino tests each change against every system it touches before it ships." Then the next line comes up | "You only ever see one line, the next thing to say. Finish it, and the next one is there." |
-| 1:02 | Say slide 2 in your own words, skip a detail | The line keeps up | "You don't have to say it word for word. Say it your way, or skip ahead, and it follows you." |
-| 1:11 | Cut to later in the take, past the limit | Corner clock counting down, then "+0:05" and **Time's up · wrap up** | "The clock in the corner counts down your time. Run over, and it tells you to wrap up, every thirty seconds until you do." |
+| 0:00 | Intro | Voiceover | (full screen) AI pictures: classroom, boardroom, founder pitch |
+| 0:12 | 1. Why Subtext | Abhi | The glasses opening to "Ready", the phone's home screen |
+| 0:31 | 2. Prepare | Adhvik | Upload → What it learned → Script screen → presets |
+| 1:02 | 3. Speaking | Abhi | The lens mirror: the next line moving, a CHECK, the clock, a tap |
+| 1:35 | 4. Q&A | Adhvik | The lens mirror: ANSWER, ANSWER · WEB, "Your team has the question" |
+| 2:02 | 5. Telegram | Abhi | The teammate's Telegram next to the lens mirror |
+| 2:18 | 6. Review | Adhvik | The review on the phone |
+| 2:30 | 7. Teleprompter or Subtext | Abhi | Rokid's teleprompter next to Subtext's lens |
 
-## 5. Q&A (1:21–1:55), real glasses
+---
 
-| Time | You / the room | Lens (mirror in the corner) | Voiceover |
-|---|---|---|---|
-| 1:21 | You: "Any questions?" | The line goes away; the clock switches to "Q&A" | "Say "any questions?" and it switches to Q&A. Your line goes away, and the clock starts timing the questions." |
-| 1:29 | Room sound up. From across the room: "How many PCs did CrowdStrike crash?" | | *(no voiceover, let the question play)* |
-| 1:32 | You glance, then answer | **ANSWER**: "One CrowdStrike update crashed 8.5 million Windows PCs." | "It hears people across the room, and puts a short answer on the lens from your slides and what's been said." |
-| 1:41 | Room: "Were any Macs affected?" | | *(no voiceover)* |
-| 1:43 | You answer | **ANSWER · WEB**: "No, CrowdStrike said Mac and Linux hosts weren't affected." | "Not in there? It looks it up, and tells you the answer came from the web." |
-| 1:50 | Room asks something only your team would know, e.g. "When does your pilot start?" | "Not in your materials. Your team has the question." | "Still nothing? It says so, and sends the question to your team." |
+## Intro (0:00–0:12), voiceover over AI pictures
 
-## 6. Telegram (1:55–2:11), real glasses and the teammate's phone
+Three pictures, about 4 seconds each, slow push-in, cross-fade. Caption: "Illustration".
 
-Split screen: the teammate's Telegram on the left, the lens mirror on the right.
+> From a presentation in front of your class to a quarterly review with your bosses or a pitch to
+> investors, everyone has a few talks that really matter.
 
-| Time | Teammate's phone | Lens | Voiceover |
-|---|---|---|---|
-| 1:55 | The bot's message: Question for Abhi: "When does your pilot start?" Teammate replies "January, with two clinics" | The reply appears as a teammate note | "Your teammates join from a Telegram link. The question shows up in their chat, they type a reply, and it's on your lens seconds later." |
-| 2:05 | Teammate types "Mention the pilot" | "Adhvik · Mention the pilot" | "They can also send you a note any time, like "mention the pilot."" |
+**Image prompts** (same style, so they read as one set):
+1. *Photorealistic, natural window light, 35mm. A university student at the front of a classroom,
+   mid-sentence, slides behind them, classmates watching. Focused, a little nervous. Warm, muted colours.
+   No text anywhere.*
+2. *Photorealistic, natural light, 35mm. A young professional presenting to five executives around a long
+   table in a glass-walled meeting room high above a city. Charts on a wall screen, blurred. Calm, serious.
+   Muted colours. No text anywhere.*
+3. *Photorealistic, stage lighting, 35mm. A young founder on a small stage pitching to three investors at
+   a table, a big slide behind them, a timer glowing at the side. Tense but hopeful. Muted colours. No text
+   anywhere.*
 
-Before the take, the teammate joins once: on the pitch's **Team** screen make a Telegram invite, open it
-on their phone and press **Join**.
+## 1. Why Subtext (0:12–0:31) · Abhi
 
-## 7. Review (2:11–2:19), phone screen recording
+**Right:** "Hi Rokid, open Subtext" and the lens showing "Ready", then the phone's list of pitches.
 
-| Time | Picture | Voiceover |
-|---|---|---|
-| 2:11 | The review: time per slide, points made and skipped, the questions and answers | "Afterwards, your phone shows what you covered, what you skipped, the questions you got, and how long each part took." |
+> I'm Abhi, this is Adhvik, and the hardest part of those talks is the moment someone asks a question
+> and you lose your place. So we built Subtext, a Rokid Glasses app that keeps you on track and helps you
+> answer when people cut in.
 
-## 8. Teleprompter or Subtext (2:19–2:46)
+## 2. Prepare (0:31–1:02) · Adhvik
 
-Split screen. Left: Rokid's teleprompter scrolling a full script. Right: Subtext's lens with one line,
-then an answer coming up.
+**Right**, in order: New pitch → upload the deck → What it learned (points, numbers, tap **Use 30** on a
+fact two slides disagree on) → the Script screen (play a line, tap Edit) → Settings, tapping Coach me,
+Standard and Calm.
 
-| Time | Picture | Voiceover |
-|---|---|---|
-| 2:19 | Left side lit | "Rokid already has a teleprompter, and it's good at what it does. It scrolls your whole script, and you read it word for word." |
-| 2:29 | Right side lit | "But in a real pitch, people cut in. Subtext shows one line, follows what you mean, answers questions, keeps time, and lets your team help." |
-| 2:40 | Both | "Reading a speech? Use the teleprompter. If someone might interrupt you, that's what Subtext is for." |
+> You start on your phone by uploading your slides or your script. Subtext pulls out every point and
+> number, checks with you when two slides disagree, and writes each slide as a sentence you'd actually
+> say, which you can listen to and edit. Then you pick a mode: Coach me keeps your next line up the whole
+> time, Standard shows it when you pause, and Calm gives you fewer cues for a talk you know well.
 
-## End card (2:46–2:51)
+## 3. Speaking (1:02–1:35) · Abhi
 
-"Subtext" · "Built on Rokid Glasses with AIUI" · the repo link. Voiceover: "Subtext. For the talks that
-count."
+**Right:** the lens mirror from the live run. Caption "Live mirror of the lens · filmed on Rokid Glasses".
+Show, in order: Start and "Listening" → the next line changing as you finish each sentence → a **CHECK**
+after a wrong number ("Deck says 30, not 13") → the corner clock, then "Time's up · wrap up" → a tap
+clearing the lens.
+
+> Open Subtext on the glasses, press Start, and the lens shows one line, the next thing to say, moving on
+> as you finish each sentence. It follows what you mean, not your exact words, so you can phrase things
+> your way or skip ahead. If you say a wrong number it shows you the right one, and the clock in the
+> corner counts down and tells you to wrap up if you go over. One tap hides anything on the lens.
+
+## 4. Q&A (1:35–2:02) · Adhvik
+
+**Right:** the lens mirror. Put each question on screen as a caption ("Asked from across the room: …"),
+since the room sound is under the speaker.
+- "Any questions?" → the clock switches to Q&A.
+- "How many PCs did CrowdStrike crash?" → **ANSWER**: "One CrowdStrike update crashed 8.5 million Windows PCs."
+- "Were any Macs affected?" → **ANSWER · WEB**: "No, CrowdStrike said Mac and Linux hosts weren't affected."
+- "When does your pilot start?" → "Not in your materials. Your team has the question."
+
+> When you take questions, it switches to Q&A and times those instead. The glasses hear people across the
+> room, so a question like how many PCs CrowdStrike crashed gets a short answer from your slides a moment
+> later. If your slides and the conversation don't cover it, it searches the web and labels the answer,
+> and if it still has nothing, it sends the question to your team.
+
+## 5. Telegram (2:02–2:18) · Abhi
+
+**Right:** split in two. The teammate's Telegram: the bot's message *Question for Abhi: "When does your
+pilot start?"*, their reply "January, with two clinics". Next to it, the lens mirror showing that reply,
+then "Adhvik · Mention the pilot".
+
+> Teammates join with a Telegram link, so that question lands in their chat, and their reply shows up on
+> your lens seconds later. They can also send you a note any time, like a reminder to mention the pilot.
+
+## 6. Review (2:18–2:30) · Adhvik
+
+**Right:** the review after the live run, scrolling: time per slide, covered and skipped, the wrong
+number, pace, the questions.
+
+> Afterwards, your phone reviews the whole talk: how long each slide took, what you covered and skipped,
+> any wrong numbers, your pace, and every question you got.
+
+## 7. Teleprompter or Subtext (2:30–2:51) · Abhi
+
+**Right:** split in two. Rokid's teleprompter scrolling a full script, next to Subtext's lens with one
+line and then an answer. End on the Subtext name and "Built on Rokid Glasses with AIUI".
+
+> Rokid's teleprompter is great for reading a speech word for word. Subtext is for the talks where people
+> might interrupt you, so it gives you one line instead of a script, follows what you mean, answers
+> questions, keeps time, and lets your team help. That's Subtext, thanks for watching.
+
+---
+
+## Every feature, and where it shows
+
+| Feature | Part |
+|---|---|
+| Upload slides or a script | 2 |
+| Points and numbers pulled from the deck, conflicts settled by you | 2 |
+| Spoken lines written for you, listen and edit (Script screen) | 2 |
+| Presets: Coach me, Standard, Calm | 2 |
+| Start from the phone, "Ready" and "Listening" on the lens | 1, 3 |
+| One line at a time that moves as you finish each sentence | 3 |
+| Follows meaning, not exact words; keeps up when you skip | 3 |
+| Wrong-number check | 3 |
+| Clock and over-time warnings | 3 |
+| Tap to hide | 3 |
+| Q&A mode and Q&A clock | 4 |
+| Hears questions from across the room | 4 |
+| Answers from your slides and the conversation | 4 |
+| Web answers, labelled | 4 |
+| Unanswerable questions sent to your team | 4 |
+| Teammates join by Telegram link; replies and notes on the lens | 5 |
+| Review: time per slide, covered and skipped, wrong numbers, pace, questions | 6 |
+| How it differs from Rokid's teleprompter | 7 |
+
+Not in the video (put them in the project description): text size and other settings, swipe back to see
+the last cue, reopening Subtext mid-pitch picks the pitch back up, the phone's live mirror of the lens.
 
 ## Captions that must appear
-- "Illustration" on the three opening pictures.
-- "Filmed on Rokid Glasses" from 0:54 to 2:11.
-- "Live mirror of the lens" wherever the phone's mirror stands in for the lens.
-
-## Sound
-Record the voiceover afterwards, not during the take. Keep the room sound low under it, and bring it up
-at 1:29, 1:41 and 1:50 so viewers hear each question asked.
+- "Illustration" on the intro pictures.
+- "Live mirror of the lens · filmed on Rokid Glasses" on every lens recording.
 
 ## Before recording
 1. The glasses run the latest build (1.4.4 or later) and open to "Ready".
 2. On the laptop: `npm run demo:up -- --no-sim`. The phone page is open and says "Glasses ready".
-3. The pitch is set to **Coach me**, text size **Large**, time limit **3 minutes**.
+3. The pitch is set to Coach me, text size Large, time limit 3 minutes.
 4. The teammate has joined on Telegram from the Team screen.
-5. One full rehearsal with the person asking questions standing where they will be in the take.
-6. Close any simulator or preview window that holds a live copy of the glasses app.
+5. One rehearsal of the live run with the person asking questions where they'll stand.
