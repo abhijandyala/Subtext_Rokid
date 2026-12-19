@@ -33,6 +33,9 @@ export interface LensView {
   /** The cue's place holds the steady next line, not a cue: drawn in the readable line font over
    *  up to two rows (lib/lines.ts). */
   steady?: boolean
+  /** Dec 19: the steady next line while a cue holds the cue's place, drawn as one dim row under it
+   *  (shapeView sets it), so an answer never takes your place in the talk away. */
+  below?: string | null
   /** Draw the status big ("Ready" / "Start on your phone"): outside a pitch and for a moment after
    *  Start, when it is the only thing on the lens and the wearer is looking for it. */
   hero?: boolean

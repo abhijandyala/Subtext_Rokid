@@ -3,7 +3,8 @@
 // replaces it in place when it arrives within the budget. Code checks every number against the
 // materials: a figure the materials don't have means no answer, never a guess on the lens.
 import { z } from 'zod'
-import { callStructured, warmProvider } from '../ai/provider'
+import { aiProvider, callStructured, usingTestCaller, warmProvider } from '../ai/provider'
+import { openaiClient, openaiModel } from '../ai/openai'
 import type { SpeakerLabel } from '../contract'
 import { oneLine, wordsToDigits } from '../text/normalize'
 
@@ -33,12 +34,17 @@ export interface AnswerResult {
   answer: string | null
   /** The point the answer comes from (its first source names the ANSWER label). */
   point_id: string | null
+  /** Dec 19: 'web' when the materials had nothing and a web search answered instead. Its numbers
+   *  can't be checked against the materials, so the lens labels it WEB. */
+  source?: 'materials' | 'web'
 }
 
 export type Answerer = (input: AnswerInput) => Promise<AnswerResult | null>
 
 /** The model's time budget; a later answer is dropped (the lens keeps what it has). */
-export const ANSWER_BUDGET_MS = 6000
+export const ANSWER_BUDGET_MS = 14000
+/** The materials call's own limit; the web search gets what's left of ANSWER_BUDGET_MS. */
+export const MATERIALS_BUDGET_MS = 6000
 export const ANSWER_MAX_WORDS = 16
 /** Answer calls per session at most (cost guard). */
 export const ANSWER_MAX_CALLS = 20
@@ -73,15 +79,47 @@ export function modelAnswerer(log: (l: string) => void = () => {}): Answerer {
       name: 'answer',
       effort: 'low',
       purpose: 'live',
-      timeoutMs: ANSWER_BUDGET_MS,
+      timeoutMs: MATERIALS_BUDGET_MS,
       maxTokens: 1000,
     })
-    if (!res.output) {
-      log(`[answer] ${res.provider}/${res.model}: no result (${res.error}, ${res.ms} ms)`)
-      return null
-    }
-    log(`[answer] ${res.provider}/${res.model}: ${res.ms} ms`)
-    return res.output
+    if (!res.output) log(`[answer] ${res.provider}/${res.model}: no result (${res.error}, ${res.ms} ms)`)
+    else log(`[answer] ${res.provider}/${res.model}: ${res.ms} ms`)
+    if (res.output?.answer) return { ...res.output, source: 'materials' }
+    // Dec 19: the materials don't answer it. Search the web (OpenAI only; WEB_ANSWER=off turns it off).
+    if (process.env.WEB_ANSWER === 'off' || aiProvider() !== 'openai' || usingTestCaller()) return res.output
+    const web = await webAnswer(input, ANSWER_BUDGET_MS - MATERIALS_BUDGET_MS, log)
+    return web ? { answer: web, point_id: null, source: 'web' } : res.output
+  }
+}
+
+export const WEB_SYSTEM = `Someone in the room just asked a speaker a question during a live talk, and the talk's own materials don't answer it. Search the web and write the answer the speaker can say right now:
+- At most ${ANSWER_MAX_WORDS} words, one plain spoken sentence a person would say. No lists, no em dashes, no quotes, no links, no source names.
+- Use what the conversation so far is about to read the question in context.
+- If you can't find a reliable answer, reply with exactly: NONE`
+
+/** One web-search call (OpenAI Responses web_search tool). Null when it has nothing or runs out of time. */
+export async function webAnswer(input: AnswerInput, timeoutMs: number, log: (l: string) => void = () => {}): Promise<string | null> {
+  const started = Date.now()
+  const model = openaiModel('live')
+  try {
+    const res = await openaiClient().responses.create(
+      {
+        model,
+        instructions: WEB_SYSTEM,
+        input: JSON.stringify({ question: input.question, conversation: input.context.map(c => `${c.speaker}: ${c.text}`) }),
+        tools: [{ type: 'web_search' }],
+        max_output_tokens: 1500,
+        store: false,
+      },
+      { timeout: timeoutMs },
+    )
+    const text = oneLine(res.output_text ?? '').replace(/\s*\[[^\]]*\]\([^)]*\)/g, '').replace(/\(\s*\)/g, '').trim()
+    log(`[answer] web ${model}: ${Date.now() - started} ms`)
+    if (!text || /^NONE\b/i.test(text)) return null
+    return text
+  } catch (err) {
+    log(`[answer] web ${model}: no result (${(err as Error).message?.slice(0, 80)}, ${Date.now() - started} ms)`)
+    return null
   }
 }
 

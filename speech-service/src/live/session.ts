@@ -40,7 +40,7 @@ import {
   titleCase,
   type Quantity,
 } from '../text/normalize'
-import { ANSWER_BUDGET_MS, ANSWER_MAX_CALLS, checkAnswer, materialsText, numbersIn, type AnswerMaterial, type Answerer, type AnswerResult } from './answer'
+import { ANSWER_BUDGET_MS, ANSWER_MAX_CALLS, ANSWER_MAX_WORDS, checkAnswer, materialsText, numbersIn, type AnswerMaterial, type Answerer, type AnswerResult } from './answer'
 import { DEFAULT_PAUSE, EnergyVad, PauseDetector, type PauseEvent, type PauseOptions, type VadOptions } from './pause'
 import type { CueOptions } from './settings'
 import type { ServiceState, Transcriber, TranscriptEvent } from './transcriber'
@@ -84,7 +84,7 @@ export interface Question {
   /** The model answer (Dec 19): asked and not back yet, or back (with or without a usable answer). */
   ai?: 'pending' | 'done'
   /** A model answer that passed the checks, and the point it came from. */
-  ai_answer?: { text: string; point_id?: string }
+  ai_answer?: { text: string; point_id?: string; web?: boolean }
 }
 
 export interface Hit {
@@ -497,6 +497,7 @@ export class LiveSession {
       speaker: u.speaker,
       turn_id: u.turn_id,
     })
+    if (!e.final) this.interimLine(u)
     if (e.final && !wasFinal) {
       if (u.settled_text !== undefined && u.settled_text === u.text) return // already acted on at the pause
       this.note(`[heard] ${fmtMs(u.start_ms)} ${u.speaker}${u.question ? ' (question)' : ''}: "${u.text}"`)
@@ -506,6 +507,20 @@ export class LiveSession {
       this.plan()
       this.requestSemantic(u)
     }
+  }
+
+  /** Dec 19: the steady line moves on as soon as the words so far make its point, not when the
+   *  recognizer finalizes the sentence (that came 0.7 to 1 s after the speaker stopped). */
+  private interimLine(u: Utt) {
+    if (!this.steadyLine() || this.ended || this.phase === 'qa' || u.speaker === 'other') return
+    const at = this.linePointNow()
+    if (!at) return
+    const core = this.core.get(at.p.point_id) ?? []
+    if (!core.length) return
+    const need = core.length >= 2 ? Math.max(2, Math.ceil(core.length * 0.6)) : 1
+    if (overlap(core, keywords(spoken(u))) < need) return
+    this.hitPoint(at.p, u, 'match')
+    this.plan()
   }
 
   /** At a pause: treat the newest unfinalized utterance as settled (coverage is idempotent). */
@@ -662,7 +677,8 @@ export class LiveSession {
         const match = said.find(q => quantitiesEquivalent(q, d.quantity!))
         // Dec 19: "one change" / "one view" is everyday speech, not proof a slide was covered.
         const weakOne = d.quantity.value === 1 && (d.quantity.kind === 'count' || d.quantity.kind === 'number')
-        if (match && !weakOne && (topical >= 1 || this.uniqueValue(d.quantity))) {
+        // A figure alone ("five") only covers a point near where the talk is, unless no other fact has it.
+        if (match && !weakOne && ((topical >= 1 && (this.nearTalk(p) || u.answer_window)) || this.uniqueValue(d.quantity))) {
           if (this.hitDetail(d, p, u, 'match')) coveredNow.add(p.point_id)
           continue
         }
@@ -830,9 +846,10 @@ export class LiveSession {
     const materials = this.answerMaterials()
     const context = this.order
       .map(id => this.utts.get(id)!)
-      .filter(x => x.id !== u.id && (x.final || x.settled_text !== undefined) && x.end_ms <= u.start_ms + 50)
-      .slice(-2)
+      .filter(x => x.id !== u.id && (x.final || x.settled_text !== undefined) && x.end_ms <= u.start_ms + 50 && u.start_ms - x.end_ms <= 180_000)
+      .slice(-8) // Dec 19: the conversation so far, not just the last two lines
       .map(x => ({ speaker: x.speaker, text: spoken(x) }))
+    for (const n of this.notes.values()) context.push({ speaker: 'other', text: `(teammate note) ${n.text}` })
     let settled = false
     const settle = (res: AnswerResult | null, why?: string) => {
       if (settled) return
@@ -840,10 +857,12 @@ export class LiveSession {
       q.ai = 'done'
       if (this.ended) return
       const p = res?.point_id ? this.pointById.get(res.point_id) : undefined
-      const check = res ? checkAnswer(res.answer, materialsText(materials), this.retiredNumbers()) : { ok: false as const, why: why ?? 'no result' }
+      const web = res?.source === 'web'
+      // A web answer's numbers can't be checked against the materials: it's labelled WEB instead.
+      const check = res ? (web ? webCheck(res.answer) : checkAnswer(res.answer, materialsText(materials), this.retiredNumbers())) : { ok: false as const, why: why ?? 'no result' }
       if (check.ok) {
-        const from = p ?? this.keywordPoint(q)
-        q.ai_answer = { text: check.text, ...(from ? { point_id: from.point_id } : {}) }
+        const from = web ? undefined : (p ?? this.keywordPoint(q))
+        q.ai_answer = { text: check.text, ...(from ? { point_id: from.point_id } : {}), ...(web ? { web: true } : {}) }
         this.note(`[answer] "${q.text}" → "${check.text}"`)
       } else this.note(`[answer] none for "${q.text}" (${check.why})`)
       this.emitAsked(q)
@@ -1105,7 +1124,7 @@ export class LiveSession {
     if (q.ai_answer) {
       // The model's spoken answer, from the materials, in place of the keyword one.
       const from = q.ai_answer.point_id ? this.pointById.get(q.ai_answer.point_id) : undefined
-      return { key, kind: 'answer', label: this.label('ANSWER', from?.sources[0]), text: q.ai_answer.text, sources: from ? from.sources.slice(0, 1) : [], priority: 8, target: { question_id: q.id, ...(from ? { from_point_id: from.point_id } : {}) } }
+      return { key, kind: 'answer', label: q.ai_answer.web ? 'ANSWER · WEB' : this.label('ANSWER', from?.sources[0]), text: q.ai_answer.text, sources: from ? from.sources.slice(0, 1) : [], priority: 8, target: { question_id: q.id, ...(from ? { from_point_id: from.point_id } : {}) } }
     }
     const p = this.keywordPoint(q)
     if (p) {
@@ -1169,7 +1188,7 @@ export class LiveSession {
       if (!p) continue
       const d = usableDetails(p).find(x => x.quantity && !this.detailHits.has(x.detail_id))
       if (!d || this.offered.has(`detail:${d.detail_id}`)) continue
-      return { key: `detail:${d.detail_id}`, kind: 'recover', label: this.label(null, d.source), text: `${p.label} · ${d.text}`, sources: [d.source], priority: 6, target: { point_id: p.point_id, detail_id: d.detail_id } }
+      return { key: `detail:${d.detail_id}`, kind: 'recover', label: this.label(null, d.source), text: this.recoverText(p, d), sources: [d.source], priority: 6, target: { point_id: p.point_id, detail_id: d.detail_id } }
     }
     return null
   }
@@ -1343,6 +1362,13 @@ export class LiveSession {
   /** Dec 19: NEXT, BACK TO and SKIPPED cues say the point as a sentence to say (the same line as the
    *  steady line: your edit, your script, or the written line). Only a point with nothing but its
    *  outline keeps the short "Title · label" form, which reads better than a stitched sentence. */
+  /** Dec 19: a figure left out, said as the point's sentence (which carries it), not "Label · figure". */
+  private recoverText(p: Point, d: Detail): string {
+    const line = pointLine(this.prepared, p)
+    if (line.source !== 'outline' && numbersIn(line.text).some(n => numbersIn(d.text).includes(n))) return line.text
+    return `Mention ${d.text}: ${p.label.replace(/[.]+$/, '')}.`
+  }
+
   private cueLine(p: Point, s: Section): string {
     const line = pointLine(this.prepared, p)
     return line.source === 'outline' ? joinTitle(s.title, p.label) : line.text
@@ -1662,6 +1688,15 @@ export class LiveSession {
 
 /** What was said, without "um" and "uh": all matching reads this; the transcript keeps the fillers. */
 const spoken = (u: Utt) => stripFillers(u.text)
+/** A web answer: one line, no links, not too long. */
+function webCheck(raw: string | null | undefined): { ok: true; text: string } | { ok: false; why: string } {
+  let text = oneLine(raw ?? '').replace(/^["“'‘]+|["”'’]+$/g, '').replace(/\s*[—–]\s*/g, ', ').trim()
+  if (!text) return { ok: false, why: 'no answer' }
+  const words = text.split(' ')
+  if (words.length > ANSWER_MAX_WORDS * 2) return { ok: false, why: `too long (${words.length} words)` }
+  if (words.length > ANSWER_MAX_WORDS + 4) text = `${words.slice(0, ANSWER_MAX_WORDS + 4).join(' ').replace(/[,;:.]+$/, '')}…`
+  return { ok: true, text }
+}
 const ASK_START = /^\s*(?:(?:and|so|but|okay|ok|also)[,\s]+)?(could|can|would|will|should|do|does|did|is|are|was|were|have|has|what|what's|how|why|when|where|which|who|whose|explain|tell|walk)\b/i
 /** "Could you explain each of the" + "changes?": the second piece finishes the first. A piece that
  *  starts its own question ("Is anyone paying?") stands alone. */

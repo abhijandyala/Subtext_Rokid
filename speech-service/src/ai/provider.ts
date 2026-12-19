@@ -43,6 +43,9 @@ export const aiEnabled = () => testCaller !== null || aiProvider() !== 'off'
 let testCaller: StructuredCaller | null = null
 
 /** Tests swap in a fake so no request ever leaves the machine. */
+/** A test's fake caller is in place (Dec 19: the live web answer, a real network call, stays off). */
+export const usingTestCaller = () => testCaller !== null
+
 export function setStructuredCallerForTests(caller: StructuredCaller | null) {
   testCaller = caller
 }

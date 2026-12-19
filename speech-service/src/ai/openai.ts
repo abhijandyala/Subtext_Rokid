@@ -12,6 +12,8 @@ const takesReasoning = (model: string) => process.env.OPENAI_REASONING !== 'off'
 
 let client: OpenAI | null = null
 const getClient = () => (client ??= new OpenAI({ maxRetries: 1 }))
+/** The shared client (Dec 19: the live web answer uses it directly, for the web_search tool). */
+export const openaiClient = () => getClient()
 
 export async function callOpenAI<S extends z.ZodType>(req: StructuredRequest<S>): Promise<StructuredResult<z.infer<S>>> {
   const model = openaiModel(req.purpose)

@@ -24,3 +24,20 @@ describe('years are exact', () => {
     expect(quantitiesEquivalent(a!, a!)).toBe(true)
   })
 })
+
+describe('the web answer when the materials have nothing', () => {
+  it('modelAnswerer falls back to the web only for OpenAI, and WEB_ANSWER=off stops it', async () => {
+    const { setStructuredCallerForTests } = await import('../src/ai/provider')
+    const { modelAnswerer } = await import('../src/live/answer')
+    setStructuredCallerForTests((async () => ({ output: { answer: null, point_id: null }, ms: 1, provider: 'openai', model: 'fake' })) as never)
+    const was = process.env.WEB_ANSWER
+    process.env.WEB_ANSWER = 'off'
+    try {
+      const res = await modelAnswerer()({ question: 'Who founded Rokid?', context: [], materials: [] })
+      expect(res).toEqual({ answer: null, point_id: null })
+    } finally {
+      process.env.WEB_ANSWER = was
+      setStructuredCallerForTests(null)
+    }
+  })
+})

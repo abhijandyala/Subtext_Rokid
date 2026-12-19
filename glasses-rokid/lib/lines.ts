@@ -11,7 +11,8 @@ import type { FitKind, FontSet, LensFont } from './fit.ts'
 import type { LensView } from './view.ts'
 
 /** cue2: the steady next line's second row. */
-export type LineRole = 'label' | 'cue' | 'cue2' | 'mate' | 'status' | 'status2'
+/** next (Dec 19): the steady next line kept under a cue (an answer, a check), one dim row. */
+export type LineRole = 'label' | 'cue' | 'cue2' | 'next' | 'mate' | 'status' | 'status2'
 
 /** Opacity steps of #40ff5e. Rokid keeps visible content at 40 % or more. */
 export type Opacity = 100 | 60 | 40
@@ -141,6 +142,11 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
     // A script sentence is cut at a word with "…" like a note, never compressed: they are the wearer's words.
     lines.push(line('cue', view.cue!, view.script ? 'script' : 'cue', fonts.cue, dim ? op(60) : 100, { check, hidden: hidden.cue, width: check ? LINE_WIDTH - CHECK_INSET : undefined }))
   }
+  if (view.below && view.below.trim()) {
+    // Dec 19: an answer or a check came up; your next line stays under it, one dim row.
+    const [row] = wrapRows(view.below!, fonts.line, 1)
+    if (row) lines.push({ role: 'next', text: row, full: view.below!, opacity: op(60), check: false, bold: false, hidden: false, steady: true })
+  }
   if (hasMate) {
     const { sender, text } = view.mate!
     const mate = line('mate', `${sender}${SEP}${text}`, 'note', fonts.mate, mateFocused ? 100 : op(60), { hidden: hidden.mate, keepPrefix: `${sender}${SEP}` })
@@ -212,7 +218,7 @@ export interface PageRow {
   markerCls: string
 }
 
-const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', mate: 'mate', status: 'status', status2: 'status' }
+const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', next: 'cue', mate: 'mate', status: 'status', status2: 'status' }
 
 /** The rows the page draws: hidden lines are left out, the order is kept. Pass the same
  *  fonts and brightness as to lensLines(). */

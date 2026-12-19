@@ -97,7 +97,7 @@ export function stripSlide(label: string): string {
  */
 /** A NEXT / BACK TO / SKIPPED / SCRIPT cue whose text is a sentence (not "Title · label"). */
 export function isSentenceCue(label: string | null, cue: string): boolean {
-  return /^(NEXT|BACK TO|SKIPPED|SCRIPT)\b/.test(label ?? '') && cue.indexOf(' · ') < 0 && cue.trim().split(/\s+/).length >= 5
+  return /^(NEXT|BACK TO|SKIPPED|SCRIPT|ANSWER|YOUR ANSWER|DECK|CHECK)\b/.test(label ?? '') && cue.indexOf(' · ') < 0 && cue.trim().split(/\s+/).length >= 5
 }
 
 export function shapeView(view: LensView, look: LensLook, pitching: boolean, autoHidden = false, announce = false): LensView {
@@ -107,6 +107,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   let status = view.status
   let script = false
   let steady = false
+  let below: string | null = null
   if (autoHidden) {
     label = null
     cue = null
@@ -117,6 +118,10 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
     cue = view.under.cue
     script = view.under.script
     steady = true
+  } else if (cue !== null && view.under && view.under.cue && view.under.cue !== cue) {
+    // Dec 19: a cue is up and the steady line is on: keep the line under it.
+    below = view.under.cue
+    if (isSentenceCue(label, cue)) steady = true
   } else if (cue !== null && isSentenceCue(label, cue)) {
     // Dec 19: NEXT / BACK TO / SKIPPED now say a sentence to say. Draw it like the steady line
     // (readable font, up to two rows, cut at a word) instead of compressing it like a fact.
@@ -137,7 +142,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   const has = (s: string | null) => s !== null && s.trim() !== ''
   const focusOk = view.focus === 'cue' ? has(cue) : view.focus === 'mate' ? mate !== null : false
   const focus = focusOk ? view.focus : has(cue) ? 'cue' : mate !== null ? 'mate' : null
-  return { ...view, label, cue, mate, status, focus, ...(script ? { script } : {}), ...(steady ? { steady } : {}) }
+  return { ...view, label, cue, mate, status, focus, ...(script ? { script } : {}), ...(steady ? { steady } : {}), ...(below ? { below } : {}) }
 }
 
 /** The lens container's classes: where the block sits on the 352 px lens. */

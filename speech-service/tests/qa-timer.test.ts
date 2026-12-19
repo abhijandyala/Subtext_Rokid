@@ -255,7 +255,8 @@ describe('fast answers from the materials', () => {
     const input = m.calls[1]
     expect(input.materials.some(p => p.point_id === 'pt-deck-slide-3-0' && p.details.includes('48 hours'))).toBe(true)
     expect(input.materials.some(p => p.sources.some(s => s.excerpt?.includes('30 paying customers')))).toBe(true) // the script's sentences too
-    expect(input.context.map(c => c.text)).toEqual(['Our ask is two introductions to clinic networks.', 'Thank you. Happy to take any questions.'])
+    expect(input.context.map(c => c.text).slice(-2)).toEqual(['Our ask is two introductions to clinic networks.', 'Thank you. Happy to take any questions.']) // Dec 19: more of the conversation goes too
+    expect(input.context.length).toBeGreaterThan(2)
     const keyword = shows(r).find(s => s.text === 'First customer · 48 hours')!
     const up = updates(r).find(u => u.cue_id === keyword.cue_id)!
     expect(up).toMatchObject({ kind: 'answer', label: 'ANSWER · SLIDE 3', text: 'Our first customer came within 48 hours, paying $30 per month.' })
@@ -390,7 +391,7 @@ describe('the answer check', () => {
     setStructuredCallerForTests(caller)
     try {
       const res = await modelAnswerer()({ question: 'How fast?', context: [{ speaker: 'wearer', text: 'Thanks.' }], materials: [{ point_id: 'p1', section: 'Proof', label: 'First customer', summary: 's', details: ['48 hours'], line: 'l', sources: [{ ref: 'slide 3', excerpt: 'e' }] }] })
-      expect(res).toEqual({ answer: 'Within 48 hours.', point_id: 'p1' })
+      expect(res).toEqual({ answer: 'Within 48 hours.', point_id: 'p1', source: 'materials' })
       expect(seen[0]).toMatchObject({ name: 'answer', purpose: 'live' })
       expect(JSON.parse(seen[0].user)).toMatchObject({ question: 'How fast?', context: ['wearer: Thanks.'], points: [{ point_id: 'p1', details: ['48 hours'] }] })
       expect(seen[0].system).toMatch(/at most 16 words/i)

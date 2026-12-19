@@ -151,7 +151,26 @@ test('Dec 19: a NEXT cue that is a sentence is drawn like the steady line, whole
   assert.equal(rows.map(r => r.text).join(' '), sentence)
   // The short outline form and other cue kinds keep the cue look.
   assert.equal(isSentenceCue('NEXT · SLIDE 2', 'How it works · glasses listen'), false)
-  assert.equal(isSentenceCue('ANSWER · SLIDE 4', 'First customer came within 48 hours of launch.'), false)
+  assert.equal(isSentenceCue('ANSWER · SLIDE 4', 'First customer came within 48 hours of launch.'), true) // Dec 19: answers are sentences too
+  assert.equal(isSentenceCue('TIME', 'Over 0:30 · wrap up and take questions now'), false)
   assert.equal(isSentenceCue('BACK TO · SLIDE 3', 'Our glasses listen during the talk.'), true)
   assert.equal(shapeView(v({ label: 'NEXT · SLIDE 2', cue: 'How it works · glasses listen', focus: 'cue' }), l, true).steady, undefined)
+})
+
+test('Dec 19: an answer comes up with the steady line on: the line stays under it, one dim row; the answer reads as a sentence', () => {
+  const l = defaultLook()
+  const under = { id: 'l-4', label: 'NEXT · SLIDE 3', cue: 'One change crossed five systems across four teams, and no one saw the crash.', script: false }
+  const shaped = shapeView(v({ label: 'ANSWER · WEB', cue: 'It happened on July 19, 2024, and it hit millions of Windows PCs.', focus: 'cue', under }), l, true)
+  assert.equal(shaped.steady, true)
+  assert.equal(shaped.below, under.cue)
+  const rows = lensLines(shaped)
+  const roles = rows.map(r => r.role)
+  assert.deepEqual(roles.slice(0, 4), ['label', 'cue', 'cue2', 'next'])
+  const next = rows.find(r => r.role === 'next')!
+  assert.equal(next.opacity, 60)
+  assert.ok(next.text.length > 10)
+  // No cue: the line itself fills the cue's place, nothing below.
+  const plain = shapeView(v({ under }), l, true)
+  assert.equal(plain.below, undefined)
+  assert.equal(plain.cue, under.cue)
 })
