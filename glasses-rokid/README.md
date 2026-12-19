@@ -128,6 +128,8 @@ In the preview, the buttons on the right are the simulated temple controls: **En
 2. Phone: **Hi Rokid → Settings → Developer Options → AIUI → Update glasses resource**, and wait for "Agent resource package downloaded successfully".
 3. Say "Hi Rokid, open Subtext".
 
+**Self-uploaded packages (Device Debug → Upload AIX package):** give each `.aix` a file name you've never uploaded before. Rokid's download server caches by file name for hours, and a reused name makes the glasses say "failed to download" (docs/rokid/handoff.md).
+
 Or, over ADB with the dev cable: `npx @yodaos-pkg/aix-cli@0.13.0 install .`
 
 ## Known Rokid quirks hit so far
