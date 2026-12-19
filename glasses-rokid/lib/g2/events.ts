@@ -452,10 +452,12 @@ export interface SessionReview extends Base<'session_review'> {
   gaps: Array<{ from_ms: number; to_ms: number; reason: string }>
   review: {
     strengths: ReviewItem[]
-    pacing: Array<{ section_id: string; title: string; planned_s?: number; actual_s: number }>
+    pacing: Array<{ section_id: string; title: string; planned_s?: number; actual_s: number; ref?: string; source_id?: string; presenter?: string; start_ms?: number; end_ms?: number; qa_s?: number; status?: 'spoken' | 'skipped' | 'not_reached' }>
     answered_questions: ReviewItem[]
     open_questions: ReviewItem[]
     missed_points: ReviewItem[]
+    /** Points in a teammate's sections that weren't said (Dec 19). */
+    teammate_missed?: ReviewItem[]
   }
   /** True when produced by a fake service; the phone labels it "simulated". */
   simulated?: boolean
@@ -467,7 +469,33 @@ export interface ReviewItem {
   at_ms?: number
   utterance_ids: string[]
   sources: SourceRef[]
+  /** What the item is (Dec 19). Old stored reviews have none: readers fall back to text. */
+  kind?: ReviewKind
+  point_id?: string
+  section_id?: string
+  /** The section's title, cleaned (no trailing period). */
+  section_title?: string
+  /** The point's short label, e.g. "Core promise". */
+  label?: string
+  /** The point's one-sentence summary: what the slide actually says. */
+  summary?: string
+  /** Skipped, but some of its words were said. */
+  touched?: boolean
+  /** Wrong figure: what was said, and what the source says. */
+  said?: string
+  says?: string
+  /** Wrong figure: how many times it was said. */
+  repeat?: number
+  /** Wrong figure: when the speaker said the right one. */
+  fixed_ms?: number
+  asked_ms?: number
+  answered_ms?: number
+  question_id?: string
+  /** Teammate's part: their name. */
+  presenter?: string
 }
+
+export type ReviewKind = 'skipped' | 'figure_missing' | 'wrong' | 'answered' | 'open' | 'covered' | 'figure' | 'back_on_track'
 
 export type AdhvikToAbhi =
   | PrepResult

@@ -42,17 +42,25 @@ export interface Correction {
   status: 'saved' | 'sent' | 'in_use' | 'replaced'
 }
 export interface SessionSummary { session_id: string; talk_id: string; state: 'live' | 'ended'; started_at: string; ended_at: string | null; notes: number; review: boolean }
-export interface ReviewItem { text: string; at_ms?: number; utterance_ids: string[]; sources: SourceRefView[] }
+export type ReviewKind = 'skipped' | 'figure_missing' | 'wrong' | 'answered' | 'open' | 'covered' | 'figure' | 'back_on_track'
+/** Mirrors contract/events.ts ReviewItem. Every field after sources is optional: old reviews have none. */
+export interface ReviewItem {
+  text: string; at_ms?: number; utterance_ids: string[]; sources: SourceRefView[]
+  kind?: ReviewKind; point_id?: string; section_id?: string; section_title?: string; label?: string; summary?: string; touched?: boolean
+  said?: string; says?: string; repeat?: number; fixed_ms?: number; asked_ms?: number; answered_ms?: number; question_id?: string; presenter?: string
+}
+export interface PacingEntry { section_id: string; title: string; planned_s?: number; actual_s: number; ref?: string; source_id?: string; presenter?: string; start_ms?: number; end_ms?: number; qa_s?: number; status?: 'spoken' | 'skipped' | 'not_reached' }
 export interface SessionReview {
   session_id: string
   transcript: Array<{ utterance_id: string; start_ms: number; end_ms: number; speaker: 'wearer' | 'other' | 'uncertain'; text: string }>
   gaps: Array<{ from_ms: number; to_ms: number; reason: string }>
   review: {
     strengths: ReviewItem[]
-    pacing: Array<{ section_id: string; title: string; planned_s?: number; actual_s: number }>
+    pacing: PacingEntry[]
     answered_questions: ReviewItem[]
     open_questions: ReviewItem[]
     missed_points: ReviewItem[]
+    teammate_missed?: ReviewItem[]
   }
 }
 export interface SessionNotes {
