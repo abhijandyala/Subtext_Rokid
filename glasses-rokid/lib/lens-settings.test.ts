@@ -165,7 +165,7 @@ test('Dec 19: an answer comes up with the steady line on: the line stays under i
   assert.equal(shaped.below, under.cue)
   const rows = lensLines(shaped)
   const roles = rows.map(r => r.role)
-  assert.deepEqual(roles.slice(0, 4), ['label', 'cue', 'cue2', 'next'])
+  assert.deepEqual(roles.filter(r => r !== 'cue3' && r !== 'cue4' && r !== 'next2').slice(0, 4), ['label', 'cue', 'cue2', 'next'])
   const next = rows.find(r => r.role === 'next')!
   assert.equal(next.opacity, 60)
   assert.ok(next.text.length > 10)

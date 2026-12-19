@@ -345,9 +345,11 @@ export function wrapRows(input: string, font: LensFont, rows = 2, width = LINE_W
     // More words than rows. Earlier rows don't end on a small word (it moves down), and the last
     // row ends with "…" after a real word: "… pricing…", never "… pricing on…".
     const weak = (w: string) => ROW_END_WEAK.has(w.toLowerCase().replace(/[^a-z']/g, ''))
+    // Reflow: a word moved down from one row starts the next, so no word is lost between rows.
     let used = 0
     for (let r = 0; r < out.length - 1; r++) {
-      const ws = out[r].split(' ')
+      const ws = [words[used]]
+      while (used + ws.length < words.length && size([...ws, words[used + ws.length]].join(' ')) <= limit) ws.push(words[used + ws.length])
       while (ws.length > 2 && weak(ws[ws.length - 1])) ws.pop()
       out[r] = ws.join(' ')
       used += ws.length

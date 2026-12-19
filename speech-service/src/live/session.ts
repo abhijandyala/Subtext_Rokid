@@ -1193,6 +1193,9 @@ export class LiveSession {
   }
 
   private precisionCue(): Desired | null {
+    // Dec 19 device test: with the next line always up, a reminder that repeats the sentence just
+    // said (for a figure left out) reads as the slides jumping back and forth. The review lists it.
+    if (this.steadyLine()) return null
     for (const [pid, hit] of this.pointHits) {
       if (this.audioMs - hit.at_ms > 30_000) continue
       if (this.utts.get(hit.utterance_id)?.answer_window) continue // an answer to a question: don't nag

@@ -12,7 +12,7 @@ import type { LensView } from './view.ts'
 
 /** cue2: the steady next line's second row. */
 /** next (Dec 19): the steady next line kept under a cue (an answer, a check), one dim row. */
-export type LineRole = 'label' | 'cue' | 'cue2' | 'next' | 'mate' | 'status' | 'status2'
+export type LineRole = 'label' | 'cue' | 'cue2' | 'cue3' | 'cue4' | 'next' | 'next2' | 'mate' | 'status' | 'status2'
 
 /** Opacity steps of #40ff5e. Rokid keeps visible content at 40 % or more. */
 export type Opacity = 100 | 60 | 40
@@ -131,9 +131,11 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
   }
   if (hasCue && view.steady) {
     // The steady next line: the wearer's words in a readable sans-serif, over up to two rows.
-    const rows = wrapRows(view.cue!, fonts.line, 2)
+    // Dec 19: up to four rows, so a whole sentence fits at every text size (two cut them at XL).
+    const rows = wrapRows(view.cue!, fonts.line, 4)
+    const roles: LineRole[] = ['cue', 'cue2', 'cue3', 'cue4']
     rows.forEach((text, i) => {
-      lines.push({ role: i === 0 ? 'cue' : 'cue2', text, full: view.cue!, opacity: 100, check: false, bold: false, hidden: hidden.cue, steady: true })
+      lines.push({ role: roles[i], text, full: view.cue!, opacity: 100, check: false, bold: false, hidden: hidden.cue, steady: true })
     })
   } else if (hasCue) {
     const check = present(view.label) && /^CHECK\b/.test(view.label)
@@ -144,8 +146,9 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
   }
   if (view.below && view.below.trim()) {
     // Dec 19: an answer or a check came up; your next line stays under it, one dim row.
-    const [row] = wrapRows(view.below!, fonts.line, 1)
-    if (row) lines.push({ role: 'next', text: row, full: view.below!, opacity: op(60), check: false, bold: false, hidden: false, steady: true })
+    wrapRows(view.below!, fonts.line, 2).forEach((row, i) => {
+      lines.push({ role: i === 0 ? 'next' : 'next2', text: row, full: view.below!, opacity: op(60), check: false, bold: false, hidden: false, steady: true })
+    })
   }
   if (hasMate) {
     const { sender, text } = view.mate!
@@ -218,7 +221,7 @@ export interface PageRow {
   markerCls: string
 }
 
-const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', next: 'cue', mate: 'mate', status: 'status', status2: 'status' }
+const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', cue3: 'cue', cue4: 'cue', next: 'cue', next2: 'cue', mate: 'mate', status: 'status', status2: 'status' }
 
 /** The rows the page draws: hidden lines are left out, the order is kept. Pass the same
  *  fonts and brightness as to lensLines(). */
