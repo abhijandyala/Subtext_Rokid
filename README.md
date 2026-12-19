@@ -7,8 +7,14 @@ from Telegram. Afterwards the phone shows a review of the pitch.
 
 Built for the Rokid Glasses Hackathon (December 2026) by Abhi Jandyala and Adhvik Vala.
 
-**It is not a teleprompter.** There is no script scrolling past. Nothing shows until you stall, and what
-shows is one short line you can read at a glance.
+**It is not a teleprompter.** There is no script scrolling past. By default nothing shows until you stall,
+and what shows is one short line you can read at a glance.
+
+**Or one line that follows you.** Set *Show my next line* to *Always* (the Coach me preset does) and the
+lens keeps one steady line up: your next point, or your own next sentence if you uploaded a script. It
+moves on when you have made the point, by meaning rather than exact words, so it keeps up when you
+paraphrase, skip a line or go off-script, where a word-by-word teleprompter loses its place. A judge's
+question, a wrong number or a teammate's note takes the line's place while it shows.
 
 ## How it fits together
 

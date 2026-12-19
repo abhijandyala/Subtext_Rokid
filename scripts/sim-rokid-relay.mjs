@@ -487,6 +487,15 @@ async function main() {
     check('glasses answered with session_start (same id, settings)', ss?.settings?.preset === 'coach' && ss.talk_id === TALK)
     if (!external) check('speech-service ran the pitch with the coach settings', serviceLog.some(l => l.includes(`${sid1} settings coach: wait 1000 ms`)))
 
+    // The steady next line (Dec 19; Coach me turns it on): the first point is up at Start, before a pause.
+    if (!external) {
+      const line1 = await waitFor('next_line on the glasses', () => glasses.got.find(m => m.type === 'next_line' && m.session_id === sid1 && m.text), 5000)
+      check('steady next line reaches the glasses at Start', !!line1, `${line1.label} | ${line1.text}`)
+      check('glasses lens keeps it up with no pause yet', glasses.live.view().under?.cue === line1.text, glasses.live.view().under?.cue ?? '-')
+      await waitFor('phone mirror shows the line', () => screen.mirror.view().cue === line1.text, 6000)
+      check('phone mirror shows the same line', true, screen.mirror.view().cue)
+    }
+
     const cue = await waitFor('a mirrored cue_show (or pause_start)', () => screen.of('cue_show', sid1)[0] ?? (external ? screen.of('pause_start', sid1)[0] : null), 15_000)
     check('phone got a mirrored cue (via notes-service)', cue, brief(cue.msg))
     // The cue comes ahead of the pause; both lenses hold it until pause_start says the speaker stopped.
@@ -512,6 +521,10 @@ async function main() {
     check('lens with a bad action → 400', bad.status === 400)
 
     await sleep(external ? 500 : 2500) // let "two days." and the next pause happen
+    if (!external) {
+      const ls = glasses.got.filter(m => m.type === 'next_line' && m.session_id === sid1)
+      check('the line moved on as points were made', new Set(ls.map(m => m.line_id)).size >= 2, ls.map(m => m.text ?? '(cleared)').join(' → '))
+    }
     const hellos1 = glasses.helloCount()
     await endPitch('pitch 1', sid1, 10_000)
     check('glasses got device_end and sent session_end', glasses.got.some(m => m.type === 'device_end' && m.session_id === sid1) && glasses.sentJson.some(m => m.type === 'session_end' && m.session_id === sid1))
@@ -575,6 +588,7 @@ async function main() {
     check('phone: pitch 5 still live while Subtext is closed', screen.last?.run?.state === 'live' && screen.last.run.session_id === sid5, screen.last?.run?.state)
     await sleep(1500)
     glasses.deviceId = `rokid-sim-reopened${Date.now().toString(36)}`
+    const gotBeforeReopen = glasses.got.length
     glasses.boot()
     say('glasses', 'Subtext opened again (a new page)')
     const resume = await waitFor('device_start with resume_at_ms', () => glasses.got.find(m => m.type === 'device_start' && m.session_id === sid5 && typeof m.resume_at_ms === 'number'), 5000)
@@ -583,6 +597,10 @@ async function main() {
     const rejoin = await waitFor('session_start resumed app_restart', () => glasses.sentJson.find(m => m.type === 'session_start' && m.session_id === sid5 && m.resumed === 'app_restart'), 3000)
     check('glasses rejoin it (session_start, resumed app_restart)', !!rejoin)
     check('lens says Listening again', glasses.live.view().status === 'Listening', glasses.live.view().status)
+    if (!external) {
+      const again = await waitFor('the line again on the reopened page', () => glasses.got.slice(gotBeforeReopen).find(m => m.type === 'next_line' && m.session_id === sid5 && m.text), 3000)
+      check('the reopened page gets the steady line back', glasses.live.view().under?.cue === again.text, again.text)
+    }
     await waitFor('phone sees the glasses back in the pitch', () => screen.screen?.kind === 'live' && screen.screen.glasses === 'ok', 6000)
     check('phone: same pitch, glasses connected again', screen.last?.run?.session_id === sid5 && screen.last.run.state === 'live', screen.last?.run?.session_id)
     const hide5 = await rest(`POST /talks/${TALK}/glasses/lens hide (after the rejoin)`, () => api.lensAction(TALK, 'hide'))

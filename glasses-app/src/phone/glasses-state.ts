@@ -151,6 +151,11 @@ export class GlassesMirror {
       // Teammate notes that went to the Rokid lens through notes-service (it mirrors what it sent).
       else if (e.msg.type === 'teammate_note') this.model.receiveNote(e.msg as unknown as TeammateNote, atMs(e.at, now))
       else if (e.msg.type === 'teammate_note_withdrawn' && typeof e.msg.note_id === 'string') this.model.withdrawNote(e.msg.note_id, atMs(e.at, now))
+      // The steady next line (settings cues.next_line 'always'), as the glasses keep it.
+      else if (e.msg.type === 'next_line' && typeof e.msg.line_id === 'string') {
+        const text = typeof e.msg.text === 'string' ? e.msg.text.trim() : ''
+        this.line = text ? { id: e.msg.line_id, label: typeof e.msg.label === 'string' ? e.msg.label : '', text } : null
+      }
     }
     this.since = Math.max(this.since, p.next)
     const run = p.run && p.run.session_id === this.sessionId ? p.run : null
@@ -168,6 +173,7 @@ export class GlassesMirror {
     this.hiddenCue = false
     this.hiddenMate = false
     this.autoHide = null
+    this.line = null
     this.model = this.fresh(sessionId)
   }
 
@@ -178,12 +184,19 @@ export class GlassesMirror {
   private hiddenCue = false
   private hiddenMate = false
   private autoHide: { at: number; fired: boolean; revealed: boolean } | null = null
+  /** The steady next line: shown in the cue's place whenever no cue is up or the cue was auto-hidden. */
+  private line: { id: string; label: string; text: string } | null = null
+
+  private pitching(): boolean {
+    const p = this.model.state.phase
+    return p === 'live' || p === 'armed'
+  }
 
   /** Auto-hide, as the glasses do it: a cue leaves after lens.auto_hide_s, once. */
   tick(now: number) {
     const st = this.model.state
     const mainId = visibleMainCue(st)?.cue_id ?? ''
-    const key = `${mainId}|${visibleNote(st)?.note_id ?? ''}`
+    const key = `${mainId}|${visibleNote(st)?.note_id ?? ''}|${this.pitching() && this.line ? this.line.id : ''}`
     if (key !== this.content) {
       const sameCue = this.content.split('|')[0] === mainId
       this.content = key
@@ -215,7 +228,11 @@ export class GlassesMirror {
 
   view(): LensView {
     const v = this.model.view()
-    const cueGone = this.hiddenCue || (!!this.autoHide && this.autoHide.fired && !this.autoHide.revealed)
+    const autoHidden = !!this.autoHide && this.autoHide.fired && !this.autoHide.revealed
+    // The steady line takes the cue's place when no cue is up or auto-hide took it (a tap hides either).
+    const steady = this.pitching() && this.line && (v.cue === null || autoHidden) ? this.line : null
+    if (steady) return { ...v, label: this.hiddenCue ? null : steady.label, cue: this.hiddenCue ? null : steady.text, mate: this.hiddenMate ? null : v.mate, focus: v.focus ?? 'cue' }
+    const cueGone = this.hiddenCue || autoHidden
     return { ...v, label: cueGone ? null : v.label, cue: cueGone ? null : v.cue, mate: this.hiddenMate ? null : v.mate }
   }
 }

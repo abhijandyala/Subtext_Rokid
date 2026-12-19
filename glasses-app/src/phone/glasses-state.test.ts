@@ -122,6 +122,23 @@ describe('the lens mirror', () => {
     m.apply(livePoll([{ seq: 2, at: 1, msg: { type: 'cue_clear', session_id: 's-1', cue_id: 'c1', reason: 'spoken' } }], { next: 2 }), 2100)
     expect(m.view().cue).toBe('Traction · 1,200 orders')
   })
+  it('the steady next line shows at once, gives way to a cue, and comes back after it', () => {
+    seq = 0
+    const m = new GlassesMirror(presetSettings('calm')) // auto-hide 5 s
+    const line = (id: string, text: string | null) => ev({ type: 'next_line', line_id: id, label: 'NEXT · SLIDE 1', text, sources: [] })
+    m.apply(livePoll([line('l-1', 'Problem · lost place')]), 1000)
+    expect(m.view()).toMatchObject({ label: 'NEXT · SLIDE 1', cue: 'Problem · lost place' })
+    m.apply(livePoll([cue('c1', 'First customer · $30/month'), pause('pz1')], { next: seq }), 2000)
+    expect(m.view().cue).toBe('First customer · $30/month')
+    m.tick(7000) // auto-hide takes the cue: the line, not a blank lens
+    expect(m.view().cue).toBe('Problem · lost place')
+    m.hide(7100) // Hide takes the line down until the next point
+    expect(m.view().cue).toBeNull()
+    m.apply(livePoll([line('l-2', 'How it works · glasses listen')], { next: seq }), 8000)
+    expect(m.view().cue).toBe('How it works · glasses listen')
+    m.apply(livePoll([line('l-3', null)], { next: seq }), 9000)
+    expect(m.view().cue).toBeNull()
+  })
   it('Hide and Show apply locally; cue_clear removes it', () => {
     seq = 0
     const m = new GlassesMirror(presetSettings('standard'))
