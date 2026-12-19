@@ -33,6 +33,8 @@ const REQUIRED: Record<MessageType, Spec> = {
   cue_clear: { ...SESSION, cue_id: 'string', reason: 'string' },
   // text may be null (clears the line), so it isn't listed.
   next_line: { ...SESSION, line_id: 'string', label: 'string', sources: 'array' },
+  session_clock: { ...SESSION, elapsed_ms: 'number', phase: 'string' },
+  question_asked: { ...SESSION, question_id: 'string', text: 'string', asked_ms: 'number', speaker: 'string', forward: 'boolean' },
   note_spoken: { ...SESSION, note_id: 'string', evidence_utterance_id: 'string' },
   service_status: { ...SESSION, state: 'string' },
   session_review: { ...SESSION, transcript: 'array', gaps: 'array', review: 'object' },
@@ -49,7 +51,7 @@ const REQUIRED: Record<MessageType, Spec> = {
 
 const ADHVIK_TYPES = new Set<MessageType>([
   'prep_result', 'conflicts', 'pause_start', 'pause_end', 'transcript_update',
-  'cue_show', 'cue_update', 'cue_clear', 'next_line', 'note_spoken', 'service_status', 'session_review',
+  'cue_show', 'cue_update', 'cue_clear', 'next_line', 'session_clock', 'question_asked', 'note_spoken', 'service_status', 'session_review',
 ])
 
 function kindOf(value: unknown): FieldKind | 'missing' | 'other' {
