@@ -137,7 +137,7 @@ describe('glasses relay: Start', () => {
     await call(r, 'PUT', '/talks/talk-1/settings', { settings: { ...presetSettings('coach'), lens: { ...DEFAULT_SETTINGS.lens, text_size: 'xl' } } })
     sid = (await call(r, 'POST', '/talks/talk-1/glasses/start')).json!.session_id
     await until('second', () => speech.of('device_start').length === 2)
-    expect(speech.of('device_start')[1]).toMatchObject({ session_id: sid, settings: { preset: 'coach', lens: { text_size: 'xl' }, cues: { wait_ms: 1000 } } })
+    expect(speech.of('device_start')[1]).toMatchObject({ session_id: sid, settings: { preset: 'coach', lens: { text_size: 'xl' }, cues: { wait_ms: 500 } } })
   })
 
   it('refuses when the cue server is unreachable (503 offline)', async () => {

@@ -274,7 +274,7 @@ describe('fast answers from the materials', () => {
     expect(r.session.log.some(l => l.includes('7 is not in the materials'))).toBe(true)
     // The keyword answer stays; the question the deck can't answer says so, and asks the team.
     expect(asked(r).filter(q => q.question_id === 'q-2').map(q => q.answer_source)).toEqual(['materials', 'materials'])
-    expect(shows(r).find(s => s.text.startsWith('Not in your materials'))?.text).toBe('Not in your materials · asked your team')
+    expect(shows(r).find(s => s.text.startsWith('Not in your materials'))?.text).toBe('Not in your materials. Your team has the question.')
   })
 
   it('a slow answer is dropped: the lens keeps what it has', async () => {
@@ -298,7 +298,7 @@ describe('fast answers from the materials', () => {
     expect(r.session.log.filter(l => l.includes('no answer within 0.005 s')).length).toBe(3)
     const q3 = asked(r).filter(q => q.question_id === 'q-3')
     expect(q3.map(q => [q.answer, q.forward])).toEqual([[null, false], [null, true]])
-    expect(shows(r).some(s => s.text === 'Not in your materials · asked your team')).toBe(true)
+    expect(shows(r).some(s => s.text === 'Not in your materials. Your team has the question.')).toBe(true)
   })
 
   it('answer_ai off, or no settings: no model call', async () => {
@@ -332,20 +332,20 @@ describe('question_asked and asking the team', () => {
     expect(q3[1]).toMatchObject({ text: 'Who are your competitors?', asked_ms: 54_000, speaker: 'other', answer: null, answer_source: null })
     // Answered by the deck: never forwarded.
     expect(asked(r).filter(q => q.question_id !== 'q-3').every(q => !q.forward)).toBe(true)
-    expect(shows(r).find(s => s.text.startsWith('Not in'))).toMatchObject({ label: 'ANSWER', kind: 'answer', text: 'Not in your materials · asked your team' })
+    expect(shows(r).find(s => s.text.startsWith('Not in'))).toMatchObject({ label: 'ANSWER', kind: 'answer', text: 'Not in your materials. Your team has the question.' })
     valid(r)
   })
 
   it('ask_team off: not forwarded, and the lens doesn’t say so', async () => {
     const r = await runReplay(qaScript(), { settings: settings({ cues: { ask_team: false, answer_ai: false } }) })
     expect(asked(r).some(q => q.forward)).toBe(false)
-    expect(shows(r).some(s => s.text === 'Not in your materials')).toBe(true)
+    expect(shows(r).some(s => s.text === 'Not in your materials.')).toBe(true)
   })
 
   it('a talk with no other presenters: forwarded (paired teammates may still help), lens says only "Not in your materials"', async () => {
     const r = await runReplay(qaScript([upsert({ solo: true })]), { settings: settings({ cues: { answer_ai: false } }) })
     expect(asked(r).find(q => q.question_id === 'q-3')?.forward).toBe(true)
-    expect(shows(r).some(s => s.text === 'Not in your materials')).toBe(true)
+    expect(shows(r).some(s => s.text === 'Not in your materials.')).toBe(true)
   })
 
   it('the wearer’s own question during the talk is never forwarded', async () => {

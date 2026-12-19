@@ -188,6 +188,6 @@ describe('live: cues never use an excluded or reworded point', () => {
     const after = r2.session.cueHistory.filter(c => from(c) && c !== old)
     expect(after.length).toBeGreaterThan(0) // the answer comes back, in the speaker's words
     expect(after.every(c => !c.text.includes('48 hours'))).toBe(true)
-    expect(after[0].text).toBe('First customer · 2 days') // the value from the speaker's wording
+    expect(after[0].text).toContain('2 days') // the value from the speaker's wording (Dec 19: their sentence)
   })
 })

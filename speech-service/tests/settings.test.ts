@@ -33,7 +33,7 @@ describe('mapping and clamping', () => {
     expect(sessionSettings(null)).toBeUndefined()
     const d = sessionSettings({})!
     expect(d.settings).toEqual(DEFAULT_SETTINGS)
-    expect(d.pause).toEqual({ thresholdMs: 1500, onsetMs: 60, meaningfulSpeechMs: 400 })
+    expect(d.pause).toEqual({ thresholdMs: 500, onsetMs: 60, meaningfulSpeechMs: 400 }) // Dec 19: 0.5 s by default
     expect(d.cues).toMatchObject({ minGapMs: 6000, autoHideMs: 8000, nextLine: 'pause', timeCues: 'behind_or_end', warn60: false })
     const odd = sessionSettings({ cues: { wait_ms: 50, min_gap_s: -4, noise: 'stadium', types: { next: false, check: 'yes' } }, lens: { auto_hide_s: 999 }, timing: { time_cues: 'sometimes', warn_0: true } })!
     expect(odd.pause.thresholdMs).toBe(500)

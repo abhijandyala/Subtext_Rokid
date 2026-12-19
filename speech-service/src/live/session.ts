@@ -65,6 +65,9 @@ export interface Utt {
   /** The section (order) the talk was in after this utterance; unset for questions and answers.
    *  Read by the review only: where the speaker got to, and how long each section took. */
   section?: number
+  /** Dec 19: the whole question when the recognizer split it ("Could you explain each of the" +
+   *  "changes?"): the earlier fragment and this utterance together. */
+  asked?: string
 }
 
 export interface Question {
@@ -528,6 +531,18 @@ export class LiveSession {
     return 'uncertain'
   }
 
+  /** The unfinished utterance just before u (no closing punctuation, under 2.5 s earlier). */
+  private fragmentBefore(u: Utt): Utt | null {
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const x = this.utts.get(this.order[i])!
+      if (x.id === u.id || !x.final) continue
+      if (x.end_ms > u.start_ms + 50) continue
+      if (u.start_ms - x.end_ms > 2500 || x.question || /[.?!]["')\]]?\s*$/.test(x.text.trim())) return null
+      return x
+    }
+    return null
+  }
+
   /** Turns change when a question starts and again when someone answers or resumes. */
   private assignTurn(u: Utt) {
     const text = spoken(u)
@@ -538,6 +553,9 @@ export class LiveSession {
       if (this.qaPossible()) this.enterQa(u.start_ms, `"${oneLine(u.text)}"`)
     } else {
       u.question = isQuestion(text)
+      // The recognizer ends an utterance at a 300 ms gap, so a question can arrive in two pieces.
+      const prev = this.fragmentBefore(u)
+      if (u.question && prev && continuesQuestion(spoken(prev), text)) u.asked = `${spoken(prev)} ${text}`.replace(/\s+/g, ' ').trim()
       if (u.question && this.qaPossible() && this.talkIsDone(u.speaker)) this.enterQa(u.start_ms, `${u.speaker} asked after the last section`)
     }
     if (u.question) {
@@ -642,12 +660,14 @@ export class LiveSession {
       for (const d of usableDetails(p)) {
         if (!d.quantity) continue
         const match = said.find(q => quantitiesEquivalent(q, d.quantity!))
-        if (match && (topical >= 1 || this.uniqueValue(d.quantity))) {
+        // Dec 19: "one change" / "one view" is everyday speech, not proof a slide was covered.
+        const weakOne = d.quantity.value === 1 && (d.quantity.kind === 'count' || d.quantity.kind === 'number')
+        if (match && !weakOne && (topical >= 1 || this.uniqueValue(d.quantity))) {
           if (this.hitDetail(d, p, u, 'match')) coveredNow.add(p.point_id)
           continue
         }
-        const wrong = said.find(q => quantitiesContradict(q, d.quantity!))
-        if (wrong && overlap(p.keywords, kw) >= 1 && !said.some(q => quantitiesEquivalent(q, d.quantity!))) this.recordContradiction(p, d, wrong, u)
+        const wrong = said.find(q => quantitiesContradict(q, d.quantity!) && this.checkable(q, d.quantity!))
+        if (wrong && (this.nearTalk(p) || u.answer_window) && overlap(p.keywords, kw) >= 1 && !said.some(q => quantitiesEquivalent(q, d.quantity!))) this.recordContradiction(p, d, wrong, u)
       }
       const core = this.core.get(p.point_id) ?? []
       const need = core.length >= 2 ? Math.max(2, Math.ceil(core.length * 0.4)) : 1
@@ -714,15 +734,30 @@ export class LiveSession {
     this.note(`[covered] ${s.title} · ${p.label} (${u.speaker})`)
   }
 
+  /** Dec 19: a said figure is only "wrong" if the deck has no such figure anywhere, and years
+   *  ("November 2025") are never compared with counts or amounts. */
+  private checkable(said: Quantity, fact: Quantity): boolean {
+    const year = (q: Quantity) => (q.kind === 'number' || q.kind === 'count') && Number.isInteger(q.value) && q.value >= 1900 && q.value <= 2100 && !q.noun
+    if (year(said) !== year(fact)) return false
+    for (const { detail } of this.detailById.values()) if (detail.quantity && usable(detail) && quantitiesEquivalent(said, detail.quantity)) return false
+    return true
+  }
+
+  /** The point is in the section the speaker is in, or the one either side. */
+  private nearTalk(p: Point): boolean {
+    const s = this.sectionById.get(p.section_id)
+    return !!s && Math.abs(s.order - this.currentSection) <= 1
+  }
+
   private recordContradiction(p: Point, d: Detail, said: Quantity, u: Utt) {
-    if (this.contradictions.some(c => c.detail_id === d.detail_id && c.utterance_id === u.id)) return
+    if (this.contradictions.some(c => c.utterance_id === u.id)) return // one check per thing said
     this.contradictions.push({ id: `cx-${this.contradictions.length + 1}`, point_id: p.point_id, detail_id: d.detail_id, said: said.raw, said_q: said, utterance_id: u.id, at_ms: u.end_ms, turn_id: u.turn_id })
     this.note(`[check] said "${said.raw}", ${d.source.ref} says ${d.text}`)
   }
 
   private openQuestion(u: Utt) {
     if (this.questions.some(q => q.utterance_id === u.id)) return
-    const text = spoken(u)
+    const text = u.asked ?? spoken(u)
     const kw = keywords(text)
     const scored = this.points
       .map(p => ({ p, score: overlap(p.keywords, kw) + (usableDetails(p).length ? 0.1 : 0) }))
@@ -740,7 +775,7 @@ export class LiveSession {
       point_ids: scored.filter(x => x.score === top).slice(0, 2).map(x => x.p.point_id),
     }
     this.questions.push(q)
-    this.note(`[question] "${u.text}" → ${q.point_ids.map(id => this.pointById.get(id)?.label).join(', ') || 'nothing in materials'}`)
+    this.note(`[question] "${u.asked ?? u.text}" → ${q.point_ids.map(id => this.pointById.get(id)?.label).join(', ') || 'nothing in materials'}`)
     this.askModel(q, u)
     this.emitAsked(q)
   }
@@ -1042,7 +1077,7 @@ export class LiveSession {
         key: `check:${c.id}`,
         kind: 'contradiction',
         label: this.label('CHECK', hit.detail.source),
-        text: `${this.sourceName(hit.detail.source)} says · ${hit.detail.text}`,
+        text: `${this.sourceName(hit.detail.source)} says ${hit.detail.text}, not ${c.said.replace(/[,.;:]+$/, '')}`,
         sources: [hit.detail.source],
         priority: 9,
         target: { contradiction_id: c.id, detail_id: c.detail_id, point_id: c.point_id },
@@ -1057,6 +1092,9 @@ export class LiveSession {
     const ds = [...usableDetails(p)].sort((a, b) => rel(b) - rel(a))
     const open = ds.filter(d => !this.detailHits.has(d.detail_id))
     const pick = (open.length ? open : ds).slice(0, 2).map(d => d.text)
+    // Dec 19: a sentence to say, not "Label · figure". The point's spoken line already carries its figures.
+    const line = pointLine(this.prepared, p)
+    if (line.source !== 'outline') return line.text
     return pick.length ? `${p.label} · ${pick.join(' · ')}` : p.label
   }
 
@@ -1077,12 +1115,12 @@ export class LiveSession {
     if (q.ai === 'pending') return null
     // With settings (Dec 19): a question from the room the materials can't answer says so plainly.
     if (this.deps.cues && this.fromAudience(q)) {
-      const text = this.deps.cues.askTeam && this.hasTeammates() ? 'Not in your materials · asked your team' : 'Not in your materials'
+      const text = this.deps.cues.askTeam && this.hasTeammates() ? 'Not in your materials. Your team has the question.' : 'Not in your materials.'
       return { key, kind: 'answer', label: 'ANSWER', text, sources: [], priority: 8, target: { question_id: q.id } }
     }
     if (asksForValue(q.text) && q.kw.length) {
       const subject = titleCase(q.kw[q.kw.length - 1])
-      return { key: `answer:${q.id}`, kind: 'answer', label: 'ANSWER', text: `${subject} · no figure in materials`, sources: [], priority: 8, target: { question_id: q.id } }
+      return { key: `answer:${q.id}`, kind: 'answer', label: 'ANSWER', text: `No figure for ${subject.toLowerCase()} in your materials`, sources: [], priority: 8, target: { question_id: q.id } }
     }
     return null
   }
@@ -1624,6 +1662,13 @@ export class LiveSession {
 
 /** What was said, without "um" and "uh": all matching reads this; the transcript keeps the fillers. */
 const spoken = (u: Utt) => stripFillers(u.text)
+const ASK_START = /^\s*(?:(?:and|so|but|okay|ok|also)[,\s]+)?(could|can|would|will|should|do|does|did|is|are|was|were|have|has|what|what's|how|why|when|where|which|who|whose|explain|tell|walk)\b/i
+/** "Could you explain each of the" + "changes?": the second piece finishes the first. A piece that
+ *  starts its own question ("Is anyone paying?") stands alone. */
+export function continuesQuestion(prev: string, piece: string): boolean {
+  if (ASK_START.test(piece)) return false
+  return ASK_START.test(prev) || piece.trim().split(/\s+/).length <= 3
+}
 const usable = (d: Detail) => d.status === 'approved' || d.status === 'corrected'
 const joinTitle = (title: string, label: string) => {
   if (title.toLowerCase() === label.toLowerCase()) return title

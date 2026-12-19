@@ -101,7 +101,7 @@ function allTypes(on: boolean): Record<CueType, boolean> {
 export const DEFAULT_SETTINGS: SubtextSettings = {
   preset: 'standard',
   lens: { text_size: 'normal', status_line: 'problems', brightness: 'normal', auto_hide_s: 8, debug: false, position: 'bottom', lines: 'all', slide_label: true, timer: 'left' },
-  cues: { wait_ms: 1500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, next_line: 'pause', answer_ai: true, ask_team: true, types: allTypes(true) },
+  cues: { wait_ms: 500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, next_line: 'pause', answer_ai: true, ask_team: true, types: allTypes(true) },
   timing: { time_cues: 'behind_or_end', warn_60: false, warn_30: false, warn_0: false, over_time: true },
   controls: { tap: 'hide', block_wake: true },
   review: { pace_min_wpm: 100, pace_max_wpm: 165, fillers: [] },
@@ -131,7 +131,7 @@ export const PRESETS: Record<PresetName, { label: string; blurb: string; apply: 
     label: 'Coach me',
     blurb: 'Every cue, sooner, and your next line always up. For rehearsals.',
     apply: s => {
-      s.cues.wait_ms = 1000
+      s.cues.wait_ms = 500
       s.cues.min_gap_s = 6
       s.lens.auto_hide_s = 8
       s.cues.next_line = 'always'

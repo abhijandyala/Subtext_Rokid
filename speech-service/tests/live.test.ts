@@ -74,7 +74,7 @@ describe('the interruption experiment (PRD p.25)', () => {
     const heard = of(r, 'transcript_update').filter(o => o.msg.final).map(o => o.msg.text)
     expect(heard).toContain('We charge thirty per year.')
     const check = r.session.cueHistory.find(c => c.kind === 'contradiction')!
-    expect(check.text).toBe('Deck says · $30/month')
+    expect(check.text).toBe('Deck says $30/month, not 30 per year')
     expect(check.shown_pause).toBeDefined()
     expect(check.cleared?.reason).toBe('spoken')
     expect(r.review.review.missed_points.some(m => m.kind === 'wrong' && /30/.test(m.said ?? ''))).toBe(true)

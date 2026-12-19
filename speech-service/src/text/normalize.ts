@@ -228,6 +228,9 @@ const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, Math.a
 export function quantitiesEquivalent(spoken: Quantity, fact: Quantity): boolean {
   if (!kindsComparable(spoken, fact)) return false
   if (spoken.per && fact.per && spoken.per !== fact.per) return false
+  // Years are exact: 2024 isn't "about" 2025 (Dec 19).
+  const yearish = (v: number) => Number.isInteger(v) && v >= 1900 && v <= 2100
+  if (yearish(spoken.value) && yearish(fact.value)) return spoken.value === fact.value
   return close(spoken.value, fact.value)
 }
 

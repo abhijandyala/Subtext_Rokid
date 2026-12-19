@@ -712,7 +712,7 @@ async function main() {
       // A question from the room the deck answers: ANSWER at once, question_asked to the controller.
       const q1 = await waitFor('question_asked q-1 at notes-service', () => asked.find(m => m.session_id === sid6 && /first customer/i.test(m.text)), 12_000)
       check('question from the room reaches notes-service as question_asked', q1.speaker === 'other' && q1.answer_source === 'materials' && !!q1.answer && q1.forward === false, brief(q1))
-      const ans1 = await waitFor('ANSWER cue for q-1', () => gotFrom().find(m => m.type === 'cue_show' && /^ANSWER/.test(m.label ?? '') && m.text !== 'Not in your materials · asked your team'), 8000)
+      const ans1 = await waitFor('ANSWER cue for q-1', () => gotFrom().find(m => m.type === 'cue_show' && /^ANSWER/.test(m.label ?? '') && m.text !== 'Not in your materials. Your team has the question.'), 8000)
       check('the glasses get an ANSWER cue from the materials', !!ans1.text, `${ans1.label}: ${ans1.text}`)
       check('question_asked never goes to the glasses’ own socket', !glasses.got.some(m => m.type === 'question_asked'))
       await waitFor('phone mirror has q-1', () => screen.mirror.question()?.id === q1.question_id, 6000)
@@ -723,7 +723,7 @@ async function main() {
       const sentBefore = tg.sent.length
       const q2 = await waitFor('question_asked for the patent question', () => asked.find(m => m.session_id === sid6 && /patent/i.test(m.text)), 12_000)
       check('unanswerable question: forward=true, no answer', q2.forward === true && q2.answer === null, brief(q2))
-      const ans2 = await waitFor('Not in your materials cue', () => gotFrom().find(m => (m.type === 'cue_show' || m.type === 'cue_update') && m.text === 'Not in your materials · asked your team'), 8000)
+      const ans2 = await waitFor('Not in your materials cue', () => gotFrom().find(m => (m.type === 'cue_show' || m.type === 'cue_update') && m.text === 'Not in your materials. Your team has the question.'), 8000)
       check('lens ANSWER says "Not in your materials · asked your team"', /^ANSWER/.test(ans2.label ?? 'ANSWER'), ans2.text)
       await waitFor('phone mirror has q-2', () => screen.mirror.question()?.id === q2.question_id, 6000)
       const card2 = questionCard(screen.mirror.question(), coach, Date.now())

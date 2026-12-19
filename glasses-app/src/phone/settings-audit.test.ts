@@ -106,7 +106,7 @@ describe('the three presets differ where it counts', () => {
   it('Calm waits longest and shows the fewest cue types; Coach me waits least and warns the most', () => {
     const [calm, standard, coach] = (['calm', 'standard', 'coach'] as const).map(n => sessionSettings(presetSettings(n))!)
     expect(calm.pause.thresholdMs).toBeGreaterThan(standard.pause.thresholdMs)
-    expect(standard.pause.thresholdMs).toBeGreaterThan(coach.pause.thresholdMs)
+    expect(standard.pause.thresholdMs).toBeGreaterThanOrEqual(coach.pause.thresholdMs) // Dec 19: both 0.5 s, the shortest allowed
     const on = (x: typeof calm) => Object.values(x.cues.types).filter(Boolean).length
     expect(on(calm)).toBeLessThan(on(standard))
     expect(on(coach)).toBe(on(standard))

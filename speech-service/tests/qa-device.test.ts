@@ -108,7 +108,7 @@ describe('session_clock and question_asked through the server', () => {
     await waitFor(() => phone.of('question_asked').length === 1)
     expect(phone.of('question_asked')[0]).toMatchObject({ session_id: 's-new', question_id: 'q-1', text: 'Who are your competitors?', speaker: 'other', answer: null, forward: true })
     expect(glasses.of('question_asked')).toEqual([])
-    expect(glasses.of('cue_show').some(c => c.text === 'Not in your materials · asked your team')).toBe(true)
+    expect(glasses.of('cue_show').some(c => c.text === 'Not in your materials. Your team has the question.')).toBe(true)
 
     // The page closes and a new one rejoins: it gets the clock where the pitch is now.
     glasses.ws.close()
