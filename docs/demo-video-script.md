@@ -1,7 +1,7 @@
 # Subtext on Rokid Glasses: demo video script
 
 For the Rokid Glasses Hackathon final submission (due Saturday, December 20, 11:59 PM ET). Limit 1 to 3
-minutes. **This cut runs 2:52** at a normal speaking pace (417 words at 150 a minute). Every timestamp
+minutes. **This cut runs 2:55** at a normal speaking pace (423 words at 150 a minute). Every timestamp
 comes from the word count. If a take runs long, part 6 is the easiest to shorten.
 
 ## How it looks
@@ -29,11 +29,11 @@ comes from the word count. If a take runs long, part 6 is the easiest to shorten
 | 0:00 | Intro | Voiceover | (full screen) AI pictures: classroom, boardroom, founder pitch |
 | 0:09 | 1. Why Subtext | Abhi | The glasses opening to "Ready", the phone's home screen |
 | 0:28 | 2. Prepare | Adhvik | Upload → What it learned → Script screen → presets |
-| 0:58 | 3. Speaking | Abhi | The lens mirror: the next line moving, a CHECK, the clock, a tap |
-| 1:34 | 4. Q&A | Adhvik | The lens mirror: ANSWER, ANSWER · WEB, "Your team has the question" |
-| 2:03 | 5. Telegram | Abhi | The teammate's Telegram next to the lens mirror |
-| 2:20 | 6. Review | Adhvik | The review on the phone |
-| 2:33 | 7. Teleprompter or Subtext | Abhi | Rokid's teleprompter next to Subtext's lens |
+| 1:00 | 3. Speaking | Abhi | The lens mirror: the next line moving, a CHECK, the clock, a tap |
+| 1:36 | 4. Q&A | Adhvik | The lens mirror: ANSWER, ANSWER · WEB, "Your team has the question" |
+| 2:05 | 5. Telegram | Abhi | The teammate's Telegram next to the lens mirror |
+| 2:22 | 6. Review | Adhvik | The review on the phone |
+| 2:35 | 7. Teleprompter or Subtext | Abhi | Rokid's teleprompter next to Subtext's lens |
 
 ---
 
@@ -63,18 +63,19 @@ Three pictures, about 4 seconds each, slow push-in, cross-fade. Caption: "Illust
 > through and you forget where you were. Subtext is an app for Rokid Glasses that shows you what to say
 > next, right in front of your eyes.
 
-## 2. Prepare (0:28–0:58) · Adhvik
+## 2. Prepare (0:28–1:00) · Adhvik
 
 **Right**, in order: New pitch → upload the deck → What it learned (points, numbers, tap **Use 30** on a
 fact two slides disagree on) → the Script screen (play a line, tap Edit) → Settings, tapping Coach me,
 Standard and Calm.
 
-> Before your talk, you upload your slides on your phone. Subtext pulls out the points and numbers from
-> each slide, asks you which number is right if two slides disagree, and turns each slide into a sentence
-> you'd actually say, which you can play or edit. Then you choose how much help you want. Coach me always
-> shows your next sentence, Standard shows it only when you stop talking, and Calm shows the least.
+> First, you upload your slides on your phone. Subtext turns each slide into one simple sentence, the way
+> you'd say it out loud. You can play each one to hear it, and change any you don't like. If two slides
+> disagree on a number, it asks which one is right. Then you pick how much help you want. Coach me always
+> shows your next sentence, Standard shows it when you stop talking, and Calm only steps in when you're
+> stuck.
 
-## 3. Speaking (0:58–1:34) · Abhi
+## 3. Speaking (1:00–1:36) · Abhi
 
 **Right:** the lens mirror from the live run. Caption "Live mirror of the lens · filmed on Rokid Glasses".
 Show, in order: Start and "Listening" → the next line changing as you finish each sentence → a **CHECK**
@@ -87,7 +88,7 @@ clearing the lens.
 > slides say 30, it shows you the right one. A timer in the corner counts down and tells you to wrap up if
 > you go over.
 
-## 4. Q&A (1:34–2:03) · Adhvik
+## 4. Q&A (1:36–2:05) · Adhvik
 
 **Right:** the lens mirror. Put each question on screen as a caption ("Asked from across the room: …"),
 since the room sound is under the speaker.
@@ -101,7 +102,7 @@ since the room sound is under the speaker.
 > million, shows up a second later. If it's not in your slides, it searches the web and labels it as a web
 > answer, and if it finds nothing, it tells you and sends the question to your teammates.
 
-## 5. Telegram (2:03–2:20) · Abhi
+## 5. Telegram (2:05–2:22) · Abhi
 
 **Right:** split in two. The teammate's Telegram: the bot's message *Question for Abhi: "When does your
 pilot start?"*, their reply "January, with two clinics". Next to it, the lens mirror showing that reply,
@@ -111,7 +112,7 @@ then "Adhvik · Mention the pilot".
 > answer, and a few seconds later it's on your glasses. They can also message you during the talk, like
 > "mention the pilot".
 
-## 6. Review (2:20–2:33) · Adhvik
+## 6. Review (2:22–2:35) · Adhvik
 
 **Right:** the review after the live run, scrolling: time per slide, covered and skipped, the wrong
 number, pace, the questions.
@@ -119,7 +120,7 @@ number, pace, the questions.
 > When you're done, your phone shows a report: how long each slide took, what you covered and skipped, any
 > wrong numbers, how fast you talked, and every question you were asked.
 
-## 7. Teleprompter or Subtext (2:33–2:52) · Abhi
+## 7. Teleprompter or Subtext (2:35–2:55) · Abhi
 
 **Right:** split in two. Rokid's teleprompter scrolling a full script, next to Subtext's lens with one
 line and then an answer. End on the Subtext name and "Built on Rokid Glasses with AIUI".
