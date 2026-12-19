@@ -31,7 +31,8 @@ export interface LensFont {
 }
 
 /** `line`: the steady next line (Dec 19), a readable sans-serif over up to two rows. */
-export type FontSet = Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold' | 'line', LensFont>
+/** `hero`: the big status outside a pitch and just after Start ("Ready", "Listening"). */
+export type FontSet = Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold' | 'line' | 'hero', LensFont>
 
 /** The fonts the cue page uses at the normal text size (docs/rokid/aiui-notes.md, Q3 Fonts and
  *  sizes). lib/lens-settings.ts has the larger sizes. */
@@ -42,6 +43,7 @@ export const FONTS: FontSet = {
   status: { family: 'sans-serif', px: 13, weight: 400 },
   statusBold: { family: 'sans-serif', px: 13, weight: 600 },
   line: { family: 'sans-serif', px: 22, weight: 600 },
+  hero: { family: 'sans-serif', px: 44, weight: 700 },
 }
 
 // Advance widths in thousandths of an em for ASCII 32–126, measured in

@@ -197,3 +197,24 @@ test('a cue keeps its own look: only the steady line uses the line font', () => 
   assert.equal(cueOnly.some(l => l.steady), false)
   assert.equal(pageRows(cueOnly).find(r => r.key === 'cue')!.cls.split(' ')[0], 'cue')
 })
+
+test('start screen: the status is big outside a pitch, "Ready" over "Start on your phone"', () => {
+  const ready = { label: null, cue: null, mate: null, status: 'Ready · start on your phone', focus: null, sim: false, hero: true } as LensView
+  for (const size of ['normal', 'large', 'xl'] as const) {
+    const fonts = TEXT_SIZES[size]
+    const lines = lensLines(ready, undefined, { fonts })
+    assert.deepEqual(lines.map(l => [l.role, l.text, l.hero]), [['status', 'Ready', 'hero'], ['status2', 'Start on your phone', 'heroSub']])
+    const rows = pageRows(lines, fonts)
+    assert.equal(rows[0].size, `px${fonts.hero.px}`)
+    assert.ok(fonts.hero.px >= 44, 'way bigger than the 13 px status line')
+    assert.equal(rows[0].cls.split(' ')[0], 'hero')
+    for (const l of lines) assert.ok(measure(l.text, l.hero === 'hero' ? fonts.hero : fonts.line) <= LINE_WIDTH, `${size}: ${l.text}`)
+  }
+  // A long message with no " · " wraps over two big rows.
+  const replaced = lensLines({ ...ready, status: 'Subtext is open on another device' })
+  assert.equal(replaced.map(l => l.text).join(' '), 'Subtext is open on another device')
+  assert.ok(replaced.every(l => l.hero === 'hero'))
+  // In a pitch (no hero) the status stays the small line.
+  const small = lensLines({ ...ready, status: 'Listening', hero: false })
+  assert.deepEqual(small.map(l => [l.role, l.hero]), [['status', undefined]])
+})

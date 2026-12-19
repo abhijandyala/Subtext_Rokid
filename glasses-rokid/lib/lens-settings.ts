@@ -22,6 +22,7 @@ export const TEXT_SIZES: Record<LensSettings['text_size'], FontSet> = {
     status: { family: 'sans-serif', px: 16, weight: 400 },
     statusBold: { family: 'sans-serif', px: 16, weight: 600 },
     line: { family: 'sans-serif', px: 25, weight: 600 },
+    hero: { family: 'sans-serif', px: 50, weight: 700 },
   },
   xl: {
     cue: { family: 'monospace', px: 32, weight: 700 },
@@ -30,6 +31,7 @@ export const TEXT_SIZES: Record<LensSettings['text_size'], FontSet> = {
     status: { family: 'sans-serif', px: 18, weight: 400 },
     statusBold: { family: 'sans-serif', px: 18, weight: 600 },
     line: { family: 'sans-serif', px: 28, weight: 600 },
+    hero: { family: 'sans-serif', px: 56, weight: 700 },
   },
 }
 

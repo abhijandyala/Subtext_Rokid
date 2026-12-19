@@ -11,7 +11,7 @@ import type { FitKind, FontSet, LensFont } from './fit.ts'
 import type { LensView } from './view.ts'
 
 /** cue2: the steady next line's second row. */
-export type LineRole = 'label' | 'cue' | 'cue2' | 'mate' | 'status'
+export type LineRole = 'label' | 'cue' | 'cue2' | 'mate' | 'status' | 'status2'
 
 /** Opacity steps of #40ff5e. Rokid keeps visible content at 40 % or more. */
 export type Opacity = 100 | 60 | 40
@@ -29,6 +29,8 @@ export interface LensLine {
   bold: boolean
   /** The steady next line (a row of it): drawn in the line font, not the cue's monospace. */
   steady?: boolean
+  /** The big status (a row of it): `hero` for the title, `heroSub` for the line under it. */
+  hero?: 'hero' | 'heroSub'
   /** Hidden by a tap. The page keeps the line out of view but recall can bring it back. */
   hidden: boolean
   /** Status line only: "1 hidden" / "2 hidden" while a tap has hidden lines (review decision 2). */
@@ -145,6 +147,23 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
     lines.push({ ...mate, sender: at < 0 ? sender : mate.text.slice(0, at), body: at < 0 ? mate.text : mate.text.slice(at + SEP.length) })
   }
   const status = statusText(view)
+  if (view.hero && status !== null) {
+    // Big status: "Ready · start on your phone" → "Ready" big, "Start on your phone" under it.
+    const at = status.indexOf(SEP)
+    const title = at < 0 ? status : status.slice(0, at)
+    const rest = at < 0 ? '' : status.slice(at + SEP.length)
+    const sub = rest ? rest[0].toUpperCase() + rest.slice(1) : ''
+    const big = (role: LineRole, text: string, hero: 'hero' | 'heroSub', opacity: Opacity): LensLine =>
+      ({ role, text, full: status, opacity, check: false, bold: false, hidden: false, hero })
+    if (sub) {
+      lines.push(big('status', fitLine(title, 'status', fonts.hero).text, 'hero', 100))
+      lines.push(big('status2', fitLine(sub, 'status', fonts.line).text, 'heroSub', op(60)))
+    } else {
+      // One message with no " · ": over up to two big rows ("Subtext is open on / another device").
+      wrapRows(title, fonts.hero, 2).forEach((t, i) => lines.push(big(i === 0 ? 'status' : 'status2', t, 'hero', 100)))
+    }
+    return lines
+  }
   const hiddenCount = (hasCue && hidden.cue ? 1 : 0) + (hasMate && hidden.mate ? 1 : 0)
   const marker = hiddenCount > 0 ? `${hiddenCount} hidden` : ''
   if (status !== null || marker) {
@@ -191,7 +210,7 @@ export interface PageRow {
   markerCls: string
 }
 
-const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', mate: 'mate', status: 'status' }
+const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', mate: 'mate', status: 'status', status2: 'status' }
 
 /** The rows the page draws: hidden lines are left out, the order is kept. Pass the same
  *  fonts and brightness as to lensLines(). */
@@ -200,13 +219,13 @@ export function pageRows(lines: LensLine[], fonts: FontSet = FONTS, bright = fal
     .filter(l => !l.hidden)
     .map(l => ({
       key: l.role,
-      cls: [l.steady ? 'steady' : l.role, `op-${l.opacity}`, l.check ? 'check' : '', l.bold ? 'bold' : ''].filter(Boolean).join(' '),
+      cls: [l.hero ?? (l.steady ? 'steady' : l.role), `op-${l.opacity}`, l.check ? 'check' : '', l.bold ? 'bold' : ''].filter(Boolean).join(' '),
       text: l.text,
       mate: l.role === 'mate',
       marker: l.marker ?? '',
       sender: l.sender ?? '',
       body: l.body ?? '',
-      size: `px${l.steady ? fonts.line.px : fonts[SIZE_FONT[l.role]].px}`,
+      size: `px${l.hero === 'hero' ? fonts.hero.px : l.steady || l.hero === 'heroSub' ? fonts.line.px : fonts[SIZE_FONT[l.role]].px}`,
       whoCls: `op-${bright ? brighter(60) : 60}`,
       markerCls: `op-${bright ? brighter(40) : 40}`,
     }))

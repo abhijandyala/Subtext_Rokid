@@ -115,6 +115,8 @@ export default {
     this.frame = START_FRAME
     this.flash = false
     this.flashUntil = 0
+    /** Until when the status is drawn big after Start (lib/view.ts hero). */
+    this.startUntil = 0
     this.flashTimer = null as ReturnType<typeof setTimeout> | null
     this.endArmedUntil = null as number | null
     this.lastArrow = null as LastArrow | null
@@ -173,6 +175,7 @@ export default {
       onStart: () => {
         if (this.live !== live) return
         this.startAudio()
+        this.startUntil = Date.now() + START_SHOW_MS
         this.flashStatus(START_SHOW_MS)
       },
       onLensAction: (action: LensAction) => {
@@ -274,7 +277,10 @@ export default {
     const live = this.live as LiveSession | null
     if (live) {
       const extra = live.dropped ? ` · ${live.dropped} dropped` : ''
-      const view = shapeView(live.view(), this.look(), live.phase === 'live', this.autoHide.hidden, this.flash)
+      const pitching = live.phase === 'live'
+      const shaped = shapeView(live.view(), this.look(), pitching, this.autoHide.hidden, this.flash)
+      // Big status when it is all there is to read: standby, connecting, ended, and just after Start.
+      const view = !pitching || Date.now() < this.startUntil ? { ...shaped, hero: true } : shaped
       return { view, phase: live.phase, id: `${live.stage} · ${live.link} · ${live.sent} sent${extra}` }
     }
     const frame = DEMO_FRAMES[this.frame]
@@ -490,6 +496,9 @@ export default {
 .px25 { font-size: 25px; }
 .px28 { font-size: 28px; }
 .px32 { font-size: 32px; }
+.px44 { font-size: 44px; }
+.px50 { font-size: 50px; }
+.px56 { font-size: 56px; }
 
 /* One line each, never wrapping. lib/fit.ts already fits the text; the
    ellipsis is a safety net for device fonts wider than the preview's. */
@@ -517,6 +526,18 @@ export default {
 .steady {
   font-family: sans-serif;
   font-weight: 600;
+}
+
+/* The big status outside a pitch and just after Start: "Ready", then "Start on your phone". */
+.hero {
+  font-family: sans-serif;
+  font-weight: 700;
+  margin-top: 10px;
+}
+.heroSub {
+  font-family: sans-serif;
+  font-weight: 600;
+  margin-top: 2px;
 }
 
 /* Wider gap before the teammate line: it comes from somewhere else (G2 layout.ts). */
