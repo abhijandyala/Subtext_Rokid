@@ -44,12 +44,14 @@ describe('the interruption experiment (PRD p.25)', () => {
   it('Run A: the answer covers pricing, then the speaker is sent back to the workflow', async () => {
     const r = await run('run-a')
     const lens = lensAtPauses(r)
-    expect(lens[1]).toBe('First customer · $30/month · 48 hours') // the judge's question
-    expect(r.session.cueHistory.find(c => c.text === 'First customer · $30/month · 48 hours')!.cleared?.reason).toBe('spoken')
+    // Dec 19: the answer to the judge's question shows at once (its own pause), not at the next one.
+    const ans = r.session.cueHistory.find(c => c.text === 'First customer · $30/month · 48 hours')!
+    expect(ans.shown_pause).toMatch(/^pz-now-/)
+    expect(ans.cleared?.reason).toBe('spoken')
     const back = r.session.cueHistory.find(c => c.label.startsWith('BACK TO'))!
     expect(back.text).toBe('How it works · glasses listen')
     expect(r.review.review.answered_questions).toHaveLength(1)
-    expect(lens.some(t => t?.includes('$30/month') && t !== lens[1])).toBe(false) // pricing never comes back
+    expect(lens.some(t => t?.includes('$30/month'))).toBe(false) // pricing never comes back at a later pause
   })
 
   it('Run B: a deferral is not an answer; customer proof stays outstanding and returns later', async () => {
@@ -66,7 +68,8 @@ describe('the interruption experiment (PRD p.25)', () => {
     const [a, b] = await Promise.all([run('run-a'), run('run-b')])
     // Pause after the teammate-note sentence (5th pause in both runs)
     expect(lensAtPauses(a)[4]).toBeNull()
-    expect(lensAtPauses(b)[4]).toBe('First customer · $30/month · 48 hours')
+    // B's deferred answer: shown at once when the question came (Dec 19), not held to this pause.
+    expect(b.session.cueHistory.some(c => c.text === 'First customer · $30/month · 48 hours' && c.shown_pause?.startsWith('pz-now-'))).toBe(true)
   })
 
   it('Run C: a different figure is kept as said and the deck value is offered separately', async () => {

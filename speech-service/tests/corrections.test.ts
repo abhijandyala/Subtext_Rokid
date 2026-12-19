@@ -170,7 +170,7 @@ describe('live: cues never use an excluded or reworded point', () => {
     const from = (c: { target: { point_id?: string; from_point_id?: string } }) => c.target.point_id === firstCustomer || c.target.from_point_id === firstCustomer
     const cue = base.session.cueHistory.find(c => from(c) && c.shown_pause)!
     expect(cue).toBeDefined()
-    const shownAt = base.session.pauses.find(p => p.pause_id === cue.shown_pause)!.start_ms / 1000
+    const shownAt = cue.shown_ms! / 1000 // Dec 19: an answer shows at once, in a pause of its own
 
     const dropped = runA()
     dropped.events = [...(dropped.events ?? []), { at: shownAt + 0.3, prep: fix({ point_id: firstCustomer }) }]

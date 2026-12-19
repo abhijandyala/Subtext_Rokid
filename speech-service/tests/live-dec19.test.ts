@@ -41,3 +41,18 @@ describe('the web answer when the materials have nothing', () => {
     }
   })
 })
+
+describe('a question that shares one word with the deck gets no keyword guess', () => {
+  it('"Can you stop sending each other?" shows no deck point as its answer', async () => {
+    const { fileURLToPath } = await import('node:url')
+    const { loadScript, runReplay } = await import('../src/replay/run')
+    const s = loadScript(fileURLToPath(new URL('../fixtures/runs/run-a.json', import.meta.url)))
+    s.lines = [{ at: 0.5, dur: 2, text: 'Can you stop sending the pilot to each other?', speaker: 'other' }, ...s.lines.map(l => ({ ...l, at: l.at + 4 }))]
+    s.end_at += 4
+    const r = await runReplay(s)
+    const first = r.session.questions[0]
+    expect(first.text).toContain('stop sending')
+    expect(first.kw_strong).toBe(false)
+    expect(r.session.cueHistory.some(c => c.target.question_id === first.id && c.target.from_point_id)).toBe(false)
+  })
+})

@@ -79,6 +79,9 @@ export interface Question {
   asked_ms: number
   speaker: SpeakerLabel
   point_ids: string[]
+  /** The best point shares enough of the question's words to answer it (Dec 19): two or more, or
+   *  at least half of them. One word out of five ("sending") is a guess, not a match. */
+  kw_strong?: boolean
   answered?: { utterance_id: string; at_ms: number }
   deferred?: { utterance_id: string; at_ms: number }
   /** The model answer (Dec 19): asked and not back yet, or back (with or without a usable answer). */
@@ -378,7 +381,12 @@ export class LiveSession {
   }
 
   private onPauseEvent(ev: PauseEvent) {
-    if (ev.type === 'speech_start') return
+    if (ev.type === 'speech_start') {
+      // The pause opened for an answer ends when anyone talks again (the answer stays shown).
+      this.closeNowPause(ev.atMs)
+      return
+    }
+    if (this.nowPause) this.closeNowPause(ev.atMs)
     if (ev.type === 'pause_end') {
       if (!this.currentPause) return
       const p = this.pauses.find(x => x.pause_id === this.currentPause)
@@ -789,6 +797,7 @@ export class LiveSession {
       asked_ms: u.end_ms,
       speaker: u.speaker,
       point_ids: scored.filter(x => x.score === top).slice(0, 2).map(x => x.p.point_id),
+      kw_strong: top !== undefined && (Math.floor(top) >= 2 || Math.floor(top) / Math.max(1, kw.length) >= 0.5),
     }
     this.questions.push(q)
     this.note(`[question] "${u.asked ?? u.text}" → ${q.point_ids.map(id => this.pointById.get(id)?.label).join(', ') || 'nothing in materials'}`)
@@ -814,6 +823,9 @@ export class LiveSession {
 
   /** The keyword answer's point (session's own matching), if any. */
   private keywordPoint(q: Question): Point | undefined {
+    // Dec 19: one shared word ("sending", "each") isn't a match. Two or more, and never once the
+    // model has read the materials and found nothing.
+    if (q.kw_strong === false) return undefined
     return q.point_ids.map(id => this.pointById.get(id)).find((p): p is Point => !!p)
   }
 
@@ -1194,7 +1206,7 @@ export class LiveSession {
   }
 
   private firstOpen(s: Section): Point | undefined {
-    return s.points.find(p => !this.pointHits.has(p.point_id))
+    return s.points.find(p => !this.pointHits.has(p.point_id) && !lineSkips(this.prepared, s, p))
   }
 
   private resumeCue(): Desired | null {
@@ -1460,12 +1472,42 @@ export class LiveSession {
       if (cur.text !== oneLine(want.text) || JSON.stringify(cur.sources) !== JSON.stringify(want.sources)) this.update(cur, want)
       return
     }
-    // A cue on the lens stays through unrelated speech; swap only at a pause.
-    if (cur && cur.shown_pause && !atPause) return
+    // A cue on the lens stays through unrelated speech; swap only at a pause. An answer is the
+    // exception (Dec 19): it's needed now, not when the wearer next goes quiet.
+    const now = want.kind === 'answer' && !atPause
+    if (cur && cur.shown_pause && !atPause && !now) return
     if (cur) this.clear(cur, 'superseded')
     // Swapped as a pause opens: send it held (pause_start follows at once). A pause_id is only
     // attached when the cue arrives inside a pause that is already open (contract §6.1).
     this.show(want, 'main', atPause ? undefined : (this.currentPause ?? undefined))
+    if (now && !this.currentPause) this.openPauseNow()
+  }
+
+  /** Dec 19: the lens shows held cues only at a pause. An answer can't wait for one (the wearer
+   *  often starts talking at once), so open a pause now; the next words close it again. */
+  private nowPause: string | null = null
+  private nowN = 0
+  /** Close the pause opened for an answer (before talk resumes or a real pause opens). */
+  private closeNowPause(atMs: number) {
+    if (this.nowPause && this.currentPause === this.nowPause) {
+      this.emit({ v: CONTRACT_VERSION, type: 'pause_end', msg_id: msgId(), session_id: this.session_id, pause_id: this.nowPause, at_ms: Math.round(atMs) })
+      this.currentPause = null
+    }
+    this.nowPause = null
+  }
+  private openPauseNow() {
+    const at = Math.round(this.audioMs)
+    const pause_id = `pz-now-${++this.nowN}`
+    this.currentPause = pause_id
+    this.nowPause = pause_id
+    this.emit({ v: CONTRACT_VERSION, type: 'pause_start', msg_id: msgId(), session_id: this.session_id, pause_id, at_ms: at, turn_id: this.turn })
+    const cue = this.main
+    if (cue && !cue.cleared && !cue.shown_pause) {
+      cue.shown_pause = pause_id
+      cue.shown_ms = at
+      this.note(`[lens] ${cue.label} / ${cue.text} (shown now: an answer)`)
+      this.offered.add(cue.key)
+    }
   }
 
   private applyStatus(want: Desired | null) {

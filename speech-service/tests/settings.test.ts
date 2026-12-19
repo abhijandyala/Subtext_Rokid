@@ -123,7 +123,7 @@ describe('minimum gap', () => {
     expect(shown[1].shown_ms).toBeGreaterThanOrEqual(4500 + 3000 + 10_000)
     // Without auto-hide the answer still replaces the NEXT cue that is on the lens.
     const visible = await runReplay(script('run-a'), { settings: tuned({ min_gap_s: 10 }) })
-    expect(mainCues(visible).find(c => c.shown_pause === 'pz-2')?.label).toMatch(/^ANSWER/)
+    expect(mainCues(visible).find(c => c.label.startsWith('ANSWER'))?.shown_pause).toMatch(/^pz-now-/) // Dec 19: at once
   })
 })
 
