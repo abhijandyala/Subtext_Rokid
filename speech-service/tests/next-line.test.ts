@@ -71,3 +71,16 @@ describe('next line: pause (the default)', () => {
     expect(DEFAULT_SETTINGS.cues.next_line).toBe('pause')
   })
 })
+
+describe('older glasses packages and the next line (Dec 19)', () => {
+  it('only rokid-1.3.0 and later draw it', async () => {
+    const { drawsNextLine } = await import('../src/server')
+    expect(drawsNextLine('rokid-1.2.0')).toBe(false)
+    expect(drawsNextLine('rokid-1.0.15')).toBe(false)
+    expect(drawsNextLine('rokid-1.3.0')).toBe(true)
+    expect(drawsNextLine('rokid-1.3.1')).toBe(true)
+    expect(drawsNextLine('rokid-2.0.0')).toBe(true)
+    expect(drawsNextLine('g2-0.4.0')).toBe(true)
+    expect(drawsNextLine(undefined)).toBe(true)
+  })
+})

@@ -247,6 +247,13 @@ export async function startServer(opts: ServerOptions) {
     pendingSettings.delete(m.session_id)
     // No settings at all: today's behaviour exactly (not DEFAULT_SETTINGS).
     const tuned = sessionSettings(raw)
+    // Glasses packages before rokid-1.3.0 can't draw the steady next line: with it on they'd show
+    // nothing at all (the NEXT cue is held back for the line). Those get NEXT at a pause instead.
+    const agent = (c.device ?? glasses?.device)?.agent_version
+    if (tuned && tuned.cues.nextLine === 'always' && !drawsNextLine(agent)) {
+      tuned.cues = { ...tuned.cues, nextLine: 'pause' }
+      log(`[session] ${m.session_id}: glasses ${agent} can't show the next line; using NEXT at a pause`)
+    }
     const entry: SessionEntry = { session: null as unknown as LiveSession, conn: c, lastAudioAt: Date.now(), startedAt: Date.now(), settings: (raw as Record<string, unknown> | undefined) ?? {}, rebaseSamples: 0, notes: new Map() }
     entry.session = new LiveSession({
       start: m,
@@ -620,4 +627,10 @@ export async function startServer(opts: ServerOptions) {
       await new Promise<void>(r => http.close(() => r()))
     },
   }
+}
+
+/** Whether a glasses package draws the steady next line (rokid-1.3.0 on; other agents: yes). */
+export function drawsNextLine(agentVersion: string | undefined): boolean {
+  const m = /^rokid-(\d+)\.(\d+)/.exec(agentVersion ?? '')
+  return !m || Number(m[1]) > 1 || (Number(m[1]) === 1 && Number(m[2]) >= 3)
 }
