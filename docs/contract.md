@@ -295,6 +295,34 @@ read by the server. `cues.repeat_cooldown_s` is the lens's.
 **Fillers.** The server asks Deepgram for filler words, so "um" and "uh" now appear in
 `transcript_update` and the review's transcript. Cue matching ignores them.
 
+### 8c, added Dec 18: rejoin, a replaced device, teammate notes
+All additive: three optional fields and two new types, so `v` stays 0 and builds from Dec 16 keep working.
+
+**Rejoin after Subtext was reopened.** A page that closes during a phone-run pitch sends no `session_end`.
+The server keeps the pitch for its usual 60 s.
+- `device_hello` gains `session_id?`: the pitch this page is running now. A hello without it, from a socket
+  that isn't running the device's live pitch, is a reopened page.
+- The server answers such a hello with `device_start` for the running pitch: same `talk_id`, `session_id`
+  and `settings`, plus `resume_at_ms`, the point the pitch has reached.
+- The glasses then send `session_start` with `resumed: 'app_restart'` and number their audio from
+  `resume_at_ms`. A build that ignores `resume_at_ms` and starts from 0 is moved there by the server.
+- A reconnect of the same page (`session_start` with `resumed: 'reconnect'`) is unchanged.
+
+**`device_replaced {reason}`** (server → one glasses socket).
+- `newer`: another device said hello and took the glasses' place.
+- `busy`: this device said hello while another one is in a pitch and has sent audio in the last 3 s. It
+  takes nothing.
+- A replaced page stops helloing and reconnecting, and its lens says so.
+
+**Teammate notes on Rokid.** The Rokid page has no notes relay of its own.
+- A controller (notes-service) sends `teammate_note` and `teammate_note_withdrawn` (section 5's shapes)
+  for a live session; the server uses them as before and passes them on to that session's glasses.
+- The glasses answer `note_state {session_id, note_id, revision, state}`: `delivered` when they hold the
+  note, `shown` when it is on the lens. The server passes it to every controller. A `note_state` from any
+  socket but the session's glasses is dropped.
+- The server keeps notes that were not yet shown and sends them again to a reopened page.
+- notes-service resends a note until it is `delivered`, and mirrors it to the phone once.
+
 ## 9. Changing the contract
 Changes to message meanings, cue IDs or timing ownership need both of us. Bump `v` on breaking
 changes. Layout, bot wording, speech models and ranking can change independently.

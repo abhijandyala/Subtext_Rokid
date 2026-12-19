@@ -1,5 +1,9 @@
 # Finish line: everything left, in order (written Nov 27, 11 p.m. ET)
 
+> **This card is from the Even G2 version (DoraHacks Heads Up, November 2026),** where the video used Even's
+> simulator. For the Rokid Glasses Hackathon the video is recorded on the real glasses: see
+> `docs/demo-video-script.md` and `docs/rokid/handoff.md`.
+
 **Deadline:** Sun Nov 29, 2:59 p.m. ET (23:59 Dubai). The PRD recommends uploading by **noon ET**
 (PRD p.35). That leaves about 37 working hours, and sleep has to fit in.
 

@@ -131,6 +131,13 @@ Steps 2 and 5 are the weak points (section 6).
 
 ## 4. Status on the real glasses (tested December 16)
 
+> **Update, December 18.** The KEYS row below is resolved: taps and swipes reach the page and are told
+> apart by `GlobalHook` (see `step6-selftest.md` and `notes-for-abhi.md`); only the double tap can't be
+> used, because Rokid closes Subtext on it. Two phone-run pitches were run on the device on Dec 16. What
+> those runs turned up was fixed on Dec 18 (rejoin after reopening, "Listening" at Start, a tap that finds
+> an empty lens, the second-device bump, teammate notes on the lens): see "Fixed on December 18" in
+> `notes-for-abhi.md`. Those fixes are tested in simulation and still need a run on the device.
+
 Self-test page, phone route over Bluetooth, glasses Wi-Fi on:
 
 | Check | Result on the device | Verdict |
@@ -271,12 +278,12 @@ The phone app is `glasses-app/src/phone/`, served by the laptop (`npm run demo:u
 
 ### 6.2 Still open
 - **D. notes-service runs on the laptop.** Fine for the demo (laptop in the room). Moving it to Railway needs your OK and a `NOTES_OWNER_TOKEN`.
-- **Teammate notes** don't reach the Rokid lens yet (the Rokid page doesn't connect to notes-service's `/relay`).
-- **Rejoining after Subtext is closed mid-pitch** isn't supported: closing it ends the pitch.
+- **Teammate notes** reach the Rokid lens since Dec 18: notes-service sends them over the cue-server link, and the glasses report back when a note is shown (contract 8c). Not yet tried on the device.
+- **Rejoining after Subtext is closed mid-pitch** works since Dec 18: the pitch waits 60 s, and a reopened Subtext is handed it back (contract 8c). Not yet tried on the device.
 
 ### 6.3 Also yours
 - **The check-in** (Dec 17, 10 PM ET): update [checkin-draft.md](checkin-draft.md) with section 4's results and Adhvik's.
-- **The demo video script** (`docs/demo-video-script.md`) still walks the old five tabs. Rewrite it for upload → what it learned → Start → a pitch on the real glasses → review. Show the differences from the teleprompter: blank lens while speaking well, a judge's question answered, a wrong number caught.
+- **The demo video script** (`docs/demo-video-script.md`) was rewritten on Dec 18 for upload → what it learned → Start → a pitch on the real glasses → review, with the teleprompter comparison at the end.
 - **The deck:** add one slide comparing Subtext with a teleprompter.
 
 ---

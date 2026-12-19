@@ -50,3 +50,29 @@ Run from the phone page in a browser on my laptop (`npm run demo:up`, `notes-ser
 ## Still open
 - The rest of handoff 5.4: settings reaching the lens, readability of Normal / Large, a second pitch without reopening, the judge's question from across the room, latency, Wi-Fi off, battery.
 - Your open questions (pause length, Calm preset, fillers, time warnings, cue wording) need a real pitch with the sample deck.
+
+## Fixed on December 18 (Abhi), from the issues above
+
+All of this is in simulation and unit tests only. It needs a fresh build on the glasses and a run.
+
+- **Issue 1, rejoin.** Closing Subtext during a phone-run pitch no longer ends it: the page sends no
+  `session_end`, and the server keeps the pitch for 60 s. A reopened Subtext says `device_hello`, and the
+  server hands it the same pitch (`device_start` with `resume_at_ms`). The lens says "Listening" again.
+  An older glasses build also rejoins (the server moves its audio to the right place). If nobody reopens
+  it, the pitch ends by itself after 60 s, or when the phone presses End. The phone says what to do while
+  the glasses are away. **To test:** start a pitch, double tap to close, say "Hi Rokid, open Subtext"
+  within a minute, check the phone goes back to "Live" and a cue still comes at the next pause.
+- **Issue 2, the second device.** A second device on the same token gets `device_replaced` and shows
+  "Subtext is open on another device"; it stops asking. A pitch whose glasses are sending audio is never
+  taken. Still: don't leave a preview of a live copy open.
+- **Issue 3, tap vs auto-hide.** A tap or a swipe back that finds nothing lights the status line for a
+  moment, so a tap always does something you can see. Standard keeps its 8 s auto-hide.
+- **"The wearer can't tell the pitch started."** The status line shows for 3 s at Start (and after a
+  rejoin) even with "Only problems".
+- **Show vs swipe back** are now identical: the cue first, then the last hidden line.
+- **Two quick taps.** The phone's Start screen says "On the glasses: tap once to hide a cue."
+- **Teammate notes** now reach the Rokid lens (Telegram → notes-service → speech-service → glasses), and
+  the sender's card says "Shown" when the glasses show it.
+- **The server now logs the phone's Hide and Show** (`[device] hide <session> → glasses`).
+- **The speech service must be redeployed** for any of this to work on the device, and the glasses need
+  a new build. `npm run sim:rokid` is 81/81 locally.

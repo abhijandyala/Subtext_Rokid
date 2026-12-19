@@ -50,11 +50,9 @@ export function transcriptText(r: SessionReview): string {
 
 export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionId: string, at: number | null) {
   ensureReviewStyles()
-  const [r, notes, notion] = await Promise.all([
+  const [r, notes] = await Promise.all([
     c.api.review(sessionId),
     c.api.sessionNotes(sessionId).catch(err => (err instanceof ApiError && err.status === 404 ? null : Promise.reject(err))),
-    // Save to Notion shows only when the laptop has Notion set up. Never automatic.
-    c.api.call<{ configured: boolean }>('GET', '/notion').then(x => !!x.configured, () => false),
   ])
   const back = topBar
   if (!notes && r.pending) {
@@ -84,7 +82,7 @@ export async function reviewScreen(main: HTMLElement, c: ReviewContext, sessionI
   const flash = note('')
   const manual = h('div', { class: 'rv-manual' })
   const confirm = h('div', { class: 'rv-confirm' })
-  const menu = (rv: SessionReview | null) => overflowMenu(menuItems(c, sessionId, rv, notes, notion, { flash, manual, confirm }))
+  const menu = (rv: SessionReview | null) => overflowMenu(menuItems(c, sessionId, rv, notes, { flash, manual, confirm }))
 
   // Ended a while ago and still no review: none is coming (the assistant wasn't running then). Say so, don't wait.
   // A pitch left 'live' for hours was never ended (the laptop or glasses went away mid-pitch): no review either.
@@ -281,7 +279,7 @@ function notesFold(notes: SessionNotes | null) {
 }
 
 /** The ⋯ menu: copy, share, Notion, delete. What they say lands in `flash` (and `manual`, `confirm`). */
-function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null, notes: SessionNotes | null, notion: boolean, at: { flash: HTMLElement; manual: HTMLElement; confirm: HTMLElement }): MenuItem[] {
+function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null, notes: SessionNotes | null, at: { flash: HTMLElement; manual: HTMLElement; confirm: HTMLElement }): MenuItem[] {
   const { flash, manual, confirm } = at
   const say = (text: Kid) => (render(flash, text), flash.scrollIntoView?.({ block: 'nearest' }))
   const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string }) => Promise<void> }
@@ -302,19 +300,19 @@ function menuItems(c: ReviewContext, sessionId: string, rv: SessionReview | null
     })
     if (typeof nav.share === 'function')
       items.push({ label: 'Share…', onclick: () => void nav.share!({ title: 'Talk transcript', text: transcriptText(rv) }).then(() => say('Shared.'), () => say('Not shared.')) })
-    if (notion)
-      items.push({
-        label: 'Save debrief to Notion',
-        onclick: async () => {
-          say('Saving to Notion…')
-          try {
-            const page = await c.api.call<{ url: string }>('POST', `/sessions/${encodeURIComponent(sessionId)}/notion`)
-            say(['Saved to Notion. ', page.url ? h('a', { href: page.url, target: '_blank', rel: 'noopener' }, 'Open it') : null])
-          } catch (err) {
-            say(err instanceof ApiError ? err.message : 'Couldn’t save to Notion.')
-          }
-        },
-      })
+    // Always offered, never automatic. Without Notion set up on the laptop, the press says what to add there.
+    items.push({
+      label: 'Save debrief to Notion',
+      onclick: async () => {
+        say('Saving to Notion…')
+        try {
+          const page = await c.api.call<{ url: string }>('POST', `/sessions/${encodeURIComponent(sessionId)}/notion`)
+          say(['Saved to Notion. ', page.url ? h('a', { href: page.url, target: '_blank', rel: 'noopener' }, 'Open it') : null])
+        } catch (err) {
+          say(err instanceof ApiError ? err.message : 'Couldn’t save to Notion.')
+        }
+      },
+    })
   }
   items.push({
     label: 'Delete this talk’s record',
@@ -390,10 +388,10 @@ const REVIEW_CSS = `
   .rv-fold-body .ph-transcript { font-size: 14px; }
 `
 
-/** P12: a "Save to Notion" button that shows only when the laptop has Notion set up. Never automatic. */
+/** P12: a "Save to Notion" button. Always shown; never automatic. Without Notion set up on the laptop,
+ *  the press says what to add there. */
 export function notionButton(api: { call<T>(method: string, path: string, body?: unknown): Promise<T> }, path: string, label: string, msg: HTMLElement) {
-  const b = h('button', { class: 'ph-hidden' }, label)
-  void api.call<{ configured: boolean }>('GET', '/notion').then(r => r.configured && b.classList.remove('ph-hidden'), () => {})
+  const b = h('button', {}, label)
   b.addEventListener('click', async () => {
     b.disabled = true
     msg.textContent = 'Saving to Notion…'

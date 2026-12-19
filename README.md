@@ -1,4 +1,124 @@
-# Speaking cues for Even G2
+# Subtext: silent speaking cues on Rokid Glasses
+
+Subtext helps a student pitcher who loses their place. The lens stays blank while you speak well. When
+you pause, it shows a few words from **your own deck**: your next point, the right number if you said a
+wrong one, the answer to a judge's question, or how you stand on time. A teammate can send a short note
+from Telegram. Afterwards the phone shows a review of the pitch.
+
+Built for the Rokid Glasses Hackathon (December 2026) by Abhi Jandyala and Adhvik Vala.
+
+**It is not a teleprompter.** There is no script scrolling past. Nothing shows until you stall, and what
+shows is one short line you can read at a glance.
+
+## How it fits together
+
+```
+phone page ──▶ notes-service (your laptop) ──▶ speech-service (Railway) ◀── Rokid Glasses (AIUI agent)
+ set up, Start,      pitches, settings,           listens, finds pauses,        mic up, cues down,
+ mirror, review      Telegram, reviews            picks the cue, review         temple controls
+```
+
+| Path | What it is |
+|---|---|
+| `glasses-rokid/` | The AIUI agent that runs on the Rokid Glasses: the lens, the mic stream, the temple controls. |
+| `glasses-app/src/phone/` | The phone page: upload a deck, check what it learned, settings, Start, the live mirror, the review. |
+| `notes-service/` | Runs on the laptop: pitches and their material, settings, Telegram notes, stored reviews, the phone's API. |
+| `speech-service/` | Runs on Railway: speech to text, pause detection, cue choice, the review. |
+| `docs/contract.md` | The messages between the three (section 8c is the Rokid part). |
+| `docs/rokid/` | What we learned about the Rokid platform, device test results, and the build path. |
+
+## What one pitch looks like
+1. **On the phone:** New pitch → upload your deck (PDF, PowerPoint or Word) → **What it learned** shows
+   your points and numbers, each linked to its slide. Fix anything it got wrong.
+2. **On the glasses:** "Hi Rokid, open Subtext". The lens says "Ready · start on your phone".
+3. **Start** on the phone. The lens says "Listening" for three seconds, then goes blank.
+4. **Pitch.** Pause, and a cue appears. Tap the temple once to hide it; swipe back to bring it back.
+5. **End** on the phone (hold to confirm), or swipe forward twice on the glasses.
+6. **Review** on the phone: time per section, questions answered and left open, numbers you got wrong,
+   points you missed, pace, fillers and the transcript.
+
+## Set it up
+
+**You need:** Node 22 or newer, a Rokid Glasses pair linked to the Hi Rokid app, a Rokid AIUI Studio
+account, and keys for Deepgram and OpenAI.
+
+```bash
+git clone https://github.com/abhijandyala/Subtext_Rokid.git
+cd Subtext_Rokid
+npm run setup
+```
+
+**1. The speech service.** Put `DEEPGRAM_API_KEY`, `OPENAI_API_KEY` and `SUBTEXT_TOKEN` (any long random
+string; every client sends it) in `speech-service/.env`, as `speech-service/.env.example` explains. Run it
+somewhere the glasses can reach over `wss://` (we use Railway), or locally with `npm start` in
+`speech-service/`.
+
+**2. The laptop.** In `notes-service/.env` set `NOTES_PREP_URL=wss://<your speech-service host>/prep` and
+`NOTES_PREP_TOKEN` to the same token. Optional: `TELEGRAM_BOT_TOKEN` for teammate notes, and
+`NOTION_TOKEN` plus `NOTION_PARENT_PAGE_ID` for "Save to Notion". Then:
+
+```bash
+npm run demo:up -- --no-sim
+```
+
+It prints the phone link. For a phone on the same Wi-Fi, `cd notes-service && npm run phone-setup`
+prints a QR code.
+
+**3. The glasses.** Build a copy that knows your server and token. It is written outside the repo because
+it contains the token; never commit or share that folder.
+
+```bash
+cd glasses-rokid
+npm run live -- --server wss://<your speech-service host>
+npx --yes @yodaos-pkg/aix-cli@0.13.0 pack ~/subtext-rokid-live -o subtext-live.aix
+```
+
+In AIUI Studio, open your agent → **Device Debug → Upload AIX package**. In Hi Rokid, **Settings →
+Developer Options → AIUI → Update glasses resource**. Then say "Hi Rokid, open Subtext".
+
+**No glasses?** `npm run sim:rokid` runs the whole loop with the real code and fake glasses: phone →
+notes-service → speech-service → glasses, five pitches, 81 checks, no paid APIs.
+
+## What is real and what is simulated
+- **Real, on the Rokid Glasses (tested December 16):** the full-screen lens, the mic stream over the
+  phone's Bluetooth route, a three-minute socket hold, the temple keys, "Hi Rokid" blocked while the page
+  is open, and pitches started and ended from the phone with real cues and a real review.
+- **Real services:** speech to text is Deepgram; matching what you say to your deck uses OpenAI. With no
+  keys the service falls back to pauses and section order, and the phone and the lens say so.
+- **Tested in simulation only so far (added December 18):** rejoining a pitch after Subtext was closed,
+  teammate notes on the Rokid lens, "Listening" at Start, and the second-device rule. `npm run sim:rokid`
+  and each package's tests cover them; they have not yet been repeated on the device.
+- **Simulated on purpose:** `npm run sim:rokid` uses a scripted transcriber and synthetic audio, and the
+  phone's **Rehearse** mode uses the phone's own microphone instead of the glasses.
+
+## Known limits
+- **A double tap closes Subtext.** It is Rokid's back gesture and an agent can't intercept it. The pitch
+  keeps running on the server for 60 seconds: open Subtext again and it carries on where it was. Tap once
+  to hide a cue.
+- **The laptop has to be on.** notes-service runs on it, and the phone talks to it over the same Wi-Fi.
+- **One pair of glasses per token.** A second device that opens Subtext with the same token is told so
+  and stays out of a running pitch.
+- **The first transcript line can be slow.** In one device test the first line arrived 23 seconds in, and
+  a 19-second pitch heard nothing.
+- **Not measured on the device yet:** a judge's question from across the room, cue latency on the phone
+  route, battery over a full pitch, and behaviour with the glasses' Wi-Fi off.
+- **Some packages are silently refused by the glasses** ("Subtext is not installed") even when every
+  local check passes. See `docs/rokid/step6-selftest.md`.
+- **Recognition can mishear.** The review then says the figure wasn't said.
+
+## What was built when
+The speech service, the notes service and a first lens app for the Even G2 were built for the DoraHacks
+Heads Up hackathon (first commit November 24, 2026). For the Rokid Glasses Hackathon (from December 3) we
+built the Rokid AIUI agent, the device relay that lets the phone run the glasses, per-pitch settings, the
+redesigned phone app, the temple controls from device testing, rejoin, and teammate notes on the Rokid
+lens. `docs/rokid/` has the day-by-day notes.
+
+---
+
+# The Even G2 version (November 2026)
+
+The rest of this file describes the first version, which runs in Even's simulator. It still works, and
+its privacy notes apply to both versions.
 
 A private memory jog for prepared speakers. After about a second of silence, the G2 glasses show a few
 words grounded in the speaker's own material, plus an optional line from a teammate via Telegram.
@@ -63,7 +183,7 @@ Without them, cues come from pauses and section order. The phone and the lens sa
   that list before packing.
 - **Not tried on real accounts:** "Save to Notion" (needs your integration) and Telegram group chats.
   Both are tested against fakes of the real APIs.
-- **Everything in this repo was written during the hackathon** (first commit Nov 24, 2026). Nothing
+- **Everything in the G2 version was written during that hackathon** (first commit Nov 24, 2026). Nothing
   predates Nov 23.
 
 ## Layout
@@ -71,7 +191,7 @@ Without them, cues come from pauses and section order. The phone and the lens sa
 |---|---|
 | `glasses-app/` | Even Hub web app: lens, gestures, mic capture, gateway client (Abhi). See its README. |
 | `notes-service/` | Telegram bot, talks and material, the phone's API, and the prep link (Abhi, sections 2–4). See its README. |
-| `scripts/` | `npm run setup`, `demo:up` and `note` (F0). |
+| `scripts/` | `npm run setup`, `demo:up`, `note` (F0) and `sim:rokid`. |
 | `speech-service/` | Listening, pause detection, coverage, cues, prep extraction and the review (Adhvik, handed to Abhi Nov 28). See its README. |
 | `docs/phase-cards/` | Build plan for each section. |
 | `docs/contract.md` | Event contract between the glasses app and the speech service. |

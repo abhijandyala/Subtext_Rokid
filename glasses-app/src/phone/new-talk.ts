@@ -137,6 +137,10 @@ export function newTalkScreen(main: HTMLElement, c: NewTalkContext) {
       h('label', { class: 'nt-toggle' }, h('span', null, 'Use it on the glasses', running && h('span', { class: 'nt-toggle-sub' }, 'Busy until the running pitch ends')), onGlasses),
     ),
   )
+  // Open, the sheet is taller than the screen: bring its last button into view instead of leaving it cut off.
+  options.addEventListener('toggle', () => {
+    if (options.open) later.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  })
 
   render(
     main,
