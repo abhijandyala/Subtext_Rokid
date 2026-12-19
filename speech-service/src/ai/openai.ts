@@ -40,7 +40,8 @@ export async function callOpenAI<S extends z.ZodType>(req: StructuredRequest<S>)
   } catch (err) {
     if (err instanceof OpenAI.APIConnectionTimeoutError) return done(null, 'timeout')
     if (err instanceof OpenAI.AuthenticationError) return done(null, 'auth: check OPENAI_API_KEY')
-    if (err instanceof OpenAI.RateLimitError) return done(null, 'rate_limited (or out of credits)')
+    // 429 is either a real rate limit or an empty account: say which, so the log is readable.
+    if (err instanceof OpenAI.RateLimitError) return done(null, err.code === 'insufficient_quota' ? 'out of credits (insufficient_quota)' : `rate_limited (${err.code ?? 'requests or tokens per minute'})`)
     if (err instanceof OpenAI.NotFoundError) return done(null, `model ${model} not available to this key`)
     if (err instanceof OpenAI.BadRequestError) return done(null, `bad_request: ${err.message}`)
     if (err instanceof OpenAI.APIError) return done(null, `api_${err.status}`)

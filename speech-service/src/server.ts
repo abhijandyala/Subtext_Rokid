@@ -274,7 +274,14 @@ export async function startServer(opts: ServerOptions) {
       // The glasses' socket, plus a copy for every controller (the phone mirrors the lens from it).
       send: msg => {
         if (msg.type === 'note_spoken') entry.notes.delete(msg.note_id)
-        if (forGlasses(entry.conn, msg)) sendTo(entry.conn, msg)
+        if (forGlasses(entry.conn, msg)) {
+          sendTo(entry.conn, msg)
+          // Dec 19: a readable trace of everything the lens is told (railway logs), LENS_TRACE=off to stop.
+          if (process.env.LENS_TRACE !== 'off') {
+            const t = lensTrace(msg, entry.conn?.device?.agent_version)
+            if (t) slog(t)
+          }
+        }
         for (const k of controllers) if (k !== entry.conn) sendTo(k, msg)
       },
       log: slog,
@@ -659,6 +666,29 @@ export function drawsClock(agentVersion: string | undefined): boolean {
 }
 
 /** Whether a glasses package draws the steady next line (rokid-1.3.0 on; other agents: yes). */
+/** One readable log line for a message to the glasses, or null for the noisy ones (transcript, pauses). */
+export function lensTrace(m: ContractMessage, agent?: string): string | null {
+  const v = agent ?? 'glasses ?'
+  const q = (t: string | null | undefined) => (t == null ? '(none)' : `"${t}"`)
+  switch (m.type) {
+    case 'cue_show':
+    case 'cue_update':
+      return `[lens ${v}] ${m.type === 'cue_show' ? 'show' : 'update'} ${m.cue_id} ${m.label} | ${q(m.text)}`
+    case 'cue_clear':
+      return `[lens ${v}] clear ${m.cue_id} (${m.reason})`
+    case 'next_line':
+      return `[lens ${v}] line ${m.label} | ${q(m.text)}`
+    case 'session_clock':
+      return `[lens ${v}] clock ${m.phase} at ${Math.round(m.elapsed_ms / 1000)} s, limit ${m.time_limit_s ?? 'none'}`
+    case 'teammate_note':
+      return `[lens ${v}] note from ${m.sender.name} | ${q(m.text)}`
+    case 'service_status':
+      return `[lens ${v}] status ${m.state}`
+    default:
+      return null
+  }
+}
+
 export function drawsNextLine(agentVersion: string | undefined): boolean {
   const m = /^rokid-(\d+)\.(\d+)/.exec(agentVersion ?? '')
   return !m || Number(m[1]) > 1 || (Number(m[1]) === 1 && Number(m[2]) >= 3)

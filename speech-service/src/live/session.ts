@@ -1145,7 +1145,7 @@ export class LiveSession {
     const s = this.prepared.sections[this.resumeSection]
     const p = s && this.firstOpen(s)
     if (!s || !p || !this.isWearerSection(s)) return null
-    return { key: `resume:${p.point_id}`, kind: 'next', label: this.label('BACK TO', p.sources[0]), text: joinTitle(s.title, p.label), sources: p.sources.slice(0, 1), priority: 5, target: { point_id: p.point_id } }
+    return { key: `resume:${p.point_id}`, kind: 'next', label: this.label('BACK TO', p.sources[0]), text: this.cueLine(p, s), sources: p.sources.slice(0, 1), priority: 5, target: { point_id: p.point_id } }
   }
 
   private skippedCue(): Desired | null {
@@ -1154,7 +1154,7 @@ export class LiveSession {
       if (this.resumeSection === s.order) continue
       for (const p of s.points) {
         if (this.pointHits.has(p.point_id) || p.priority < 3 || this.offered.has(`skipped:${p.point_id}`)) continue
-        return { key: `skipped:${p.point_id}`, kind: 'recover', label: this.label('SKIPPED', p.sources[0]), text: joinTitle(s.title, p.label), sources: p.sources.slice(0, 1), priority: 5, target: { point_id: p.point_id } }
+        return { key: `skipped:${p.point_id}`, kind: 'recover', label: this.label('SKIPPED', p.sources[0]), text: this.cueLine(p, s), sources: p.sources.slice(0, 1), priority: 5, target: { point_id: p.point_id } }
       }
     }
     return null
@@ -1172,7 +1172,7 @@ export class LiveSession {
         return { key: `deferred:${deferred.id}`, kind: 'answer', label: this.label('YOUR ANSWER', p.sources[0]), text: this.answerText(p, deferred.kw), sources: p.sources.slice(0, 1), priority: 6, target: { point_id: p.point_id, question_id: deferred.id } }
       }
       const kind: CueKind = 'next'
-      return { key: `next:${p.point_id}`, kind, label: this.label('NEXT', p.sources[0]), text: joinTitle(s.title, p.label), sources: p.sources.slice(0, 1), priority: 4, target: { point_id: p.point_id } }
+      return { key: `next:${p.point_id}`, kind, label: this.label('NEXT', p.sources[0]), text: this.cueLine(p, s), sources: p.sources.slice(0, 1), priority: 4, target: { point_id: p.point_id } }
     }
     return null
   }
@@ -1300,6 +1300,14 @@ export class LiveSession {
       }
     }
     return null
+  }
+
+  /** Dec 19: NEXT, BACK TO and SKIPPED cues say the point as a sentence to say (the same line as the
+   *  steady line: your edit, your script, or the written line). Only a point with nothing but its
+   *  outline keeps the short "Title · label" form, which reads better than a stitched sentence. */
+  private cueLine(p: Point, s: Section): string {
+    const line = pointLine(this.prepared, p)
+    return line.source === 'outline' ? joinTitle(s.title, p.label) : line.text
   }
 
   /** What the steady line says for a point, a sentence to say (prep/spoken.ts pointLine): the speaker's

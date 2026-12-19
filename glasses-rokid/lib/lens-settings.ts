@@ -95,6 +95,11 @@ export function stripSlide(label: string): string {
  * shows whatever the settings say (the page sets it for a moment at Start, and when a tap or swipe
  * found nothing to act on), so the wearer sees "Listening" and knows the glasses are with them.
  */
+/** A NEXT / BACK TO / SKIPPED / SCRIPT cue whose text is a sentence (not "Title · label"). */
+export function isSentenceCue(label: string | null, cue: string): boolean {
+  return /^(NEXT|BACK TO|SKIPPED|SCRIPT)\b/.test(label ?? '') && cue.indexOf(' · ') < 0 && cue.trim().split(/\s+/).length >= 5
+}
+
 export function shapeView(view: LensView, look: LensLook, pitching: boolean, autoHidden = false, announce = false): LensView {
   let label = view.label
   let cue = view.cue
@@ -111,6 +116,10 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
     label = view.under.label
     cue = view.under.cue
     script = view.under.script
+    steady = true
+  } else if (cue !== null && isSentenceCue(label, cue)) {
+    // Dec 19: NEXT / BACK TO / SKIPPED now say a sentence to say. Draw it like the steady line
+    // (readable font, up to two rows, cut at a word) instead of compressing it like a fact.
     steady = true
   }
   if (label !== null && !look.slideLabel) label = stripSlide(label) || null

@@ -119,8 +119,9 @@ const statusRow = (live: LiveSession) => {
 }
 const timeCue = (cue_id: string, text: string) => ({ ...S, type: 'cue_show', cue_id, kind: 'timing', label: 'TIME', text, sources: [], turn_id: 1, priority: 9, recipient_presenter_id: 'p1' })
 
-test('agent version 1.4.0: the server can tell this lens draws the timer', () => {
-  assert.equal(AGENT_VERSION, 'rokid-1.4.0')
+test('agent version 1.4 or later: the server can tell this lens draws the timer', () => {
+  const m = /^rokid-1\.(\d+)\.\d+$/.exec(AGENT_VERSION)
+  assert.ok(m && Number(m[1]) >= 4, AGENT_VERSION)
 })
 
 test('no timer before the first session_clock, then time left, ticking locally each second', () => {

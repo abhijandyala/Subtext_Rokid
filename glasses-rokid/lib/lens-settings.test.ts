@@ -1,7 +1,7 @@
 // The phone's lens settings → what the cue page draws (lib/lens-settings.ts with lib/lines.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { TEXT_SIZES, defaultLook, lensClass, lensLook, shapeView, stripSlide } from './lens-settings.ts'
+import { TEXT_SIZES, defaultLook, isSentenceCue, lensClass, lensLook, shapeView, stripSlide } from './lens-settings.ts'
 import type { LensLook } from './lens-settings.ts'
 import { lensLines, pageRows } from './lines.ts'
 import { FONTS, LINE_WIDTH, SAFETY_PX, measure } from './fit.ts'
@@ -140,4 +140,18 @@ test('announce: the status shows whatever the settings say (Start, or a tap that
   // It never invents a cue: an auto-hidden one stays hidden.
   const withCue: LensView = { ...blank, label: 'NEXT', cue: 'Traction', focus: 'cue' }
   assert.equal(shapeView(withCue, quiet, true, true, true).cue, null)
+})
+
+test('Dec 19: a NEXT cue that is a sentence is drawn like the steady line, whole', () => {
+  const l = defaultLook()
+  const sentence = 'Most speakers rehearse with slides, then a judge asks about pricing on slide two.'
+  const shaped = shapeView(v({ label: 'NEXT · SLIDE 2', cue: sentence, focus: 'cue' }), l, true)
+  assert.equal(shaped.steady, true)
+  const rows = lensLines(shaped).filter(r => r.role === 'cue' || r.role === 'cue2')
+  assert.equal(rows.map(r => r.text).join(' '), sentence)
+  // The short outline form and other cue kinds keep the cue look.
+  assert.equal(isSentenceCue('NEXT · SLIDE 2', 'How it works · glasses listen'), false)
+  assert.equal(isSentenceCue('ANSWER · SLIDE 4', 'First customer came within 48 hours of launch.'), false)
+  assert.equal(isSentenceCue('BACK TO · SLIDE 3', 'Our glasses listen during the talk.'), true)
+  assert.equal(shapeView(v({ label: 'NEXT · SLIDE 2', cue: 'How it works · glasses listen', focus: 'cue' }), l, true).steady, undefined)
 })
