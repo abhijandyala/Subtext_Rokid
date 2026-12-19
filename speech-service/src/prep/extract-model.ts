@@ -40,7 +40,8 @@ Split the material into points: ideas a speaker could say independently. For eac
   rate and qualifiers exactly ("48 hours", "$30/month", "up to 30 clinics"). excerpt is the verbatim phrase holding
   the value. subject names the measure in normalized words so the same measure in another document gets the same
   subject ("paying customers this month", "time to first customer"). qualifier: actual, projected, target or other.
-Never invent values. Speaker notes are notes, not slide text. Return every point in reading order.`
+Never invent values. Speaker notes are notes, not slide text. Return every point in reading order.
+Never make a point from event names, hackathon or track labels, URLs, QR codes, footers, slide numbers, or chart axis and legend labels. Put a stat tile’s numbers in a point whose summary says what they measure.`
 
 const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim()
 

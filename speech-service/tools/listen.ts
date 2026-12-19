@@ -63,6 +63,6 @@ const margin = pct(voice, 50) / Math.max(1, enter)
 console.log(margin >= 1.5 ? `OK: your median voice is ${margin.toFixed(1)}× the start threshold` : `LOW: your median voice is only ${margin.toFixed(1)}× the start threshold; try VAD_MIN_RMS=${Math.max(100, Math.round(pct(voice, 50) / 2))} in .env`)
 const rv = result.review.review
 console.log('\n--- review ---')
-for (const [k, items] of Object.entries({ answered: rv.answered_questions, open: rv.open_questions, strength: rv.strengths, missed: rv.missed_points })) for (const it of items) console.log(`${k.padEnd(9)} ${it.text}`)
+for (const [k, items] of Object.entries({ answered: rv.answered_questions, open: rv.open_questions, strength: rv.strengths, missed: rv.missed_points, teammate: rv.teammate_missed ?? [] })) for (const it of items) console.log(`${k.padEnd(9)} ${it.text}`)
 console.log(`pauses detected: ${result.session.pauses.length} · utterances: ${finals.length}`)
 process.exit(0)

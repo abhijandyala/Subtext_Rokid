@@ -96,3 +96,25 @@ export const usableDetails = (p: Point) => p.details.filter(d => d.status === 'a
 export function allPoints(prepared: Prepared): Point[] {
   return prepared.sections.flatMap(s => s.points)
 }
+
+const FURNITURE_LABEL = /\b(hackathon|website|url|link|track|qr|contact|event)\b/i
+const URLISH = /https?:\/\/\S+|\b[\w-]+(\.[\w-]+)+\/?\S*/g
+
+/**
+ * Slide furniture: an event name, a track, a website, a QR code: words on the slide, not something to
+ * say. Prep gives such points priority 1; the review never lists them as skipped. Never true in the
+ * talk's last section, which holds the closing ask (its website line belongs to the ask).
+ */
+export function isFurniture(pt: Pick<Point, 'label' | 'priority' | 'sources'>, inLastSection: boolean): boolean {
+  if (inLastSection) return false
+  if (pt.priority <= 1) return true
+  if (FURNITURE_LABEL.test(pt.label)) return true
+  const excerpt = pt.sources[0]?.excerpt
+  if (excerpt === undefined) return false
+  const rest = excerpt
+    .replace(URLISH, ' ')
+    .replace(/\btrack \d+\b/gi, ' ')
+    .replace(/\b(19|20)\d\d\b/g, ' ')
+    .replace(/\bhackathon\b/gi, ' ')
+  return (rest.match(/\p{L}{3,}/gu) ?? []).length < 2
+}

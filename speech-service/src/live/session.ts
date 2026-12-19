@@ -59,6 +59,9 @@ export interface Utt {
   answer_window: boolean
   /** Text acted on at a pause before the recognizer finalized it. */
   settled_text?: string
+  /** The section (order) the talk was in after this utterance; unset for questions and answers.
+   *  Read by the review only: where the speaker got to, and how long each section took. */
+  section?: number
 }
 
 export interface Question {
@@ -85,7 +88,10 @@ export interface Contradiction {
   id: string
   point_id: string
   detail_id: string
+  /** As heard ("thirty per year"), for the log. */
   said: string
+  /** The full quantity said, for the review ("30/year"). */
+  said_q: Quantity
   utterance_id: string
   at_ms: number
   turn_id: number
@@ -552,6 +558,7 @@ export class LiveSession {
       const need = core.length >= 2 ? Math.max(2, Math.ceil(core.length * 0.4)) : 1
       if (overlap(core, kw) >= need || coveredNow.has(p.point_id)) this.hitPoint(p, u, 'match')
     }
+    if (!u.answer_window && !u.question) u.section = this.currentSection
 
     // Answers: covering what the question asked about, or a direct reply right after it.
     for (const q of this.questions) {
@@ -601,6 +608,8 @@ export class LiveSession {
     else this.sectionTimes.set(s.section_id, { first_ms: u.start_ms, last_ms: u.end_ms })
     if (!u.answer_window) {
       this.currentSection = Math.max(this.currentSection, s.order)
+      // A late (semantic) hit on a line already tagged: the line took the talk this far too.
+      if (u.section !== undefined) u.section = Math.max(u.section, s.order)
       if (this.resumeSection !== null && (s.order !== this.resumeSection ? s.order > this.resumeSection : !this.sectionHasOpenPoints(s.order))) this.resumeSection = null
     }
     // A judge naming the wearer's topic doesn't move their line on; a teammate in their own part does.
@@ -612,7 +621,7 @@ export class LiveSession {
 
   private recordContradiction(p: Point, d: Detail, said: Quantity, u: Utt) {
     if (this.contradictions.some(c => c.detail_id === d.detail_id && c.utterance_id === u.id)) return
-    this.contradictions.push({ id: `cx-${this.contradictions.length + 1}`, point_id: p.point_id, detail_id: d.detail_id, said: said.raw, utterance_id: u.id, at_ms: u.end_ms, turn_id: u.turn_id })
+    this.contradictions.push({ id: `cx-${this.contradictions.length + 1}`, point_id: p.point_id, detail_id: d.detail_id, said: said.raw, said_q: said, utterance_id: u.id, at_ms: u.end_ms, turn_id: u.turn_id })
     this.note(`[check] said "${said.raw}", ${d.source.ref} says ${d.text}`)
   }
 

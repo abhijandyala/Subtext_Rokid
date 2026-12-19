@@ -77,7 +77,7 @@ describe('the interruption experiment (PRD p.25)', () => {
     expect(check.text).toBe('Deck says · $30/month')
     expect(check.shown_pause).toBeDefined()
     expect(check.cleared?.reason).toBe('spoken')
-    expect(r.review.review.missed_points.some(m => m.text.includes('"30 per year"') || m.text.includes('thirty per year') || m.text.includes('30 per year'))).toBe(true)
+    expect(r.review.review.missed_points.some(m => m.kind === 'wrong' && /30/.test(m.said ?? ''))).toBe(true)
   })
 })
 

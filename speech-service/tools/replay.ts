@@ -30,9 +30,9 @@ for (const file of files) {
   })
   const r = result.review.review
   console.log('\n--- review ---')
-  for (const [k, items] of Object.entries({ strengths: r.strengths, answered: r.answered_questions, open: r.open_questions, missed: r.missed_points }))
+  for (const [k, items] of Object.entries({ strengths: r.strengths, answered: r.answered_questions, open: r.open_questions, missed: r.missed_points, teammate: r.teammate_missed ?? [] }))
     for (const it of items) console.log(`${k.padEnd(9)} ${it.text}`)
-  for (const p of r.pacing) console.log(`pacing    ${p.title}: ${p.actual_s} s${p.planned_s !== undefined ? ` (planned ${p.planned_s} s)` : ''}`)
+  for (const p of r.pacing) console.log(`pacing    ${p.title}: ${p.actual_s} s${p.planned_s !== undefined ? ` (planned ${p.planned_s} s)` : ''}${p.status ? ` · ${p.status}` : ''}`)
   const trace = opt('trace')
   if (trace) {
     mkdirSync(dirname(trace), { recursive: true })

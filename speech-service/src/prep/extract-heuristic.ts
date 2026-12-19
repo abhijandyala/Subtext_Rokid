@@ -10,13 +10,25 @@ const QUALIFIERS: Array<[RegExp, RawDetail['qualifier']]> = [
   [/\b(target|goal|aim|plan to|aiming)\b/i, 'target'],
 ]
 
-export function splitHeading(text: string): { title?: string; body: string } {
+/** `from`: the heading was written as "Heading: text" (colon) or is the unit's first line (line). */
+export function splitHeading(text: string): { title?: string; body: string; from?: 'colon' | 'line' } {
   const m = /^\s*([A-Z][^:\n.]{1,48}):\s*([\s\S]+)$/.exec(text)
-  if (m && m[1].split(/\s+/).length <= 6) return { title: m[1].trim(), body: m[2].trim() }
+  if (m && m[1].split(/\s+/).length <= 6) return { title: m[1].trim(), body: m[2].trim(), from: 'colon' }
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
-  if (lines.length > 1 && lines[0].length <= 48 && !/[.!?]$/.test(lines[0])) return { title: lines[0], body: lines.slice(1).join('\n') }
+  if (lines.length > 1 && lines[0].length <= 48 && !/[.!?]$/.test(lines[0])) return { title: lines[0], body: lines.slice(1).join('\n'), from: 'line' }
   return { body: text.trim() }
 }
+
+/** A unit headed like this is for the speaker, not the audience: no points from it. */
+const NOT_FOR_SAYING = /^(notes?|to ?do|reminder|stage( directions?)?)$/i
+const URL_ONLY = /^(https?:\/\/\S+|www\.\S+|[\w-]+(\.[\w-]+)+(\/\S*)?)$/i
+const NUMBERS_ONLY = /^[\d\s.,:;%$€£+\-–—·×/()#]*$/
+/** One money or percent figure alone on a line ("$30", "30%") is a stat tile's value, not an axis. */
+const loneFigure = (line: string) => /[%$€£]/.test(line) && (line.match(/\d+(?:[.,]\d+)*/g) ?? []).length === 1
+/** A line that is only a URL, or only numbers (a footer, a chart axis): nothing to say. */
+const junk = (line: string) => URL_ONLY.test(line.trim()) || (NUMBERS_ONLY.test(line.trim()) && !loneFigure(line))
+/** Most points one slide makes; a busy slide's sentences are merged into this many. */
+const MAX_PER_SLIDE = 3
 
 export function splitSentences(text: string): string[] {
   return text
@@ -65,9 +77,24 @@ export function extractSourceHeuristic(source: SourceUpsert): RawPoint[] {
   const out: RawPoint[] = []
   for (const unit of source.units) {
     if (!unit.readable || !unit.text.trim()) continue
-    const { title, body } = splitHeading(unit.text)
-    const sentences = splitSentences(body)
-    for (const sentence of sentences.length ? sentences : [body]) {
+    if (unit.text.trim().startsWith('[')) continue // [stage direction]
+    const head = splitHeading(unit.text)
+    if (head.title && NOT_FOR_SAYING.test(head.title)) continue
+    let { title, body } = head
+    // A slide's first line is its title only when it reads like one (2–6 words), not a stat or a name.
+    if (unit.kind === 'slide' && title && head.from === 'line') {
+      const n = title.split(/\s+/).length
+      if (n < 2 || n > 6) {
+        title = undefined
+        body = unit.text.trim()
+      }
+    }
+    const slideNo = /(\d+)\s*$/.exec(unit.ref)?.[1]
+    const sectionTitle = title ?? (unit.kind === 'slide' && slideNo ? `Slide ${slideNo}` : undefined)
+    const lines = body.split('\n').filter(l => !junk(l)).join('\n')
+    const sentences = splitSentences(lines).filter(x => !junk(x))
+    const points: RawPoint[] = []
+    for (const sentence of sentences.length ? sentences : lines.trim() ? [lines.trim()] : []) {
       const quantities = extractQuantities(sentence).filter(q => !q.negated)
       const kw = keywords(sentence)
       const titleKw = title ? keywords(title) : []
@@ -81,12 +108,12 @@ export function extractSourceHeuristic(source: SourceUpsert): RawPoint[] {
         qualifier: qualifierOf(sentence),
         excerpt: sentence,
       }))
-      out.push({
+      points.push({
         source_id: source.source_id,
         revision: source.revision,
         unit_ref: unit.ref,
         unit_kind: unit.kind,
-        section_title: title,
+        section_title: sectionTitle,
         label,
         summary: sentence.replace(/\s+/g, ' ').slice(0, 160),
         excerpt: sentence,
@@ -95,6 +122,27 @@ export function extractSourceHeuristic(source: SourceUpsert): RawPoint[] {
         priority: quantities.length > 0 ? 3 : 2,
       })
     }
+    out.push(...(unit.kind === 'slide' ? mergeInto(points, MAX_PER_SLIDE) : points))
+  }
+  return out
+}
+
+/** Consecutive points merged into at most `max`: the first one's label, the sentences joined. */
+function mergeInto(points: RawPoint[], max: number): RawPoint[] {
+  if (points.length <= max) return points
+  const out: RawPoint[] = []
+  for (let g = 0; g < max; g++) {
+    const part = points.slice(Math.floor((g * points.length) / max), Math.floor(((g + 1) * points.length) / max))
+    const [first] = part
+    const text = part.map(p => p.excerpt.replace(/\s+/g, ' ').trim()).join(' ')
+    out.push({
+      ...first,
+      summary: text.length <= 240 ? text : `${text.slice(0, 240).replace(/\s+\S*$/, '')}…`,
+      excerpt: text,
+      details: part.flatMap(p => p.details),
+      keywords: [...new Set(part.flatMap(p => p.keywords))],
+      priority: Math.max(...part.map(p => p.priority)),
+    })
   }
   return out
 }

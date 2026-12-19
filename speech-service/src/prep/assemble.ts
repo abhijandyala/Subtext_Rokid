@@ -3,7 +3,7 @@
 // every cue and conflict ID stable.
 import type { CorrectionConfirmed, SourceRef, SourceUpsert, TalkUpsert } from '../contract'
 import { extractQuantities, formatQuantity, jaccard, keywords, kindsComparable, oneLine, overlap, quantitiesEquivalent, slug, type Quantity } from '../text/normalize'
-import type { Conflict, Detail, Point, Prepared, RawDetail, RawPoint, Section } from './model'
+import { isFurniture, type Conflict, type Detail, type Point, type Prepared, type RawDetail, type RawPoint, type Section } from './model'
 
 export interface AssembleInput {
   talk_id: string
@@ -338,6 +338,9 @@ function buildSections(ordered: SourceUpsert[], tagged: Tagged[], talk: TalkUpse
     s.order = i
     s.keywords = [...new Set([...keywords(s.title), ...s.points.flatMap(p => p.keywords)])]
     for (const p of s.points) p.order = order++
+    // Slide furniture (event name, track, website) is not a point to say: lowest priority. Before the
+    // closing-ask rule, so a closing ask keeps its priority 3.
+    for (const p of s.points) if (isFurniture(p, i === kept.length - 1)) p.priority = 1
     if (isCloseSection(s.title)) for (const p of s.points) p.priority = Math.max(p.priority, 3)
   })
   assignPresenters(kept, talk)
