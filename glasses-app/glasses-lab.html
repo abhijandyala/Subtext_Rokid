@@ -9,7 +9,8 @@ const q = new URLSearchParams(location.search)
 const live = q.has('live')
 heroSnapshots(!live)
 heroLabAngle(Number(q.get('a') ?? 0.62), Number(q.get('h') ?? 1))
-const h = glassesHero({ size: 'large', spin: live })
+// &pose=held shows the hand holding them; &scene=laptop adds the laptop behind.
+const h = glassesHero({ size: 'large', spin: live, pose: q.get('pose') ?? undefined, scene: q.get('scene') ?? undefined, laptopScreen: q.has('scene') ? 'connect' : undefined })
 // &zoom=2 draws it twice the size, scrolled to &sx=,&sy= (0 to 1), for a close look at a detail.
 const zoom = Number(q.get('zoom') ?? 1)
 h.style.height = 100 * zoom + 'vh'; h.style.width = 100 * zoom + 'vw'
