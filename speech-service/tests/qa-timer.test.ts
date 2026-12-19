@@ -257,9 +257,10 @@ describe('fast answers from the materials', () => {
     expect(input.materials.some(p => p.sources.some(s => s.excerpt?.includes('30 paying customers')))).toBe(true) // the script's sentences too
     expect(input.context.map(c => c.text).slice(-2)).toEqual(['Our ask is two introductions to clinic networks.', 'Thank you. Happy to take any questions.']) // Dec 19: more of the conversation goes too
     expect(input.context.length).toBeGreaterThan(2)
-    const keyword = shows(r).find(s => s.text === 'First customer · 48 hours')!
-    const up = updates(r).find(u => u.cue_id === keyword.cue_id)!
-    expect(up).toMatchObject({ kind: 'answer', label: 'ANSWER · SLIDE 3', text: 'Our first customer came within 48 hours, paying $30 per month.' })
+    // Dec 19: the answer waits for the model (it came in time), so the lens never shows the deck
+    // line first and rewrites it a second later.
+    expect(shows(r).some(s => s.text === 'First customer · 48 hours')).toBe(false)
+    expect(shows(r).find(s => s.text === 'Our first customer came within 48 hours, paying $30 per month.')).toMatchObject({ kind: 'answer', label: 'ANSWER · SLIDE 3' })
     const q2 = asked(r).filter(q => q.question_id === 'q-2')
     expect(q2.map(q => [q.answer_source, q.forward])).toEqual([['materials', false], ['ai', false]])
     expect(q2[0].answer).toBe('First customer · 48 hours')

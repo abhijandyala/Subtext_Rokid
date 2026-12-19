@@ -125,6 +125,8 @@ export interface CueRecord {
   created_ms: number
   shown_pause?: string
   shown_ms?: number
+  /** Dec 19: when it became visible on the lens (audio ms), for the minimum reading time. */
+  seen_ms?: number
   dismissed_pause?: string
   /** When the wearer hid it (audio ms); hidden counts toward the minimum gap. */
   dismissed_ms?: number
@@ -258,6 +260,7 @@ export class LiveSession {
    *  a question, by the wearer or by a teammate in their own part. A skipped point stays behind (the
    *  SKIPPED cue's job), as a prompter follows the reader rather than waiting for every line. */
   private linePos = -1
+  private farHit: { utterance_id: string; section: number; pending: Array<{ p: Point; via: Hit['via'] }> } | null = null
   private currentPause: string | null = null
   private cooldown = new Map<string, number>()
   private offered = new Set<string>()
@@ -353,6 +356,10 @@ export class LiveSession {
     this.audioMs = this.expectedMs
     if (this.audioMs - this.clockAt >= CLOCK_RESYNC_MS) this.sendClock()
     this.tickOverTime()
+    if (this.recheckAt !== null && this.audioMs >= this.recheckAt) {
+      this.recheckAt = null
+      this.plan()
+    }
     this.hints.push({ at: atMs, dur: durMs, role: f.speakerRole })
     if (this.hints.length > 3000) this.hints.splice(0, 1000)
     const flags = this.vad.classify(f.pcm)
@@ -417,6 +424,7 @@ export class LiveSession {
       if (!cue.shown_pause) {
         cue.shown_pause = pause_id
         cue.shown_ms = ev.atMs
+        cue.seen_ms ??= ev.atMs
         this.note(`[lens] ${cue.label} / ${cue.text}`)
       }
       this.offered.add(cue.key)
@@ -523,10 +531,17 @@ export class LiveSession {
     if (!this.steadyLine() || this.ended || this.phase === 'qa' || u.speaker === 'other') return
     const at = this.linePointNow()
     if (!at) return
+    const said = keywords(spoken(u))
     const core = this.core.get(at.p.point_id) ?? []
-    if (!core.length) return
     const need = core.length >= 2 ? Math.max(2, Math.ceil(core.length * 0.6)) : 1
-    if (overlap(core, keywords(spoken(u))) < need) return
+    // Dec 19: also track the sentence on the lens itself, word by word as the recognizer hears it.
+    // Most of its words said, or its last words said with a fair share of the rest, means the
+    // wearer has finished it: move on now, before the recognizer closes the sentence.
+    const line = keywords(pointLine(this.prepared, at.p).text)
+    const got = overlap(line, said)
+    const tail = line.length >= 3 && line.slice(-2).every(w => said.includes(w))
+    const onLine = line.length >= 2 && (got >= Math.max(2, Math.ceil(line.length * 0.6)) || (tail && got >= Math.ceil(line.length * 0.4)))
+    if (!onLine && (!core.length || overlap(core, said) < need)) return
     this.hitPoint(at.p, u, 'match')
     this.plan()
   }
@@ -742,6 +757,19 @@ export class LiveSession {
 
   private hitPoint(p: Point, u: Utt, via: Hit['via']) {
     const s = this.sectionById.get(p.section_id)!
+    // Dec 19 device test: "five systems across four teams" (slide 3) matched slide 9 and the line
+    // jumped six slides. A hit more than one slide ahead moves the talk only once a second,
+    // separate sentence lands there too.
+    if (!u.answer_window && via !== 'semantic' && s.order > this.currentSection + 1 && this.pointHits.size > 0) {
+      const j = this.farHit
+      if (!j || j.utterance_id === u.id || s.order < j.section) {
+        if (!j || j.utterance_id !== u.id || s.order < j.section) this.note(`[jump?] ${s.title} · ${p.label}: waiting for a second sentence there`)
+        this.farHit = { utterance_id: u.id, section: s.order, pending: [...(j && j.utterance_id === u.id ? j.pending : []), { p, via }] }
+        return
+      }
+      this.farHit = null
+      for (const x of j.pending) this.hitPoint(x.p, this.utts.get(j.utterance_id) ?? u, x.via)
+    }
     const t = this.sectionTimes.get(s.section_id)
     if (t) t.last_ms = Math.max(t.last_ms, u.end_ms)
     else this.sectionTimes.set(s.section_id, { first_ms: u.start_ms, last_ms: u.end_ms })
@@ -782,6 +810,11 @@ export class LiveSession {
   private openQuestion(u: Utt) {
     if (this.questions.some(q => q.utterance_id === u.id)) return
     const text = u.asked ?? spoken(u)
+    // "Drive?" on its own is a mis-heard tail, not a question to answer (Dec 19 device test).
+    if (text.split(/\s+/).filter(Boolean).length < 3) {
+      this.note(`[question] ignored, too short: "${text}"`)
+      return
+    }
     const kw = keywords(text)
     const scored = this.points
       .map(p => ({ p, score: overlap(p.keywords, kw) + (usableDetails(p).length ? 0.1 : 0) }))
@@ -1142,6 +1175,12 @@ export class LiveSession {
       const from = q.ai_answer.point_id ? this.pointById.get(q.ai_answer.point_id) : undefined
       return { key, kind: 'answer', label: q.ai_answer.web ? 'ANSWER · WEB' : this.label('ANSWER', from?.sources[0]), text: q.ai_answer.text, sources: from ? from.sources.slice(0, 1) : [], priority: 8, target: { question_id: q.id, ...(from ? { from_point_id: from.point_id } : {}) } }
     }
+    // The model answers in 1 to 2 s: wait for it (up to AI_WAIT_MS) rather than show a deck line
+    // first and rewrite it a second later.
+    if (q.ai === 'pending' && this.audioMs - q.asked_ms < AI_WAIT_MS) {
+      this.recheck(q.asked_ms + AI_WAIT_MS)
+      return null
+    }
     const p = this.keywordPoint(q)
     if (p) {
       return { key, kind: 'answer', label: this.label('ANSWER', p.sources[0]), text: this.answerText(p, q.kw), sources: p.sources.slice(0, 1), priority: 8, target: { question_id: q.id, from_point_id: p.point_id } }
@@ -1468,7 +1507,17 @@ export class LiveSession {
       if (cur && !cur.shown_pause) this.clear(cur, 'superseded')
       return
     }
+    // Dec 19 device test: answers and lines swapped every second or two. A cue on the lens stays at
+    // least MIN_READ_MS before anything else takes its place; the plan runs again when it may.
+    const seen = cur && !cur.cleared ? cur.seen_ms : undefined
+    const urgent = want.kind === 'answer' && cur?.kind !== 'answer' // a question outranks a reminder
+    if (cur && seen !== undefined && cur.key !== want.key && !urgent && this.audioMs - seen < MIN_READ_MS) {
+      this.recheck(seen + MIN_READ_MS)
+      return
+    }
     if (cur && cur.key === want.key) {
+      // An answer the wearer is already reading keeps its words (no rewrite mid-sentence).
+      if (cur.kind === 'answer' && seen !== undefined) return
       if (cur.turn_id !== this.turn) {
         if (!cur.shown_pause || atPause) {
           this.clear(cur, 'superseded')
@@ -1488,6 +1537,12 @@ export class LiveSession {
     // attached when the cue arrives inside a pause that is already open (contract §6.1).
     this.show(want, 'main', atPause ? undefined : (this.currentPause ?? undefined))
     if (now && !this.currentPause) this.openPauseNow()
+  }
+
+  private recheckAt: number | null = null
+  /** Plan again at this point on the audio timeline (the earliest asked for wins). */
+  private recheck(atMs: number) {
+    this.recheckAt = this.recheckAt === null ? atMs : Math.min(this.recheckAt, atMs)
   }
 
   /** Dec 19: the lens shows held cues only at a pause. An answer can't wait for one (the wearer
@@ -1512,6 +1567,7 @@ export class LiveSession {
     if (cue && !cue.cleared && !cue.shown_pause) {
       cue.shown_pause = pause_id
       cue.shown_ms = at
+      cue.seen_ms ??= at
       this.note(`[lens] ${cue.label} / ${cue.text} (shown now: an answer)`)
       this.offered.add(cue.key)
     }
@@ -1604,7 +1660,7 @@ export class LiveSession {
   // -------------------------------------------------------------------------
 
   private show(want: Desired, slot: 'main' | 'status', pause_id?: string) {
-    const cue: CueRecord = { ...want, label: oneLine(want.label), text: oneLine(want.text), cue_id: `c-${++this.cueN}`, turn_id: this.turn, slot, created_ms: this.audioMs }
+    const cue: CueRecord = { ...want, label: oneLine(want.label), text: oneLine(want.text), cue_id: `c-${++this.cueN}`, turn_id: this.turn, slot, created_ms: this.audioMs, ...(pause_id ? { seen_ms: this.audioMs } : {}) }
     this.cues.push(cue)
     if (slot === 'main') this.main = cue
     else this.status = cue
@@ -1737,6 +1793,10 @@ export class LiveSession {
 
 /** What was said, without "um" and "uh": all matching reads this; the transcript keeps the fillers. */
 const spoken = (u: Utt) => stripFillers(u.text)
+/** A cue on the lens stays this long before another takes its place (audio ms). */
+export const MIN_READ_MS = 6000
+/** How long an answer waits for the model before the deck's own line goes up instead. */
+export const AI_WAIT_MS = 2500
 /** A web answer: one line, no links, not too long. */
 function webCheck(raw: string | null | undefined): { ok: true; text: string } | { ok: false; why: string } {
   let text = oneLine(raw ?? '').replace(/^["“'‘]+|["”'’]+$/g, '').replace(/\s*[—–]\s*/g, ', ').trim()

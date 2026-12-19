@@ -84,3 +84,13 @@ describe('older glasses packages and the next line (Dec 19)', () => {
     expect(drawsNextLine(undefined)).toBe(true)
   })
 })
+
+describe('Dec 19: the line keeps pace with the speaker', () => {
+  it('moves on from the words heard so far, before the recognizer closes the sentence', async () => {
+    const s = script('run-a')
+    const r = await runReplay(s, { settings: settings('always') })
+    const sent = lines(r).slice(1).map(l => l.t_ms)
+    const mid = sent.filter(t => s.lines.some(l => !l.speaker && t > (l.at + 0.3) * 1000 && t < (l.at + l.dur) * 1000))
+    expect(mid.length).toBeGreaterThan(0)
+  })
+})
