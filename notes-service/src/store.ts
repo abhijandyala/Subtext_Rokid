@@ -327,6 +327,13 @@ const presenterOf = (r: PresenterRow): Presenter => ({ ...r, wears_glasses: r.we
 type SourceRow = Omit<Source, 'active'> & { active: number }
 const sourceOf = (r: SourceRow): Source => ({ ...r, active: r.active === 1 })
 
+/**
+ * A live session that started longer ago than this was abandoned (never ended): the phone
+ * stops calling it running, and it can be deleted. Keep in step with ABANDONED_AFTER_MS in
+ * glasses-app/src/phone/review.ts.
+ */
+export const ABANDONED_AFTER_MS = 6 * 3_600_000
+
 /** Our note ID: one Telegram message is one note, whatever happens to it later. */
 export const noteIdFor = (chatId: number, messageId: number) => `tg-${chatId}-${messageId}`
 
@@ -532,15 +539,24 @@ export class Store {
     return this.one<Session>("SELECT * FROM sessions WHERE talk_id = ? AND state = 'live' ORDER BY started_at DESC LIMIT 1", talkId)
   }
 
+  /** A session that still runs: live, and not abandoned (started more than ABANDONED_AFTER_MS ago). */
+  isRunning(s: Pick<Session, 'state' | 'started_at'>): boolean {
+    return s.state === 'live' && this.now() - s.started_at <= ABANDONED_AFTER_MS
+  }
+
   /**
    * Privacy (T9, section 3's delete): remove an ended session's notes, revisions
-   * and delivery log. A live session can't be deleted.
+   * and delivery log. A live session can't be deleted, unless it was abandoned
+   * (never ended, started more than ABANDONED_AFTER_MS ago): that one is ended first, then deleted.
    */
   deleteSession(sessionId: string): 'deleted' | 'live' | 'unknown' {
     return this.tx(() => {
       const s = this.getSession(sessionId)
       if (!s) return 'unknown'
-      if (s.state === 'live') return 'live'
+      if (s.state === 'live') {
+        if (this.isRunning(s)) return 'live'
+        this.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE session_id = ?", this.now(), sessionId)
+      }
       const ids = `SELECT note_id FROM notes WHERE session_id = ?`
       this.run(`DELETE FROM delivery_events WHERE note_id IN (${ids})`, sessionId)
       this.run(`DELETE FROM note_revisions WHERE note_id IN (${ids})`, sessionId)
@@ -552,11 +568,11 @@ export class Store {
   }
 
   /** Delete a talk and everything kept for it (material, decisions, sessions, notes, reviews, Telegram links).
-   *  Refused while one of its sessions is live. */
+   *  Refused while one of its sessions is live; an abandoned live session doesn't count. */
   deleteTalk(talkId: string): 'deleted' | 'live' | 'unknown' {
     return this.tx(() => {
       if (!this.getTalk(talkId)) return 'unknown'
-      if (this.one('SELECT 1 AS x FROM sessions WHERE talk_id = ? AND state = ?', talkId, 'live')) return 'live'
+      if (this.one('SELECT 1 AS x FROM sessions WHERE talk_id = ? AND state = ? AND started_at >= ?', talkId, 'live', this.now() - ABANDONED_AFTER_MS)) return 'live'
       const sessions = 'SELECT session_id FROM sessions WHERE talk_id = ?'
       const notes = `SELECT note_id FROM notes WHERE session_id IN (${sessions})`
       this.run(`DELETE FROM delivery_events WHERE note_id IN (${notes})`, talkId)

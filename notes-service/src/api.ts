@@ -114,7 +114,8 @@ export function phoneApi(opts: ApiOptions) {
       /^\/talks\/([\w.:-]{1,64})$/,
       async m => {
         talkOr404(m[1])
-        if (store.listSessions(m[1]).some(s => s.state === 'live')) throw new HttpFail(409, 'this talk is running: end it first')
+        const sessions = store.listSessions(m[1])
+        if (sessions.some(s => store.isRunning(s) || glasses.runsSession(s.session_id))) throw new HttpFail(409, 'this talk is running: end it first')
         if (store.speakerLink(m[1])) await opts.speaker?.unlinkFromPhone(m[1]).catch(() => false)
         for (const s of store.listSources(m[1])) if (store.removeSource(s.source_id)) opts.prep.sourceChanged(s.source_id)
         const r = store.deleteTalk(m[1])
@@ -354,11 +355,12 @@ export function phoneApi(opts: ApiOptions) {
       /^\/sessions\/([\w.:-]{1,64})\/notion$/,
       async m => {
         const session = store.getSession(m[1])
-        if (!session) throw new HttpFail(404, 'unknown session')
+        if (!session) throw new HttpFail(404, 'This pitch isn’t on the server any more.')
         const review = store.getReview(m[1])
-        if (!review) throw new HttpFail(409, 'the review isn’t here yet')
-        const title = `Debrief · ${store.getTalk(session.talk_id)?.title ?? session.talk_id} · ${new Date(session.started_at).toISOString().slice(0, 16).replace('T', ' ')}`
-        const page = await toNotion(title, debriefBlocks(review.body, store.listNotes(m[1])))
+        if (!review) throw new HttpFail(409, 'The review isn’t ready yet.')
+        const title = `Pitch review · ${store.getTalk(session.talk_id)?.title ?? session.talk_id} · ${new Date(session.started_at).toISOString().slice(0, 16).replace('T', ' ')}`
+        const duration_ms = session.ended_at === null ? undefined : session.ended_at - session.started_at
+        const page = await toNotion(title, debriefBlocks(review.body, store.listNotes(m[1]), { duration_ms }))
         log(`[api] debrief for ${m[1]} saved to Notion`)
         return [201, page]
       },
@@ -512,9 +514,11 @@ export function phoneApi(opts: ApiOptions) {
       'DELETE',
       /^\/sessions\/([\w.:-]{1,64})$/,
       m => {
+        // A pitch the glasses still run is never deleted, however old (the 6 h abandoned rule is for the database only).
+        if (glasses.runsSession(m[1])) throw new HttpFail(409, 'This pitch is still running. End it on the glasses first.')
         const r = store.deleteSession(m[1])
         if (r === 'unknown') throw new HttpFail(404, 'unknown session')
-        if (r === 'live') throw new HttpFail(409, 'end the session first')
+        if (r === 'live') throw new HttpFail(409, 'This pitch is still running. End it on the glasses first.')
         log(`[api] session ${m[1]} deleted`)
         return [204, null]
       },
@@ -527,7 +531,7 @@ export function phoneApi(opts: ApiOptions) {
     return { ...t, created_at: iso(t.created_at) }
   }
   async function toNotion(title: string, blocks: ReturnType<typeof debriefBlocks>) {
-    if (!opts.notion) throw new HttpFail(503, 'Notion isn’t set up: add NOTION_TOKEN and NOTION_PARENT_PAGE_ID to notes-service/.env')
+    if (!opts.notion) throw new HttpFail(503, 'Notion isn’t connected yet.')
     try {
       return await createPage(opts.notion, title, blocks)
     } catch (err) {

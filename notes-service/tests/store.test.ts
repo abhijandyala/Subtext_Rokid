@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { noteIdFor, Store } from '../src/store.ts'
+import { ABANDONED_AFTER_MS, noteIdFor, Store } from '../src/store.ts'
 
 const dirs: string[] = []
 const tempDb = () => {
@@ -183,5 +183,34 @@ describe('Store: survives restarts', () => {
     expect(notes.filter(n => n.state === 'delivered')).toHaveLength(10)
     expect(after.counts().delivery_events).toBe(20 + 20 + 10)
     after.close()
+  })
+})
+
+describe('Store: abandoned pitches (never ended, started more than 6 h ago)', () => {
+  const at = (now: { t: number }) => {
+    const store = new Store(':memory:', () => now.t)
+    store.upsertTalk('talk-1', 'Pitch')
+    store.startSession('s-1', 'talk-1')
+    return store
+  }
+  it('deletes a live session once it is past ABANDONED_AFTER_MS, but not before', () => {
+    const now = { t: 1_000_000 }
+    const store = at(now)
+    now.t += ABANDONED_AFTER_MS - 60_000
+    expect(store.deleteSession('s-1')).toBe('live')
+    expect(store.isRunning(store.getSession('s-1')!)).toBe(true)
+    now.t += 2 * 60_000
+    expect(store.isRunning(store.getSession('s-1')!)).toBe(false)
+    expect(store.deleteSession('s-1')).toBe('deleted')
+    expect(store.getSession('s-1')).toBeUndefined()
+  })
+  it('deletes a talk whose only live session was abandoned, but not one still running', () => {
+    const now = { t: 1_000_000 }
+    const store = at(now)
+    expect(store.deleteTalk('talk-1')).toBe('live')
+    now.t += ABANDONED_AFTER_MS + 1
+    expect(store.deleteTalk('talk-1')).toBe('deleted')
+    expect(store.getTalk('talk-1')).toBeUndefined()
+    expect(ABANDONED_AFTER_MS).toBe(6 * 3_600_000)
   })
 })

@@ -45,12 +45,12 @@ describe('P12 Save to Notion', () => {
     const [create, append] = notion.got
     expect(create).toMatchObject({ method: 'POST', path: '/v1/pages', headers: { authorization: 'Bearer secret_test', 'notion-version': '2026-03-11' } })
     expect(create.body.parent).toEqual({ type: 'page_id', page_id: 'abc123' })
-    expect(create.body.properties.title.title[0].text.content).toMatch(/^Debrief · Speaking cues · pitch · /)
+    expect(create.body.properties.title.title[0].text.content).toMatch(/^Pitch review · Speaking cues · pitch · /)
     expect(create.body.children).toHaveLength(100)
     const texts = (bs: Array<Record<string, any>>) => bs.map(b => b[b.type].rich_text.map((t: any) => t.text.content).join(''))
-    expect(texts(create.body.children)).toEqual(expect.arrayContaining(['00:19 · You gave the price at 00:19.', 'The ask: 00:12 of 00:30 planned', 'Audio missing: 00:22–00:25. Not filled in from your material.', '00:00 · Not sure who · Line 0']))
+    expect(texts(create.body.children)).toEqual(expect.arrayContaining(['What went well', '0:19 · You gave the price at 00:19.', 'Time by section', 'The ask: 12 s of 30 s (in time)', '0:22 · No audio for 3 s · Mic stopped.', '0:00 · Line 0']))
     expect(append).toMatchObject({ method: 'PATCH', path: '/v1/blocks/page-1/children' })
-    expect(texts(append.body.children).at(-1)).toBe('04:58 · Not sure who · Line 149')
+    expect(texts(append.body.children).slice(-2)).toEqual(['4:58 · Line 149', 'Subtext never fills a gap with guesses from your slides.'])
   })
 
   it('saves the decided facts; says plainly when Notion isn’t set up or refuses', async () => {
@@ -63,7 +63,7 @@ describe('P12 Save to Notion', () => {
 
     const off = await running()
     expect((await call(off, 'GET', '/notion')).json).toEqual({ configured: false })
-    expect((await call(off, 'POST', '/talks/talk-demo/notion/facts')).json.error).toMatch(/NOTION_TOKEN/)
+    expect((await call(off, 'POST', '/talks/talk-demo/notion/facts')).json.error).toBe('Notion isn’t connected yet.')
   })
 
   it('takes the parent page as a pasted link', () => {
