@@ -6,11 +6,12 @@
 // opacity 40/60/100 % of #40ff5e (docs/rokid/aiui-notes.md, Q3 Colours;
 // docs/rokid/step2-lens-spec.md, Part 2 Look). Every line is fitted to the
 // 456 px lens line by lib/fit.ts, which keeps numbers, negations and qualifiers.
-import { FONTS, LINE_WIDTH, fitLine, measure } from './fit.ts'
+import { FONTS, LINE_WIDTH, fitLine, measure, wrapRows } from './fit.ts'
 import type { FitKind, FontSet, LensFont } from './fit.ts'
 import type { LensView } from './view.ts'
 
-export type LineRole = 'label' | 'cue' | 'mate' | 'status'
+/** cue2: the steady next line's second row. */
+export type LineRole = 'label' | 'cue' | 'cue2' | 'mate' | 'status'
 
 /** Opacity steps of #40ff5e. Rokid keeps visible content at 40 % or more. */
 export type Opacity = 100 | 60 | 40
@@ -26,6 +27,8 @@ export interface LensLine {
   check: boolean
   /** Status that needs attention ("Time up …", "Mic disconnected"): bold. */
   bold: boolean
+  /** The steady next line (a row of it): drawn in the line font, not the cue's monospace. */
+  steady?: boolean
   /** Hidden by a tap. The page keeps the line out of view but recall can bring it back. */
   hidden: boolean
   /** Status line only: "1 hidden" / "2 hidden" while a tap has hidden lines (review decision 2). */
@@ -121,7 +124,13 @@ export function lensLines(view: LensView, hidden: Hidden = NOTHING_HIDDEN, opts:
     // The label belongs to the cue: it hides with it. A label with no cue stays.
     lines.push(line('label', compactLabel(view.label), 'label', fonts.label, op(60), { hidden: hasCue && hidden.cue }))
   }
-  if (hasCue) {
+  if (hasCue && view.steady) {
+    // The steady next line: the wearer's words in a readable sans-serif, over up to two rows.
+    const rows = wrapRows(view.cue!, fonts.line, 2)
+    rows.forEach((text, i) => {
+      lines.push({ role: i === 0 ? 'cue' : 'cue2', text, full: view.cue!, opacity: 100, check: false, bold: false, hidden: hidden.cue, steady: true })
+    })
+  } else if (hasCue) {
     const check = present(view.label) && /^CHECK\b/.test(view.label)
     // An honest "no figure" answer must not read as a number (spec, Part 2).
     const dim = mateFocused || NO_FIGURE.test(view.cue!)
@@ -182,7 +191,7 @@ export interface PageRow {
   markerCls: string
 }
 
-const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', mate: 'mate', status: 'status' }
+const SIZE_FONT: Record<LineRole, 'label' | 'cue' | 'mate' | 'status'> = { label: 'label', cue: 'cue', cue2: 'cue', mate: 'mate', status: 'status' }
 
 /** The rows the page draws: hidden lines are left out, the order is kept. Pass the same
  *  fonts and brightness as to lensLines(). */
@@ -191,13 +200,13 @@ export function pageRows(lines: LensLine[], fonts: FontSet = FONTS, bright = fal
     .filter(l => !l.hidden)
     .map(l => ({
       key: l.role,
-      cls: [l.role, `op-${l.opacity}`, l.check ? 'check' : '', l.bold ? 'bold' : ''].filter(Boolean).join(' '),
+      cls: [l.steady ? 'steady' : l.role, `op-${l.opacity}`, l.check ? 'check' : '', l.bold ? 'bold' : ''].filter(Boolean).join(' '),
       text: l.text,
       mate: l.role === 'mate',
       marker: l.marker ?? '',
       sender: l.sender ?? '',
       body: l.body ?? '',
-      size: `px${fonts[SIZE_FONT[l.role]].px}`,
+      size: `px${l.steady ? fonts.line.px : fonts[SIZE_FONT[l.role]].px}`,
       whoCls: `op-${bright ? brighter(60) : 60}`,
       markerCls: `op-${bright ? brighter(40) : 40}`,
     }))

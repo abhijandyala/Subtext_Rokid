@@ -9,11 +9,12 @@ describe('scriptLine', () => {
     expect(scriptLine('We help speakers keep their place. Most speakers rehearse with slides.')).toBe('We help speakers keep their place.')
   })
   it('cuts a long sentence at a word, not on a small word, and marks the cut', () => {
-    const line = scriptLine('Most speakers rehearse with slides, then a judge asks about pricing on slide two.')
+    // Most sentences fit two lens rows whole.
+    expect(scriptLine('Most speakers rehearse with slides, then a judge asks about pricing on slide two.')).toBe('Most speakers rehearse with slides, then a judge asks about pricing on slide two.')
+    const line = scriptLine('Our glasses listen during the talk and offer a few words when the room falls quiet, and the speaker decides how to say the rest of it.')
     expect(line.length).toBeLessThanOrEqual(SCRIPT_LINE_MAX)
     expect(line.endsWith('…')).toBe(true)
-    expect(line).toBe('Most speakers rehearse with slides…')
-    expect(scriptLine('Our glasses listen during the talk and offer a few words when the room falls quiet.')).toBe('Our glasses listen during the talk and offer…')
+    expect(line).toBe('Our glasses listen during the talk and offer a few words when the room falls quiet…')
   })
   it('tidies spaces and line breaks', () => {
     expect(scriptLine('  We are asking\nfor two   introductions. ')).toBe('We are asking for two introductions.')

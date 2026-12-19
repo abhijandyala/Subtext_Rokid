@@ -30,6 +30,9 @@ export interface LensView {
   /** The cue line is the wearer's own script sentence: fitted like a note (cut at a word, with "…"),
    *  never compressed or reworded. */
   script?: boolean
+  /** The cue's place holds the steady next line, not a cue: drawn in the readable line font over
+   *  up to two rows (lib/lines.ts). */
+  steady?: boolean
 }
 
 export interface SteadyLine {

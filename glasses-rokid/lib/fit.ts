@@ -30,7 +30,8 @@ export interface LensFont {
   weight: 400 | 600 | 700
 }
 
-export type FontSet = Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold', LensFont>
+/** `line`: the steady next line (Dec 19), a readable sans-serif over up to two rows. */
+export type FontSet = Record<'cue' | 'label' | 'mate' | 'status' | 'statusBold' | 'line', LensFont>
 
 /** The fonts the cue page uses at the normal text size (docs/rokid/aiui-notes.md, Q3 Fonts and
  *  sizes). lib/lens-settings.ts has the larger sizes. */
@@ -40,6 +41,7 @@ export const FONTS: FontSet = {
   mate: { family: 'sans-serif', px: 15, weight: 400 },
   status: { family: 'sans-serif', px: 13, weight: 400 },
   statusBold: { family: 'sans-serif', px: 13, weight: 600 },
+  line: { family: 'sans-serif', px: 22, weight: 600 },
 }
 
 // Advance widths in thousandths of an em for ASCII 32–126, measured in
@@ -315,6 +317,75 @@ export function fitLine(input: string, kind: FitKind, font: LensFont, opts: FitO
   let cut = render(segs)
   while (cut.length > 1 && !fits(cut + ELLIPSIS)) cut = cut.slice(0, -1)
   return done(prefix + cut.trimEnd() + ELLIPSIS, true)
+}
+
+/** The steady next line over at most `rows` rows: whole words, the wearer's words in their
+ *  order. Words that don't fit end the last row with "…", cut at a word. Never reworded. */
+export function wrapRows(input: string, font: LensFont, rows = 2, width = LINE_WIDTH): string[] {
+  const limit = width - SAFETY_PX
+  const size = (t: string) => measure(t, font)
+  const words = tidy(input).split(' ').filter(Boolean)
+  const out: string[] = []
+  let i = 0
+  while (i < words.length && out.length < rows) {
+    let row = words[i]
+    i++
+    // A single word wider than the line: cut it, it is all we can do.
+    if (size(row) > limit) {
+      while (row.length > 1 && size(row + ELLIPSIS) > limit) row = row.slice(0, -1)
+      out.push(row + ELLIPSIS)
+      return out
+    }
+    while (i < words.length && size(`${row} ${words[i]}`) <= limit) row = `${row} ${words[i++]}`
+    out.push(row)
+  }
+  if (i < words.length && out.length) {
+    // More words than rows. Earlier rows don't end on a small word (it moves down), and the last
+    // row ends with "…" after a real word: "… pricing…", never "… pricing on…".
+    const weak = (w: string) => ROW_END_WEAK.has(w.toLowerCase().replace(/[^a-z']/g, ''))
+    let used = 0
+    for (let r = 0; r < out.length - 1; r++) {
+      const ws = out[r].split(' ')
+      while (ws.length > 2 && weak(ws[ws.length - 1])) ws.pop()
+      out[r] = ws.join(' ')
+      used += ws.length
+    }
+    const rest = words.slice(used)
+    let cut: string | null = null
+    for (let n = rest.length - 1; n >= 1 && cut === null; n--) {
+      const ws = rest.slice(0, n)
+      while (ws.length > 1 && weak(ws[ws.length - 1])) ws.pop()
+      const candidate = ws.join(' ').replace(/[ ·,;:]+$/, '') + ELLIPSIS
+      if (size(candidate) <= limit) cut = candidate
+    }
+    out[out.length - 1] = cut ?? out[out.length - 1]
+    return out
+  }
+  return out.length === 2 ? balanceTwo(words, limit, size) ?? out : out
+}
+
+/** Small words a row shouldn't end on: "… place when a / question …" reads as broken. */
+const ROW_END_WEAK = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'that', 'our', 'we', 'is', 'are', 'it', 'as', 'so', 'than', 'then', 'when', 'about', 'your', 'their', 'this', 'into'])
+
+/** Two rows that both fit, as even as can be, never with a row ending on a small word or one word left
+ *  alone below. Null if no break fits. */
+function balanceTwo(words: string[], limit: number, size: (t: string) => number): string[] | null {
+  let best: { rows: string[]; score: number } | null = null
+  for (let k = 1; k < words.length; k++) {
+    const a = words.slice(0, k).join(' ')
+    const b = words.slice(k).join(' ')
+    const wa = size(a)
+    const wb = size(b)
+    if (wa > limit || wb > limit) continue
+    const end = words[k - 1].toLowerCase().replace(/[^a-z']/g, '')
+    let score = Math.abs(wa - wb)
+    if (ROW_END_WEAK.has(end)) score += limit
+    if (words.length - k === 1) score += limit
+    // The first row a little longer reads better than the second.
+    if (wb > wa) score += (wb - wa) * 0.5
+    if (!best || score < best.score) best = { rows: [a, b], score }
+  }
+  return best ? best.rows : null
 }
 
 /** Longest word-boundary prefix of `text` that fits with "…" appended. */

@@ -1,9 +1,10 @@
 // The steady next line's text when the pitch has a script (settings cues.next_line 'always', Dec 19):
-// the wearer's own sentence, cut to about one lens line, never a summary. The lens fits it again to its
+// the wearer's own sentence, cut to about two lens rows, never a summary. The lens fits it again to its
 // real width (glasses-rokid lib/fit.ts); this only keeps the message short and the cut sensible.
 
-/** About one line on the Rokid lens at the larger sizes; the lens cuts further at a word if it must. */
-export const SCRIPT_LINE_MAX = 48
+/** About two rows of the lens's line font (glasses-rokid lib/fit.ts wrapRows): most script
+ *  sentences go whole; the lens cuts further at a word if its text size needs it. */
+export const SCRIPT_LINE_MAX = 90
 
 /** Small words a cut line shouldn't end on ("… customers with" reads as broken). */
 const DANGLING = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'that', 'our', 'we', 'is', 'are', 'was', 'were', 'it', 'as', 'so', 'than', 'then'])

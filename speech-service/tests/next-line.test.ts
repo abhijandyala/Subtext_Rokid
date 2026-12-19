@@ -51,10 +51,10 @@ describe('next line from a script', () => {
     const sent = lines(r).map(l => l.msg)
     // Said in their own words each time; para 4 and 5 are never said, para 6 is.
     expect(sent.map(l => l.label)).toEqual(['SCRIPT · PARA 1', 'SCRIPT · PARA 2', 'SCRIPT · PARA 3', 'SCRIPT · PARA 4', 'SCRIPT · PARA 7', ''])
-    expect(sent[0].text).toBe('We help speakers keep their place when…')
+    expect(sent[0].text).toBe('We help speakers keep their place when a question changes the order.')
     expect(sent[3].text).toBe('The speaker decides how to say the rest.')
     expect(sent.at(-1)!.text).toBeNull()
-    for (const l of sent) if (l.text) expect(l.text.length).toBeLessThanOrEqual(48)
+    for (const l of sent) if (l.text) expect(l.text.length).toBeLessThanOrEqual(90)
   })
 
   it('a deck point with a script sentence uses the sentence', async () => {

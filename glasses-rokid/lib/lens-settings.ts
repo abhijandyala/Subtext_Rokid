@@ -21,6 +21,7 @@ export const TEXT_SIZES: Record<LensSettings['text_size'], FontSet> = {
     mate: { family: 'sans-serif', px: 18, weight: 400 },
     status: { family: 'sans-serif', px: 16, weight: 400 },
     statusBold: { family: 'sans-serif', px: 16, weight: 600 },
+    line: { family: 'sans-serif', px: 25, weight: 600 },
   },
   xl: {
     cue: { family: 'monospace', px: 32, weight: 700 },
@@ -28,6 +29,7 @@ export const TEXT_SIZES: Record<LensSettings['text_size'], FontSet> = {
     mate: { family: 'sans-serif', px: 20, weight: 400 },
     status: { family: 'sans-serif', px: 18, weight: 400 },
     statusBold: { family: 'sans-serif', px: 18, weight: 600 },
+    line: { family: 'sans-serif', px: 28, weight: 600 },
   },
 }
 
@@ -95,6 +97,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   let mate = view.mate
   let status = view.status
   let script = false
+  let steady = false
   if (autoHidden) {
     label = null
     cue = null
@@ -104,6 +107,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
     label = view.under.label
     cue = view.under.cue
     script = view.under.script
+    steady = true
   }
   if (label !== null && !look.slideLabel) label = stripSlide(label) || null
   if (look.lines !== 'all') {
@@ -120,7 +124,7 @@ export function shapeView(view: LensView, look: LensLook, pitching: boolean, aut
   const has = (s: string | null) => s !== null && s.trim() !== ''
   const focusOk = view.focus === 'cue' ? has(cue) : view.focus === 'mate' ? mate !== null : false
   const focus = focusOk ? view.focus : has(cue) ? 'cue' : mate !== null ? 'mate' : null
-  return { ...view, label, cue, mate, status, focus, ...(script ? { script } : {}) }
+  return { ...view, label, cue, mate, status, focus, ...(script ? { script } : {}), ...(steady ? { steady } : {}) }
 }
 
 /** The lens container's classes: where the block sits on the 352 px lens. */

@@ -40,6 +40,20 @@ export const DEMO_FRAMES: DemoFrame[] = [
     view: live({ label: 'NEXT · SLIDE 6', cue: 'The ask · two introductions', focus: 'cue' }),
   },
   {
+    id: 'next-line',
+    why: 'Show my next line: Always. One steady line that moves on as each point is made.',
+    source: 'new: steady next line, Dec 19 (settings cues.next_line always)',
+    phase: 'live',
+    view: live({ label: 'NEXT · SLIDE 2', cue: 'How it works · glasses listen, one cue at a pause', focus: 'cue', steady: true }),
+  },
+  {
+    id: 'next-line-script',
+    why: 'The same with a script uploaded: your own next sentence, whole, over two rows.',
+    source: 'new: steady next line from a script, Dec 19',
+    phase: 'live',
+    view: live({ label: 'SCRIPT · PARA 2', cue: 'Most speakers rehearse with slides, then a judge asks about pricing on slide two.', focus: 'cue', steady: true, script: true }),
+  },
+  {
     id: 'answer',
     why: 'ANSWER to a judge, with a limit word in front of the number ("up to").',
     source: 'GLANCE_FRAMES qualifier',

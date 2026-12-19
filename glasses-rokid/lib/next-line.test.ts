@@ -5,8 +5,10 @@ import assert from 'node:assert/strict'
 import { LiveSession } from './live.ts'
 import type { Clock, LensAction, LiveOptions, SocketHandlers } from './live.ts'
 import { DEFAULT_SETTINGS } from './g2/settings.ts'
-import { shapeView, lensLook } from './lens-settings.ts'
-import { lensLines } from './lines.ts'
+import { shapeView, lensLook, TEXT_SIZES } from './lens-settings.ts'
+import { lensLines, pageRows } from './lines.ts'
+import { LINE_WIDTH, measure } from './fit.ts'
+import type { LensView } from './view.ts'
 
 class FakeSocket {
   sent: Array<string | ArrayBuffer> = []
@@ -151,15 +153,47 @@ test('next line: another pitch’s line is ignored, and a new pitch starts witho
   assert.equal(drawn(live).cue, null) // ended: the line is gone with the pitch
 })
 
-test('next line from a script: the wearer’s words, cut at a word with "…", never compressed', () => {
+test('next line from a script: the whole sentence in the line font over two even rows, never reworded', () => {
   const { live, last } = started()
-  const sentence = 'Our glasses listen during the talk and offer…'
-  last().push(lineMsg('l-1', 'SCRIPT · PARA 3', sentence))
+  const sentence = 'We help speakers keep their place when a question changes the order.'
+  last().push(lineMsg('l-1', 'SCRIPT · PARA 1', sentence))
   const v = drawn(live)
   assert.equal(v.script, true)
-  const cue = lensLines(v).find(l => l.role === 'cue')!
-  // Every word drawn is the script's own, in order: only the end may be cut.
-  const words = cue.text.replace(/…$/, '').trim().split(' ')
-  assert.deepEqual(words, sentence.replace(/…$/, '').split(' ').slice(0, words.length))
-  assert.ok(words.length >= 3)
+  assert.equal(v.steady, true)
+  const rows = lensLines(v).filter(l => l.role === 'cue' || l.role === 'cue2')
+  assert.deepEqual(rows.map(r => r.role), ['cue', 'cue2'])
+  assert.ok(rows.every(r => r.steady))
+  // Every word, in order, nothing cut at the normal size.
+  assert.equal(rows.map(r => r.text).join(' '), sentence)
+  // No row ends on a small word.
+  assert.ok(!/\b(a|the|when|and|of|to)$/.test(rows[0].text), rows[0].text)
+  // The page draws both rows in the line font's size class, as one "steady" style.
+  const page = pageRows(lensLines(v))
+  assert.deepEqual(page.filter(r => r.key === 'cue' || r.key === 'cue2').map(r => [r.cls.split(' ')[0], r.size]), [['steady', 'px22'], ['steady', 'px22']])
+})
+
+test('next line: too long for two rows ends with "…" after a real word, at every text size', () => {
+  const { live, last } = started()
+  const sentence = 'Our glasses listen during the talk and offer a few words when the room falls quiet, and the speaker decides the rest.'
+  last().push(lineMsg('l-1', 'SCRIPT · PARA 3', sentence))
+  for (const size of ['normal', 'large', 'xl'] as const) {
+    const rows = lensLines(drawn(live), undefined, { fonts: TEXT_SIZES[size] }).filter(l => l.steady)
+    assert.equal(rows.length, 2, size)
+    const shown = rows.map(r => r.text).join(' ')
+    assert.ok(shown.endsWith('…'), shown)
+    assert.ok(!/\b(a|the|when|and|of|to|on)…$/.test(shown), shown)
+    const words = shown.replace(/…$/, '').split(' ')
+    assert.deepEqual(words, sentence.split(' ').slice(0, words.length).map((w, i) => (i === words.length - 1 ? w.replace(/[,;:]$/, '') : w)))
+    for (const r of rows) assert.ok(measure(r.text, TEXT_SIZES[size].line) <= LINE_WIDTH, `${size}: ${r.text}`)
+  }
+})
+
+test('a cue keeps its own look: only the steady line uses the line font', () => {
+  const { live, last } = started()
+  last().push(lineMsg('l-1', 'NEXT · SLIDE 1', 'Problem · speakers lose their place'))
+  const steady = lensLines(drawn(live))
+  assert.deepEqual(steady.filter(l => l.steady).map(l => l.text), ['Problem · speakers lose their place'])
+  const cueOnly = lensLines({ label: 'ANSWER · SLIDE 3', cue: 'First customer · $30/month', mate: null, status: null, focus: 'cue', sim: false } as LensView)
+  assert.equal(cueOnly.some(l => l.steady), false)
+  assert.equal(pageRows(cueOnly).find(r => r.key === 'cue')!.cls.split(' ')[0], 'cue')
 })

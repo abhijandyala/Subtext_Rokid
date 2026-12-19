@@ -485,7 +485,9 @@ export default {
 .px16 { font-size: 16px; }
 .px18 { font-size: 18px; }
 .px20 { font-size: 20px; }
+.px22 { font-size: 22px; }
 .px24 { font-size: 24px; }
+.px25 { font-size: 25px; }
 .px28 { font-size: 28px; }
 .px32 { font-size: 32px; }
 
@@ -508,6 +510,13 @@ export default {
 .cue {
   font-family: monospace;
   font-weight: 700;
+}
+
+/* The steady next line (Dec 19): the wearer's own words, so a readable sans-serif rather
+   than the cue's monospace, over up to two rows that lib/fit.ts wrapRows() already broke. */
+.steady {
+  font-family: sans-serif;
+  font-weight: 600;
 }
 
 /* Wider gap before the teammate line: it comes from somewhere else (G2 layout.ts). */
