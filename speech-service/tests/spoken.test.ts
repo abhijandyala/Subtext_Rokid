@@ -556,3 +556,18 @@ describe('the steady line passes slide furniture', () => {
     for (const p of furn) expect(shown(r, p.point_id).line).toBeUndefined()
   })
 })
+
+describe('lint: capitals, counts and unclear numbers (spoken-v3)', () => {
+  it('flags a heading capital in the middle of a line', () => {
+    expect(lintSpoken('We put Five-minute meal kits in dorm fridge lockers.', { details: [] }).join(' ')).toMatch(/stray capital/)
+    expect(lintSpoken('We put five-minute meal kits in dorm fridge lockers.', { details: [] })).toEqual([])
+  })
+  it('leaves names, acronyms and Series A alone', () => {
+    expect(lintSpoken('We closed our Series A with Home Depot in March.', { details: [] })).toEqual([])
+    expect(lintSpoken('Our CAC is $14, and lifetime value is $96.', { details: ['$14', '$96'] })).toEqual([])
+  })
+  it('does not require a bare stat-tile number the line can’t explain', () => {
+    expect(lintSpoken('We check every change across all your systems in one view.', { details: ['5', '25'] })).toEqual([])
+    expect(lintSpoken('We replay every change against real traffic.', { details: ['30 days'] }).join(' ')).toMatch(/leaves out/)
+  })
+})

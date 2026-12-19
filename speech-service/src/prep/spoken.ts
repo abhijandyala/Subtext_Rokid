@@ -21,7 +21,7 @@ import { extractQuantities, oneLine, type Quantity } from '../text/normalize'
 import { isFurniture, usableDetails, type Point, type Prepared, type Section } from './model'
 
 /** Bump when the prompt or the lint changes: every cached line is written again. */
-export const SPOKEN_PROMPT_VERSION = 'spoken-v2'
+export const SPOKEN_PROMPT_VERSION = 'spoken-v3'
 export const SPOKEN_MAX_WORDS = 16
 export const SPOKEN_MIN_WORDS = 4
 export const SPOKEN_MAX_CHARS = SCRIPT_LINE_MAX
@@ -266,6 +266,9 @@ export function lintSpoken(line: string, point: LintPoint): string[] {
 
   const said = extractQuantities(t)
   for (const d of point.details) {
+    // A bare number with nothing saying what it counts ("5", "25" off a stat tile) isn't required:
+    // the line may leave out a figure it can't explain.
+    if (/^\s*[\d.,]+\s*$/.test(d)) continue
     const want = extractQuantities(d)
     if (want.length && !want.every(q => said.some(s => sameFigure(s, q)))) problems.push(`leaves out “${d}”`)
   }
@@ -273,6 +276,9 @@ export function lintSpoken(line: string, point: LintPoint): string[] {
     const given = extractQuantities(`${point.source} ${point.details.join(' ')}`)
     for (const q of said) if (/\d/.test(q.raw) && !given.some(g => sameFigure(q, g))) problems.push(`adds “${q.raw.trim()}”, which isn’t on the slide`)
   }
+  // A heading's capitals carried into the middle of a sentence ("We put Five-minute meal kits…").
+  const mid = t.split(/\s+/).slice(1).find(w => /^[A-Z][a-z]+-[a-z]/.test(w) || /^(Five|Four|Three|Two|One|Six|Seven|Eight|Nine|Ten|And|Our|We|Your|With|For)\b/.test(w))
+  if (mid) problems.push(`has a stray capital: “${mid.replace(/[^\p{L}\p{N}’'-]+$/u, '')}”`)
   if (point.title) {
     const title = normWords(point.title)
     if (title.split(' ').length >= 3 && normWords(t).includes(title)) problems.push('reads the slide title back')
@@ -385,6 +391,9 @@ How people actually talk to a room:
 - Put who does what up front: "We cut no-shows in half", not "A reduction in no-shows was achieved".
 - One sentence, 6 to 16 words, at most 90 characters, easy to say in one breath. End with a full stop. Ask a question only if the slide asks one.
 - Keep every number, unit, price, date and name exactly as the point gives it. Every figure in "figures" must appear in the line. Never add a number, name, comparison or claim that isn't in the point. Plain beats impressive.
+- A bare number on a slide whose meaning the slide doesn't say (a stat tile like "5 25 Systems in one view") must not be guessed at: say what the slide clearly means and leave the unclear number out.
+- Counts of one to nine things are said as words ("one cue", "two partners"), unless they're a figure with a unit ("3 hours", "$5").
+- Normal sentence capitals: only the first word, names and acronyms start with a capital. Lower-case words the slide capitalized as a heading ("Five-minute meal kits" becomes "five-minute meal kits").
 - Say what the slide means, the way the speaker would. Don't describe the slide ("This slide shows") and don't read its title back.
 - No colons, semicolons, em dashes, en dashes or exclamation marks. No lists, no slogans, no stacked adjectives ("fast, simple and secure"), no hype.
 - No setups or teasers: "Here's the thing", "The result?", "The best part?", "That's where we come in", "Picture this".
