@@ -19,4 +19,4 @@ export const LIVE = {
 }
 
 /** This build, as device_hello reports it to the phone. Bump it when the glasses' behaviour changes. */
-export const AGENT_VERSION = 'rokid-1.1.0'
+export const AGENT_VERSION = 'rokid-1.2.0'
