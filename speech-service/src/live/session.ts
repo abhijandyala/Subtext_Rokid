@@ -901,6 +901,10 @@ export class LiveSession {
     for (const p of this.points)
       for (const d of p.details) for (const n of numbersIn(d.text)) (usable(d) ? live : old).add(n)
     for (const n of live) old.delete(n)
+    // Dec 19: a number the talk's own lines say is in force ("In July 2024, …" was refused because a
+    // mis-read figure "2,024" had been set aside), and a year is never a figure to retire.
+    for (const p of this.points) for (const n of numbersIn(pointLine(this.prepared, p).text)) old.delete(n)
+    for (const n of [...old]) if (/^(19|20)\d\d$/.test(n)) old.delete(n)
     return old
   }
 

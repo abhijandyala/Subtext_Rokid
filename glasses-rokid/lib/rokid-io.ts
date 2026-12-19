@@ -144,12 +144,30 @@ export function resetHeaderFallback() {
 
 /** Starts the glasses' microphone: 16 kHz mono PCM in 250 ms chunks (8,000 bytes each).
  *  Returns null when there's no recorder (not full screen, lifetime 'cut', or no mic). */
+/** Dec 19: the default mic mode ('wearer') beamforms onto the wearer and drops a judge's question
+ *  from across the table. Ask for every direction; the wearer is still the loudest voice. */
+export const MIC_MODE = 'omnidirectional'
+const PCM_OPTS = { sampleRate: 16000, numberOfChannels: 1, format: 'pcm', frameSize: 250 }
+
 export function startRecorder(on: RecorderEvents): Recorder | null {
   const wx = wxApi()
   const media = wx ? wx.media : undefined
   const rm = media && media.getRecorderManager ? media.getRecorderManager() : undefined
   if (!rm) return null
+  let frames = 0
+  let plain = false
+  // The docs only show microphoneMode on getUserMedia. If the recorder refuses it before any
+  // audio arrives, start again without it, so the mic never ends up off because of it.
+  const startPlain = () => {
+    plain = true
+    try {
+      rm.start(PCM_OPTS)
+    } catch (e) {
+      on.failed(describe(e))
+    }
+  }
   rm.onFrameRecorded(function (res: any) {
+    frames++
     on.frame(res.frameBuffer)
   })
   if (typeof rm.onStart === 'function') {
@@ -159,10 +177,15 @@ export function startRecorder(on: RecorderEvents): Recorder | null {
   }
   if (typeof rm.onError === 'function') {
     rm.onError(function (err: any) {
+      if (!plain && frames === 0) return startPlain()
       on.failed(describe(err))
     })
   }
-  rm.start({ sampleRate: 16000, numberOfChannels: 1, format: 'pcm', frameSize: 250 })
+  try {
+    rm.start({ ...PCM_OPTS, microphoneMode: MIC_MODE, echoCancellation: false })
+  } catch (e) {
+    startPlain()
+  }
   return {
     stop() {
       rm.stop()

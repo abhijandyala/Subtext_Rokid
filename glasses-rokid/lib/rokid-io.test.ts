@@ -73,6 +73,7 @@ test('withQueryToken', () => {
 
 test('the recorder: 16 kHz mono PCM, 250 ms frames; null when there is none', () => {
   let started: any = null
+  const starts: any[] = []
   const h: Record<string, Handler> = {}
   ;(globalThis as any).wx = {
     media: {
@@ -80,18 +81,19 @@ test('the recorder: 16 kHz mono PCM, 250 ms frames; null when there is none', ()
         onFrameRecorded: (f: Handler) => (h.frame = f),
         onStart: (f: Handler) => (h.start = f),
         onError: (f: Handler) => (h.error = f),
-        start: (o: any) => (started = o),
+        start: (o: any) => (starts.push(o), (started = o)),
         stop: () => (h.stopped = () => {}),
       }),
     },
   }
   const got: string[] = []
   const rec = startRecorder({ frame: b => got.push(`frame ${b.byteLength}`), ok: () => got.push('ok'), failed: r => got.push(`failed ${r}`) })
-  assert.deepEqual(started, { sampleRate: 16000, numberOfChannels: 1, format: 'pcm', frameSize: 250 })
+  assert.deepEqual(started, { sampleRate: 16000, numberOfChannels: 1, format: 'pcm', frameSize: 250, microphoneMode: 'omnidirectional', echoCancellation: false })
   h.start()
   h.frame({ frameBuffer: new ArrayBuffer(8000) })
   h.error({ errMsg: 'mic busy' })
   assert.deepEqual(got, ['ok', 'frame 8000', 'failed mic busy'])
+  assert.equal(starts.length, 1) // an error after audio arrived is a real failure, not a retry
   rec!.stop()
   ;(globalThis as any).wx = { media: { getRecorderManager: () => undefined } }
   assert.equal(startRecorder({ frame: () => {}, ok: () => {}, failed: () => {} }), null)
@@ -106,4 +108,33 @@ test('battery for device_hello: wx.getBatteryInfoSync / getBatteryInfo in %, nul
   ;(globalThis as any).wx = {}
   readBatteryPct(p => got.push(p))
   assert.deepEqual(got, [73, 42, null])
+})
+
+test('Dec 19: a recorder that refuses the mic mode before any audio starts again without it', () => {
+  const starts: any[] = []
+  const h: Record<string, (x?: any) => void> = {}
+  ;(globalThis as any).wx = {
+    media: {
+      getRecorderManager: () => ({
+        onFrameRecorded: (f: any) => (h.frame = f),
+        onStart: (f: any) => (h.start = f),
+        onError: (f: any) => (h.error = f),
+        start: (o: any) => starts.push(o),
+        stop: () => {},
+      }),
+    },
+  }
+  const got: string[] = []
+  startRecorder({ frame: b => got.push(`frame ${b.byteLength}`), ok: () => got.push('ok'), failed: r => got.push(`failed ${r}`) })
+  h.error({ errMsg: 'bad option' })
+  assert.equal(starts.length, 2)
+  assert.equal(starts[1].microphoneMode, undefined)
+  assert.deepEqual(got, []) // no failure reported: it retried
+  h.error({ errMsg: 'still broken' })
+  assert.deepEqual(got, ['failed still broken'])
+  // A start() that throws on the option also falls back.
+  const thrown: any[] = []
+  ;(globalThis as any).wx = { media: { getRecorderManager: () => ({ onFrameRecorded() {}, onStart() {}, onError() {}, start: (o: any) => { thrown.push(o); if (o.microphoneMode) throw new Error('unknown option') }, stop() {} }) } }
+  startRecorder({ frame: () => {}, ok: () => {}, failed: () => {} })
+  assert.equal(thrown.length, 2)
 })
