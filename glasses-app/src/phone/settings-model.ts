@@ -14,6 +14,8 @@ export interface Row {
   help: string
   kind: 'choice' | 'switch' | 'number' | 'words'
   options?: Option[]
+  /** Shown on the main settings screen under the presets, not inside its folded group (Dec 19). */
+  featured?: boolean
 }
 
 export const GROUPS: Array<{ id: Group; label: string }> = [
@@ -48,7 +50,7 @@ export const ROWS: Row[] = [
   { key: 'lens.brightness', group: 'lens', label: 'Faint lines', help: 'A brighter label and status line, for a bright room.', kind: 'choice', options: [{ value: 'normal', label: 'Normal' }, { value: 'bright', label: 'Brighter' }] },
   { key: 'lens.auto_hide_s', group: 'lens', label: 'Hide a cue after', help: 'The lens goes blank again on its own.', kind: 'choice', options: secs([0, 5, 8, 15], 'Never') },
   { key: 'lens.debug', group: 'lens', label: 'Debug line', help: 'Connection details on the lens, for testing.', kind: 'switch' },
-  { key: 'cues.next_line', group: 'cues', label: 'Show my next line', help: 'Always: one line on the lens that moves on as you make each point, in your own words or off-script. Only when I pause: a NEXT cue when you stall.', kind: 'choice', options: [{ value: 'always', label: 'Always' }, { value: 'pause', label: 'Only when I pause' }] },
+  { key: 'cues.next_line', group: 'cues', label: 'Next line on the lens', help: 'Always: your next point stays on the lens and moves on as you make each one, even in your own words. At a pause: it shows only when you go quiet.', kind: 'choice', options: [{ value: 'always', label: 'Always' }, { value: 'pause', label: 'At a pause' }], featured: true },
   { key: 'cues.wait_ms', group: 'cues', label: 'Wait before a cue', help: 'Silence before a cue may show. Longer lets you pause on purpose.', kind: 'choice', options: [1000, 1500, 2000, 3000].map(ms => ({ value: ms, label: `${ms / 1000} s` })) },
   { key: 'cues.min_gap_s', group: 'cues', label: 'Gap between cues', help: 'No new cue this soon after the last one hid.', kind: 'choice', options: secs([0, 6, 10, 20], 'Off') },
   { key: 'cues.repeat_cooldown_s', group: 'cues', label: 'Repeat a cue after', help: 'The same cue won’t show again sooner.', kind: 'choice', options: secs([15, 30, 60]) },
@@ -101,6 +103,8 @@ export function resetGroup(s: SubtextSettings, group: Group): SubtextSettings {
   if (s.locked) return s
   const out = clone(s)
   ;(out as unknown as Record<string, unknown>)[group] = presetSettings(basePreset(s))[group]
+  // A featured row isn't in the group on screen: its reset button doesn't touch it.
+  for (const key of FEATURED()) if (key.startsWith(`${group}.`)) out.cues.next_line = s.cues.next_line
   return out
 }
 
@@ -114,7 +118,9 @@ export const setLocked = (s: SubtextSettings, locked: boolean): SubtextSettings 
 /** Paths changed from the base preset (the contract's changedFromPreset). */
 export const changes = (s: SubtextSettings): string[] => changedFromPreset(s)
 export const isChanged = (s: SubtextSettings, key: string) => changes(s).some(p => p === key || p.startsWith(`${key}.`))
-export const groupChanges = (s: SubtextSettings, g: Group) => changes(s).filter(p => p.startsWith(`${g}.`)).length
+/** Featured rows sit outside their group on screen, so their changes don't count toward it. */
+const FEATURED = () => ROWS.filter(r => r.featured).map(r => r.key)
+export const groupChanges = (s: SubtextSettings, g: Group) => changes(s).filter(p => p.startsWith(`${g}.`) && !FEATURED().includes(p)).length
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 

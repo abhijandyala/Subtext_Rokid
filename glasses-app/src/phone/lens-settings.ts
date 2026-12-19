@@ -69,6 +69,8 @@ const SAMPLES: Array<[CueType, string, string]> = [
 /** The sample for these settings: a cue of the first type that is switched on (NEXT while it is), so
  *  switching a type off shows on the sample. No main type on: no cue at all, as on the glasses. */
 export function sampleView(s: SubtextSettings): Pick<LensView, 'label' | 'cue' | 'mate' | 'status'> {
+  // Next line always on: the lens holds the next point, whatever cue types are on.
+  if (s.cues.next_line === 'always') return { ...SAMPLE_VIEW }
   const on = SAMPLES.find(([t]) => s.cues.types[t])
   return { ...SAMPLE_VIEW, label: on ? on[1] : null, cue: on ? on[2] : null }
 }

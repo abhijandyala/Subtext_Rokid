@@ -45,7 +45,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const SHORT_HELP: Record<string, string> = {
   'lens.brightness': 'For a bright room.',
   'lens.debug': 'Connection details, for testing.',
-  'cues.next_line': 'Follows you as you make each point.',
+  'cues.next_line': 'Always: it moves on as you make each point. At a pause: only when you go quiet.',
   'cues.wait_ms': 'Silence before a cue shows.',
   'cues.min_gap_s': 'After the last cue hid.',
   'controls.tap': 'Hide and Show stay on the phone.',
@@ -340,7 +340,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
 
   function groupEl(g: Group, label: string) {
     const n = groupChanges(s, g)
-    const rows = ROWS.filter(r => r.group === g)
+    const rows = ROWS.filter(r => r.group === g && !r.featured)
     const firstType = rows.findIndex(r => r.key.startsWith('cues.types.'))
     const d = h(
       'details',
@@ -453,6 +453,7 @@ async function settingsScreen(body: HTMLElement, c: SettingsTarget) {
       ),
       h('p', { class: 'ph-sx-blurb' }, active === 'custom' ? `Custom · ${plural(changes(s).length, 'change')} from ${PRESETS[basePreset(s)].label}` : PRESETS[active].blurb),
       glanceEl(),
+      h('div', { class: 'ph-sx-feature' }, ROWS.filter(r => r.featured).map(r => itemEl(r))),
       h('div', { class: 'ph-sx-list' }, !defaults && lockEl(), GROUPS.map(g => groupEl(g.id, g.label))),
       h(
         'div',
@@ -536,6 +537,11 @@ const CSS = `
   .ph-sx-pause i::after { content: ''; position: absolute; inset: 0; background: var(--hud, #4dff88); transform-origin: left; animation: ph-sx-wait var(--wait) linear both; }
   @keyframes ph-sx-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .ph-sx-debug { position: absolute; top: 10px; left: 16px; font-family: var(--mono, ui-monospace, monospace); font-size: 10px; letter-spacing: 0.04em; color: var(--hud, #4dff88); opacity: .5; }
+
+  /* The featured row (next line on the lens): on the main screen, under the glance card. */
+  .ph-sx-feature { margin-top: 4px; }
+  .ph-sx-feature .ph-sx-item { border-top: 0; padding: 4px 0 10px; }
+  .ph-sx-feature .ph-sx-item-label { font-size: 16px; font-weight: 600; }
 
   /* Rows: the lock, then the groups. Hairlines between. */
   .ph-sx-list { display: grid; }

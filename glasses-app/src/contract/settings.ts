@@ -173,8 +173,9 @@ export function normalizeSettings(input: unknown): SubtextSettings {
     : d.review.fillers.slice()
   const paceMin = num(review.pace_min_wpm, 60, 250, d.review.pace_min_wpm)
   const paceMax = num(review.pace_max_wpm, 60, 250, d.review.pace_max_wpm)
+  const preset = pick(i.preset, ['calm', 'standard', 'coach', 'custom'], d.preset)
   return {
-    preset: pick(i.preset, ['calm', 'standard', 'coach', 'custom'], d.preset),
+    preset,
     lens: {
       text_size: pick(lens.text_size, ['normal', 'large', 'xl'], d.lens.text_size),
       status_line: pick(lens.status_line, ['always', 'problems'], d.lens.status_line),
@@ -190,7 +191,9 @@ export function normalizeSettings(input: unknown): SubtextSettings {
       noise: pick(cues.noise, ['quiet', 'normal', 'noisy'], d.cues.noise),
       min_gap_s: num(cues.min_gap_s, 0, 60, d.cues.min_gap_s),
       repeat_cooldown_s: num(cues.repeat_cooldown_s, 5, 120, d.cues.repeat_cooldown_s),
-      next_line: pick(cues.next_line, ['pause', 'always'], d.cues.next_line),
+      // Settings saved before Dec 19 have no next_line: take the preset's, so a saved Coach me
+      // gets the line (as Coach me does now) instead of reading as "1 change from Coach me".
+      next_line: pick(cues.next_line, ['pause', 'always'], preset === 'coach' ? 'always' : d.cues.next_line),
       types: outTypes,
     },
     timing: {

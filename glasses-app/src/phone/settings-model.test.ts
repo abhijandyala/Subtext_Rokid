@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CUE_TYPES, DEFAULT_SETTINGS, presetSettings, type SubtextSettings } from '../contract/settings'
-import { isProblemStatus, lensClasses, linesFor, SAMPLE_VIEW } from './lens-settings'
+import { CUE_TYPES, DEFAULT_SETTINGS, normalizeSettings, presetSettings, type SubtextSettings } from '../contract/settings'
+import { isProblemStatus, lensClasses, linesFor, sampleView, SAMPLE_VIEW } from './lens-settings'
 import { activePreset, applyPreset, getAt, groupChanges, isChanged, optionsFor, parseFillers, presetLabel, resetAll, resetGroup, ROWS, setLocked, settingsLine, withPace, withValue } from './settings-model'
 
 const std = (): SubtextSettings => presetSettings('standard')
@@ -135,5 +135,34 @@ describe('the lens with these settings', () => {
     expect(lensClasses(std())).toBe('lz lz-normal lz-bottom')
     const s = withValue(withValue(withValue(std(), 'lens.text_size', 'xl'), 'lens.position', 'top'), 'lens.brightness', 'bright')
     expect(lensClasses(s)).toBe('lz lz-xl lz-top lz-bright')
+  })
+})
+
+describe('next line on the lens (Dec 19)', () => {
+  it('is one featured row, shown on the main screen rather than in Cues', () => {
+    expect(ROWS.filter(r => r.featured).map(r => r.key)).toEqual(['cues.next_line'])
+    const row = ROWS.find(r => r.key === 'cues.next_line')!
+    expect(row.options!.map(o => o.label)).toEqual(['Always', 'At a pause'])
+  })
+  it('a change to it does not count toward the Cues group, and resetting Cues keeps it', () => {
+    const s = withValue(presetSettings('standard'), 'cues.next_line', 'always')
+    expect(groupChanges(s, 'cues')).toBe(0)
+    expect(isChanged(s, 'cues.next_line')).toBe(true)
+    const r = resetGroup(withValue(s, 'cues.wait_ms', 3000), 'cues')
+    expect(r.cues.wait_ms).toBe(presetSettings('standard').cues.wait_ms)
+    expect(r.cues.next_line).toBe('always')
+  })
+  it('settings saved before it existed take their preset’s value', () => {
+    const coach = presetSettings('coach') as unknown as { cues: Record<string, unknown> }
+    const old = JSON.parse(JSON.stringify(coach))
+    delete old.cues.next_line
+    expect(normalizeSettings(old).cues.next_line).toBe('always')
+    const std = JSON.parse(JSON.stringify(presetSettings('standard')))
+    delete std.cues.next_line
+    expect(normalizeSettings(std).cues.next_line).toBe('pause')
+  })
+  it('the sample lens shows the next point when it is always on, even with NEXT cues off', () => {
+    const s = withValue(withValue(presetSettings('standard'), 'cues.next_line', 'always'), 'cues.types.next', false)
+    expect(sampleView(s).cue).toBe(SAMPLE_VIEW.cue)
   })
 })
