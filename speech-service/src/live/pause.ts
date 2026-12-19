@@ -81,7 +81,7 @@ export interface PauseOptions {
   thresholdMs: number
   /** Continuous speech needed to count as speech (filters clicks and taps). */
   onsetMs: number
-  /** Total speech before the first pause can fire, so the opening silence stays clean. */
+  /** Total speech before a pause after speaking can fire (silence from the very start has its own rule). */
   meaningfulSpeechMs: number
 }
 
@@ -96,12 +96,16 @@ export class PauseDetector {
   private run = 0
   private runStart: number | null = null
   private speechSincePause = false
+  /** Where the audio starts, and whether the opening silence has been settled (Dec 19). */
+  private firstMs: number | null = null
+  private openingDone = false
 
   constructor(readonly opts: PauseOptions = DEFAULT_PAUSE) {}
 
   /** Feed one classified slice of audio in timeline order. */
   feed(startMs: number, durMs: number, speech: boolean): PauseEvent[] {
     const events: PauseEvent[] = []
+    if (this.firstMs === null) this.firstMs = startMs
     if (speech) {
       if (this.runStart === null) this.runStart = startMs
       const before = this.run
@@ -109,6 +113,7 @@ export class PauseDetector {
       if (this.run >= this.opts.onsetMs) {
         if (before < this.opts.onsetMs) {
           // Onset confirmed: the whole run counts from its first frame.
+          this.openingDone = true
           this.totalSpeechMs += this.run
           if (this.inPause) {
             this.inPause = false
@@ -126,6 +131,14 @@ export class PauseDetector {
     this.run = 0
     this.runStart = null
     const now = startMs + durMs
+    // Silent from the very start for the wait (Dec 19): that is a pause too, so the wearer who
+    // freezes before the first word gets their first point. Once only, never after they've spoken.
+    if (!this.openingDone && !this.inPause && this.totalSpeechMs === 0 && now - this.firstMs! >= this.opts.thresholdMs) {
+      this.openingDone = true
+      this.inPause = true
+      events.push({ type: 'pause_start', atMs: this.firstMs! + this.opts.thresholdMs })
+      return events
+    }
     if (
       !this.inPause &&
       this.speechSincePause &&

@@ -1,0 +1,9 @@
+{
+  "name": "opening-silence",
+  "description": "Dec 19: the speaker presses Start and freezes. After the wait with no words at all, the lens offers the first point; their first words end that pause.",
+  "talk": "../demo-talk.json",
+  "lines": [
+    {"at": 3.0, "dur": 2.5, "text": "Speakers lose their place when a question changes the order of the talk."}
+  ],
+  "end_at": 8
+}
