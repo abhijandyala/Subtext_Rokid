@@ -1,0 +1,13 @@
+{
+  "name": "script-offscript",
+  "description": "A script-only pitch (the phone's sample script) said in the speaker's own words, with a skipped paragraph. For the steady next line (cues.next_line 'always').",
+  "talk": "../script-talk.json",
+  "lines": [
+    { "at": 0.5, "dur": 3.5, "text": "So we help speakers keep their place, even when a question changes the order." },
+    { "at": 5.5, "dur": 3.5, "text": "Usually people rehearse with slides, and then a judge asks about pricing on slide two." },
+    { "at": 10.5, "dur": 4.0, "text": "Our glasses listen while you talk and offer a few words when the room goes quiet." },
+    { "at": 16.0, "dur": 3.0, "text": "Today we have thirty paying customers this month." },
+    { "at": 20.5, "dur": 3.5, "text": "And we are asking for two introductions to schools with debate clubs." }
+  ],
+  "end_at": 27
+}

@@ -45,6 +45,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const SHORT_HELP: Record<string, string> = {
   'lens.brightness': 'For a bright room.',
   'lens.debug': 'Connection details, for testing.',
+  'cues.next_line': 'Follows you as you make each point.',
   'cues.wait_ms': 'Silence before a cue shows.',
   'cues.min_gap_s': 'After the last cue hid.',
   'controls.tap': 'Hide and Show stay on the phone.',

@@ -37,6 +37,11 @@ export interface CueSettings {
   min_gap_s: number
   /** The lens won't show an identical cue again within this, s. */
   repeat_cooldown_s: number
+  /** Dec 19: when the lens shows your next point. pause: as a NEXT cue when you stall (before);
+   *  always: one steady line that follows you as you make each point, by meaning, not exact words
+   *  (your own script sentence when the pitch has a script). Answers, checks and other cues take
+   *  its place while they show. */
+  next_line: 'pause' | 'always'
   types: Record<CueType, boolean>
 }
 
@@ -83,7 +88,7 @@ function allTypes(on: boolean): Record<CueType, boolean> {
 export const DEFAULT_SETTINGS: SubtextSettings = {
   preset: 'standard',
   lens: { text_size: 'normal', status_line: 'problems', brightness: 'normal', auto_hide_s: 8, debug: false, position: 'bottom', lines: 'all', slide_label: true },
-  cues: { wait_ms: 1500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, types: allTypes(true) },
+  cues: { wait_ms: 1500, noise: 'normal', min_gap_s: 6, repeat_cooldown_s: 30, next_line: 'pause', types: allTypes(true) },
   timing: { time_cues: 'behind_or_end', warn_60: false, warn_30: false, warn_0: false },
   controls: { tap: 'hide', block_wake: true },
   review: { pace_min_wpm: 100, pace_max_wpm: 165, fillers: [] },
@@ -111,11 +116,12 @@ export const PRESETS: Record<PresetName, { label: string; blurb: string; apply: 
   standard: { label: 'Standard', blurb: 'The defaults. A cue when you pause.', apply: () => {} },
   coach: {
     label: 'Coach me',
-    blurb: 'Every cue, sooner. For rehearsals.',
+    blurb: 'Every cue, sooner, and your next line always up. For rehearsals.',
     apply: s => {
       s.cues.wait_ms = 1000
       s.cues.min_gap_s = 6
       s.lens.auto_hide_s = 8
+      s.cues.next_line = 'always'
       s.cues.types = allTypes(true)
       s.timing.time_cues = 'behind_or_end'
       s.timing.warn_60 = true
@@ -184,6 +190,7 @@ export function normalizeSettings(input: unknown): SubtextSettings {
       noise: pick(cues.noise, ['quiet', 'normal', 'noisy'], d.cues.noise),
       min_gap_s: num(cues.min_gap_s, 0, 60, d.cues.min_gap_s),
       repeat_cooldown_s: num(cues.repeat_cooldown_s, 5, 120, d.cues.repeat_cooldown_s),
+      next_line: pick(cues.next_line, ['pause', 'always'], d.cues.next_line),
       types: outTypes,
     },
     timing: {

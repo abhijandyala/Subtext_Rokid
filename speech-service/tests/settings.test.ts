@@ -34,7 +34,7 @@ describe('mapping and clamping', () => {
     const d = sessionSettings({})!
     expect(d.settings).toEqual(DEFAULT_SETTINGS)
     expect(d.pause).toEqual({ thresholdMs: 1500, onsetMs: 60, meaningfulSpeechMs: 400 })
-    expect(d.cues).toMatchObject({ minGapMs: 6000, autoHideMs: 8000, timeCues: 'behind_or_end', warn60: false })
+    expect(d.cues).toMatchObject({ minGapMs: 6000, autoHideMs: 8000, nextLine: 'pause', timeCues: 'behind_or_end', warn60: false })
     const odd = sessionSettings({ cues: { wait_ms: 50, min_gap_s: -4, noise: 'stadium', types: { next: false, check: 'yes' } }, lens: { auto_hide_s: 999 }, timing: { time_cues: 'sometimes', warn_0: true } })!
     expect(odd.pause.thresholdMs).toBe(500)
     expect(sessionSettings({ cues: { wait_ms: 99_999 } })!.pause.thresholdMs).toBe(4000)
@@ -54,6 +54,8 @@ describe('mapping and clamping', () => {
     const calm = sessionSettings(presetSettings('calm'))!
     expect(calm.pause.thresholdMs).toBe(2000)
     expect(calm.cues).toMatchObject({ minGapMs: 10_000, autoHideMs: 5000, timeCues: 'end', warn30: true })
+    expect(sessionSettings(presetSettings('coach'))!.cues.nextLine).toBe('always')
+    expect(sessionSettings({ cues: { next_line: 'sometimes' } })!.cues.nextLine).toBe('pause')
     expect(Object.entries(calm.cues.types).filter(([, on]) => on).map(([t]) => t).sort()).toEqual(['answer', 'check', 'next', 'time'])
   })
 })

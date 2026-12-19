@@ -11,6 +11,9 @@ export interface CueOptions {
   minGapMs: number
   /** The lens hides a cue this long after it shows (0 = never); counts as hidden for the gap. */
   autoHideMs: number
+  /** always: the next point goes out as a steady next_line as soon as the last one is made, and the
+   *  NEXT cue at a pause is left out (the line already says it); pause: NEXT cues only, as before. */
+  nextLine: 'pause' | 'always'
   /** off: no "move to …" TIME cues; end: only when the closing section is at risk; behind_or_end: also when behind plan. */
   timeCues: 'off' | 'end' | 'behind_or_end'
   /** Fixed warnings by time left (need a time limit). */
@@ -49,6 +52,7 @@ export function sessionSettings(raw: unknown): SessionSettings | undefined {
       types: { ...s.cues.types },
       minGapMs: s.cues.min_gap_s * 1000,
       autoHideMs: s.lens.auto_hide_s * 1000,
+      nextLine: s.cues.next_line,
       timeCues: s.timing.time_cues,
       warn60: s.timing.warn_60,
       warn30: s.timing.warn_30,
@@ -61,5 +65,5 @@ export function sessionSettings(raw: unknown): SessionSettings | undefined {
 export function describeSettings(s: SessionSettings): string {
   const off = Object.entries(s.cues.types).filter(([, on]) => !on).map(([t]) => t)
   const warns = [s.cues.warn60 && '1:00', s.cues.warn30 && '0:30', s.cues.warn0 && '0:00'].filter(Boolean)
-  return `${s.settings.preset}: wait ${s.pause.thresholdMs} ms, noise ${s.settings.cues.noise}, gap ${s.cues.minGapMs / 1000} s, auto-hide ${s.cues.autoHideMs / 1000} s, time cues ${s.cues.timeCues}${warns.length ? `, warnings ${warns.join('/')}` : ''}${off.length ? `, off: ${off.join(' ')}` : ''}`
+  return `${s.settings.preset}: wait ${s.pause.thresholdMs} ms, noise ${s.settings.cues.noise}, gap ${s.cues.minGapMs / 1000} s, auto-hide ${s.cues.autoHideMs / 1000} s, time cues ${s.cues.timeCues}, next line ${s.cues.nextLine}${warns.length ? `, warnings ${warns.join('/')}` : ''}${off.length ? `, off: ${off.join(' ')}` : ''}`
 }

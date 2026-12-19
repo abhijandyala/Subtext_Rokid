@@ -10,6 +10,7 @@ import type {
   CueKind,
   CueType,
   DecodedAudioFrame,
+  NextLine,
   SessionReview,
   SessionStart,
   SourceRef,
@@ -37,6 +38,7 @@ import {
   type Quantity,
 } from '../text/normalize'
 import { DEFAULT_PAUSE, EnergyVad, PauseDetector, type PauseEvent, type PauseOptions, type VadOptions } from './pause'
+import { scriptLine } from './line'
 import type { CueOptions } from './settings'
 import type { ServiceState, Transcriber, TranscriptEvent } from './transcriber'
 
@@ -206,6 +208,15 @@ export class LiveSession {
   currentSection = 0
   private main: CueRecord | null = null
   private status: CueRecord | null = null
+  /** The steady next line (cues.next_line 'always'): the last one sent, and what it was for. */
+  private line: NextLine | null = null
+  private lineKey = ''
+  private linePoint: string | null = null
+  private lineN = 0
+  /** Where the speaker is for the line: the furthest point (outline order) made outside an answer to
+   *  a question, by the wearer or by a teammate in their own part. A skipped point stays behind (the
+   *  SKIPPED cue's job), as a prompter follows the reader rather than waiting for every line. */
+  private linePos = -1
   private currentPause: string | null = null
   private cooldown = new Map<string, number>()
   private offered = new Set<string>()
@@ -233,6 +244,8 @@ export class LiveSession {
   }
 
   async start() {
+    // The first point is on the lens from Start, before a word is said.
+    this.applyLine()
     try {
       await this.deps.transcriber.start()
     } catch (err) {
@@ -590,6 +603,8 @@ export class LiveSession {
       this.currentSection = Math.max(this.currentSection, s.order)
       if (this.resumeSection !== null && (s.order !== this.resumeSection ? s.order > this.resumeSection : !this.sectionHasOpenPoints(s.order))) this.resumeSection = null
     }
+    // A judge naming the wearer's topic doesn't move their line on; a teammate in their own part does.
+    if (!u.answer_window && (u.speaker !== 'other' || !this.isWearerSection(s))) this.linePos = Math.max(this.linePos, p.order)
     if (this.pointHits.has(p.point_id)) return
     this.pointHits.set(p.point_id, { utterance_id: u.id, at_ms: u.end_ms, speaker: u.speaker, via })
     this.note(`[covered] ${s.title} · ${p.label} (${u.speaker})`)
@@ -752,7 +767,8 @@ export class LiveSession {
       ['back_to', this.resumeCue()],
       ['finish', this.precisionCue()],
       ['skipped', this.skippedCue()],
-      [next?.key.startsWith('deferred:') ? 'your_answer' : 'next', next],
+      // With the steady line on, the next point is already on the lens: no NEXT cue at a pause.
+      next?.key.startsWith('deferred:') ? ['your_answer', next] : ['next', this.steadyLine() ? null : next],
     ]
     return candidates.find(([type, c]) => c && this.allowed(type) && !this.cool(c.key))?.[1] ?? null
   }
@@ -968,6 +984,71 @@ export class LiveSession {
     this.validateActive()
     this.applyMain(this.desiredMain(), atPause)
     this.applyStatus(this.desiredStatus())
+    this.applyLine()
+  }
+
+  private steadyLine(): boolean {
+    return this.deps.cues?.nextLine === 'always'
+  }
+
+  /** The next open point after where the speaker is (null: none left, or a teammate's part is next). */
+  private linePointNow(): { p: Point; s: Section } | null {
+    for (const s of this.prepared.sections) {
+      for (const p of s.points) {
+        if (p.order <= this.linePos || this.pointHits.has(p.point_id)) continue
+        return this.isWearerSection(s) ? { p, s } : null
+      }
+    }
+    return null
+  }
+
+  /** What the steady line says for a point: the wearer's own sentence when a script has one
+   *  (a text or Word upload, or PowerPoint speaker notes), else the point as the NEXT cue words it. */
+  lineFor(p: Point, s: Section): { label: string; text: string; sources: SourceRef[] } {
+    const script = p.sources.find(src => this.isScript(src) && src.excerpt?.trim())
+    if (script) return { label: `SCRIPT · ${script.ref.toUpperCase()}`, text: oneLine(scriptLine(script.excerpt!)), sources: [script] }
+    return { label: this.label('NEXT', p.sources[0]), text: oneLine(joinTitle(s.title, p.label)), sources: p.sources.slice(0, 1) }
+  }
+
+  private isScript(src: SourceRef): boolean {
+    const fmt = this.prepared.source_formats[src.source_id]
+    return fmt === 'text' || fmt === 'docx' || /^speaker notes/i.test(src.ref)
+  }
+
+  /** Send the steady line when it changes (cues.next_line 'always' only). */
+  private applyLine() {
+    if (this.ended || !this.steadyLine()) return
+    const at = this.linePointNow()
+    const want = at ? this.lineFor(at.p, at.s) : null
+    const key = at && want ? `${at.p.point_id}|${want.label}|${want.text}` : ''
+    if (key === this.lineKey) return
+    this.lineKey = key
+    const pointId = at?.p.point_id ?? null
+    if (pointId !== this.linePoint || !this.line) this.lineN += 1
+    this.linePoint = pointId
+    this.line = {
+      v: CONTRACT_VERSION,
+      type: 'next_line',
+      msg_id: msgId(),
+      session_id: this.session_id,
+      line_id: `l-${this.lineN}`,
+      label: want?.label ?? '',
+      text: want?.text ?? null,
+      sources: want?.sources ?? [],
+      ...(pointId ? { point_id: pointId } : {}),
+    }
+    this.emit(this.line)
+    this.note(`[line] ${this.line.line_id} ${want ? `"${want.text}" (${want.label})` : 'cleared'}`)
+  }
+
+  /** The outline the session is running on now (tests, traces). */
+  get preparedNow(): Prepared {
+    return this.prepared
+  }
+
+  /** The steady line now, for a page that reattaches (null: none sent, or the setting is off). */
+  get currentLine(): NextLine | null {
+    return this.line && this.line.text !== null ? this.line : null
   }
 
   private applyMain(want: Desired | null, atPause?: string) {

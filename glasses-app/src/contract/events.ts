@@ -395,6 +395,25 @@ export interface CueShow extends Base<'cue_show'> {
  *  reopens a cue the wearer dismissed in the same pause. */
 export interface CueUpdate extends Omit<CueShow, 'type'>, Base<'cue_update'> {}
 
+/**
+ * Live (Dec 19, settings cues.next_line 'always'): the one steady line the lens keeps between cues:
+ * the wearer's next point, or their own next sentence when the pitch has a script. It moves on when
+ * the point is made, however it was worded (the same matching that marks points covered). Each
+ * message replaces the last; `text` null clears it (nothing left to say, or a teammate's part is next).
+ * Shown at once, not held for a pause, and never auto-hidden; a cue on the main line takes its place
+ * while that cue is visible. Sent again to a page that reattaches. Never sent without the setting.
+ */
+export interface NextLine extends Base<'next_line'> {
+  session_id: string
+  /** Changes when the point changes (a tap hides the line until then); a reworded point keeps it. */
+  line_id: string
+  /** "NEXT · SLIDE 3", or "SCRIPT · PARA 4" for the wearer's own script sentence. */
+  label: string
+  text: string | null
+  sources: SourceRef[]
+  point_id?: string
+}
+
 /** Live: Adhvik's authoritative removal. */
 export interface CueClear extends Base<'cue_clear'> {
   session_id: string
@@ -457,6 +476,7 @@ export type AdhvikToAbhi =
   | CueShow
   | CueUpdate
   | CueClear
+  | NextLine
   | NoteSpoken
   | ServiceStatus
   | SessionReview

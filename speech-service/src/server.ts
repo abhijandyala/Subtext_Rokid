@@ -228,6 +228,9 @@ export async function startServer(opts: ServerOptions) {
       existing.lastAudioAt = Date.now()
       // A new page starts with an empty lens: the notes it never showed go to it again.
       if (old !== c) for (const note of existing.notes.values()) sendTo(c, note)
+      // …and the steady next line it was showing (cues.next_line 'always').
+      const line = existing.session.currentLine
+      if (old !== c && line) sendTo(c, line)
       log(`[session] ${m.session_id} reattached${m.resumed === 'app_restart' ? ' (Subtext reopened)' : existing.rebaseSamples ? ' (new page, audio rebased)' : ''}`)
       return
     }

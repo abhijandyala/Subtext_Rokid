@@ -48,6 +48,7 @@ export const ROWS: Row[] = [
   { key: 'lens.brightness', group: 'lens', label: 'Faint lines', help: 'A brighter label and status line, for a bright room.', kind: 'choice', options: [{ value: 'normal', label: 'Normal' }, { value: 'bright', label: 'Brighter' }] },
   { key: 'lens.auto_hide_s', group: 'lens', label: 'Hide a cue after', help: 'The lens goes blank again on its own.', kind: 'choice', options: secs([0, 5, 8, 15], 'Never') },
   { key: 'lens.debug', group: 'lens', label: 'Debug line', help: 'Connection details on the lens, for testing.', kind: 'switch' },
+  { key: 'cues.next_line', group: 'cues', label: 'Show my next line', help: 'Always: one line on the lens that moves on as you make each point, in your own words or off-script. Only when I pause: a NEXT cue when you stall.', kind: 'choice', options: [{ value: 'always', label: 'Always' }, { value: 'pause', label: 'Only when I pause' }] },
   { key: 'cues.wait_ms', group: 'cues', label: 'Wait before a cue', help: 'Silence before a cue may show. Longer lets you pause on purpose.', kind: 'choice', options: [1000, 1500, 2000, 3000].map(ms => ({ value: ms, label: `${ms / 1000} s` })) },
   { key: 'cues.min_gap_s', group: 'cues', label: 'Gap between cues', help: 'No new cue this soon after the last one hid.', kind: 'choice', options: secs([0, 6, 10, 20], 'Off') },
   { key: 'cues.repeat_cooldown_s', group: 'cues', label: 'Repeat a cue after', help: 'The same cue won’t show again sooner.', kind: 'choice', options: secs([15, 30, 60]) },

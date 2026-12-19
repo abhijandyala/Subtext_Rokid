@@ -1,0 +1,72 @@
+{
+ "messages": [
+  {
+   "v": 0,
+   "type": "talk_upsert",
+   "msg_id": "sc-1",
+   "talk_id": "talk-script",
+   "title": "Script pitch",
+   "team": [
+    {
+     "presenter_id": "p-me",
+     "name": "Me"
+    }
+   ],
+   "wearer_presenter_id": "p-me"
+  },
+  {
+   "v": 0,
+   "type": "source_upsert",
+   "msg_id": "sc-2",
+   "talk_id": "talk-script",
+   "source_id": "script",
+   "revision": 1,
+   "name": "Sample script",
+   "format": "text",
+   "units": [
+    {
+     "ref": "para 1",
+     "kind": "paragraph",
+     "text": "We help speakers keep their place when a question changes the order.",
+     "readable": true
+    },
+    {
+     "ref": "para 2",
+     "kind": "paragraph",
+     "text": "Most speakers rehearse with slides, then a judge asks about pricing on slide two.",
+     "readable": true
+    },
+    {
+     "ref": "para 3",
+     "kind": "paragraph",
+     "text": "Our glasses listen during the talk and offer a few words when the room falls quiet.",
+     "readable": true
+    },
+    {
+     "ref": "para 4",
+     "kind": "paragraph",
+     "text": "The speaker decides how to say the rest.",
+     "readable": true
+    },
+    {
+     "ref": "para 5",
+     "kind": "paragraph",
+     "text": "Notes: slow down here and look at the judges.",
+     "readable": true
+    },
+    {
+     "ref": "para 6",
+     "kind": "paragraph",
+     "text": "Today we have 30 paying customers this month.",
+     "readable": true
+    },
+    {
+     "ref": "para 7",
+     "kind": "paragraph",
+     "text": "We are asking for two introductions to schools that run debate clubs.",
+     "readable": true
+    }
+   ]
+  }
+ ]
+}
