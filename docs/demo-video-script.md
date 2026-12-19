@@ -1,7 +1,7 @@
 # Subtext on Rokid Glasses: demo video script
 
 For the Rokid Glasses Hackathon final submission (due Saturday, December 20, 11:59 PM ET). Limit 1 to 3
-minutes. **This cut runs 2:51** at a normal speaking pace (413 words at 150 a minute). Every timestamp
+minutes. **This cut runs 2:52** at a normal speaking pace (417 words at 150 a minute). Every timestamp
 comes from the word count. If a take runs long, part 6 is the easiest to shorten.
 
 ## How it looks
@@ -9,8 +9,9 @@ comes from the word count. If a take runs long, part 6 is the easiest to shorten
 - **Parts 1 to 7:** split screen. **Left:** whoever is speaking, on camera, glasses on. **Right:** the app
   working, as a screen recording: the phone, or the lens mirror from a real run on the glasses.
 - **Two speakers:** Abhi takes parts 1, 3, 5 and 7. Adhvik takes parts 2, 4 and 6.
-- **No dramatic pauses:** read each part straight through, like you're explaining it to a friend. Each
-  part is one thought that runs into the next.
+- **No dramatic pauses:** read each part straight through, like you're explaining it to a friend who has
+  never seen the app. Every feature is said with what you'd actually see (a sentence, a number, a
+  question), so a viewer can follow without knowing anything about it.
 
 ## Recording plan
 1. **Record the app first** (the right side), on the real glasses, using the sample deck:
@@ -26,22 +27,22 @@ comes from the word count. If a take runs long, part 6 is the easiest to shorten
 | Time | Part | Speaker | Right side shows |
 |---|---|---|---|
 | 0:00 | Intro | Voiceover | (full screen) AI pictures: classroom, boardroom, founder pitch |
-| 0:12 | 1. Why Subtext | Abhi | The glasses opening to "Ready", the phone's home screen |
-| 0:31 | 2. Prepare | Adhvik | Upload → What it learned → Script screen → presets |
-| 1:02 | 3. Speaking | Abhi | The lens mirror: the next line moving, a CHECK, the clock, a tap |
-| 1:35 | 4. Q&A | Adhvik | The lens mirror: ANSWER, ANSWER · WEB, "Your team has the question" |
-| 2:02 | 5. Telegram | Abhi | The teammate's Telegram next to the lens mirror |
-| 2:18 | 6. Review | Adhvik | The review on the phone |
-| 2:30 | 7. Teleprompter or Subtext | Abhi | Rokid's teleprompter next to Subtext's lens |
+| 0:09 | 1. Why Subtext | Abhi | The glasses opening to "Ready", the phone's home screen |
+| 0:28 | 2. Prepare | Adhvik | Upload → What it learned → Script screen → presets |
+| 0:58 | 3. Speaking | Abhi | The lens mirror: the next line moving, a CHECK, the clock, a tap |
+| 1:34 | 4. Q&A | Adhvik | The lens mirror: ANSWER, ANSWER · WEB, "Your team has the question" |
+| 2:03 | 5. Telegram | Abhi | The teammate's Telegram next to the lens mirror |
+| 2:20 | 6. Review | Adhvik | The review on the phone |
+| 2:33 | 7. Teleprompter or Subtext | Abhi | Rokid's teleprompter next to Subtext's lens |
 
 ---
 
-## Intro (0:00–0:12), voiceover over AI pictures
+## Intro (0:00–0:09), voiceover over AI pictures
 
 Three pictures, about 4 seconds each, slow push-in, cross-fade. Caption: "Illustration".
 
-> From a presentation in front of your class to a quarterly review with your bosses or a pitch to
-> investors, everyone has a few talks that really matter.
+> A class presentation, a meeting with your bosses, a pitch to investors. Everyone has a few talks that
+> really matter.
 
 **Image prompts** (same style, so they read as one set):
 1. *Photorealistic, natural window light, 35mm. A university student at the front of a classroom,
@@ -54,38 +55,39 @@ Three pictures, about 4 seconds each, slow push-in, cross-fade. Caption: "Illust
    a table, a big slide behind them, a timer glowing at the side. Tense but hopeful. Muted colours. No text
    anywhere.*
 
-## 1. Why Subtext (0:12–0:31) · Abhi
+## 1. Why Subtext (0:09–0:28) · Abhi
 
 **Right:** "Hi Rokid, open Subtext" and the lens showing "Ready", then the phone's list of pitches.
 
-> I'm Abhi, this is Adhvik, and the hardest part of those talks is the moment someone asks a question
-> and you lose your place. So we built Subtext, a Rokid Glasses app that keeps you on track and helps you
-> answer when people cut in.
+> I'm Abhi, and this is Adhvik. The hard moment in those talks is when someone asks a question halfway
+> through and you forget where you were. Subtext is an app for Rokid Glasses that shows you what to say
+> next, right in front of your eyes.
 
-## 2. Prepare (0:31–1:02) · Adhvik
+## 2. Prepare (0:28–0:58) · Adhvik
 
 **Right**, in order: New pitch → upload the deck → What it learned (points, numbers, tap **Use 30** on a
 fact two slides disagree on) → the Script screen (play a line, tap Edit) → Settings, tapping Coach me,
 Standard and Calm.
 
-> You start on your phone by uploading your slides or your script. Subtext pulls out every point and
-> number, checks with you when two slides disagree, and writes each slide as a sentence you'd actually
-> say, which you can listen to and edit. Then you pick a mode: Coach me keeps your next line up the whole
-> time, Standard shows it when you pause, and Calm gives you fewer cues for a talk you know well.
+> Before your talk, you upload your slides on your phone. Subtext pulls out the points and numbers from
+> each slide, asks you which number is right if two slides disagree, and turns each slide into a sentence
+> you'd actually say, which you can play or edit. Then you choose how much help you want. Coach me always
+> shows your next sentence, Standard shows it only when you stop talking, and Calm shows the least.
 
-## 3. Speaking (1:02–1:35) · Abhi
+## 3. Speaking (0:58–1:34) · Abhi
 
 **Right:** the lens mirror from the live run. Caption "Live mirror of the lens · filmed on Rokid Glasses".
 Show, in order: Start and "Listening" → the next line changing as you finish each sentence → a **CHECK**
 after a wrong number ("Deck says 30, not 13") → the corner clock, then "Time's up · wrap up" → a tap
 clearing the lens.
 
-> Open Subtext on the glasses, press Start, and the lens shows one line, the next thing to say, moving on
-> as you finish each sentence. It follows what you mean, not your exact words, so you can phrase things
-> your way or skip ahead. If you say a wrong number it shows you the right one, and the clock in the
-> corner counts down and tells you to wrap up if you go over. One tap hides anything on the lens.
+> When you press Start, the glasses show one sentence, the next thing you planned to say, and as soon as
+> you say it, the next one takes its place. You don't need the exact words. Say it your own way or jump to
+> a later slide, and it moves with you. If you get a number wrong, like saying 13 customers when your
+> slides say 30, it shows you the right one. A timer in the corner counts down and tells you to wrap up if
+> you go over.
 
-## 4. Q&A (1:35–2:02) · Adhvik
+## 4. Q&A (1:34–2:03) · Adhvik
 
 **Right:** the lens mirror. Put each question on screen as a caption ("Asked from across the room: …"),
 since the room sound is under the speaker.
@@ -94,36 +96,37 @@ since the room sound is under the speaker.
 - "Were any Macs affected?" → **ANSWER · WEB**: "No, CrowdStrike said Mac and Linux hosts weren't affected."
 - "When does your pilot start?" → "Not in your materials. Your team has the question."
 
-> When you take questions, it switches to Q&A and times those instead. The glasses hear people across the
-> room, so a question like how many PCs CrowdStrike crashed gets a short answer from your slides a moment
-> later. If your slides and the conversation don't cover it, it searches the web and labels the answer,
-> and if it still has nothing, it sends the question to your team.
+> When you say "any questions?", it switches to question mode. The glasses hear people across the room, so
+> if someone asks how many computers the CrowdStrike outage crashed, the answer from your slides, 8.5
+> million, shows up a second later. If it's not in your slides, it searches the web and labels it as a web
+> answer, and if it finds nothing, it tells you and sends the question to your teammates.
 
-## 5. Telegram (2:02–2:18) · Abhi
+## 5. Telegram (2:03–2:20) · Abhi
 
 **Right:** split in two. The teammate's Telegram: the bot's message *Question for Abhi: "When does your
 pilot start?"*, their reply "January, with two clinics". Next to it, the lens mirror showing that reply,
 then "Adhvik · Mention the pilot".
 
-> Teammates join with a Telegram link, so that question lands in their chat, and their reply shows up on
-> your lens seconds later. They can also send you a note any time, like a reminder to mention the pilot.
+> Your teammates join by opening a Telegram link. The question shows up in their chat, they type an
+> answer, and a few seconds later it's on your glasses. They can also message you during the talk, like
+> "mention the pilot".
 
-## 6. Review (2:18–2:30) · Adhvik
+## 6. Review (2:20–2:33) · Adhvik
 
 **Right:** the review after the live run, scrolling: time per slide, covered and skipped, the wrong
 number, pace, the questions.
 
-> Afterwards, your phone reviews the whole talk: how long each slide took, what you covered and skipped,
-> any wrong numbers, your pace, and every question you got.
+> When you're done, your phone shows a report: how long each slide took, what you covered and skipped, any
+> wrong numbers, how fast you talked, and every question you were asked.
 
-## 7. Teleprompter or Subtext (2:30–2:51) · Abhi
+## 7. Teleprompter or Subtext (2:33–2:52) · Abhi
 
 **Right:** split in two. Rokid's teleprompter scrolling a full script, next to Subtext's lens with one
 line and then an answer. End on the Subtext name and "Built on Rokid Glasses with AIUI".
 
-> Rokid's teleprompter is great for reading a speech word for word. Subtext is for the talks where people
-> might interrupt you, so it gives you one line instead of a script, follows what you mean, answers
-> questions, keeps time, and lets your team help. That's Subtext, thanks for watching.
+> Rokid already has a teleprompter that scrolls your whole script, which works for reading a speech.
+> Subtext is for talks where people interrupt you, so it shows only your next sentence, follows you off
+> script, answers questions, and lets your team help. Thanks for watching.
 
 ---
 
