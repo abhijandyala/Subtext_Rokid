@@ -22,7 +22,7 @@ export interface PrepView {
   pending: boolean
   simulated: boolean
   prep: null | {
-    sections: Array<{ section_id: string; title: string; presenter_id?: string; est_duration_s?: number; points: Array<{ point_id: string; summary: string; details: string[]; sources: SourceRefView[] }> }>
+    sections: Array<{ section_id: string; title: string; presenter_id?: string; est_duration_s?: number; points: Array<{ point_id: string; summary: string; details: string[]; sources: SourceRefView[]; line?: string; line_source?: 'yours' | 'script' | 'written' | 'outline' }> }>
     unreadable: SourceRefView[]
   }
   conflicts: Array<{ conflict_id: string; subject: string; options: Array<{ value: string; source: SourceRefView }>; version: number; decision: Correction | null }>

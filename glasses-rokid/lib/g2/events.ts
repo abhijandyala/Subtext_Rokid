@@ -319,7 +319,18 @@ export interface PrepResult extends Base<'prep_result'> {
     title: string
     presenter_id?: string
     est_duration_s?: number
-    points: Array<{ point_id: string; summary: string; details: string[]; sources: SourceRef[] }>
+    points: Array<{
+      point_id: string
+      summary: string
+      details: string[]
+      sources: SourceRef[]
+      /** Dec 19: the sentence the lens shows as the steady next line for this point, as the speaker
+       *  would say it. Optional: older services don't send it. */
+      line?: string
+      /** Where `line` came from: the speaker's own edit, their uploaded script, written by the model
+       *  from the slides, or built from the outline (no model). */
+      line_source?: 'yours' | 'script' | 'written' | 'outline'
+    }>
   }>
   unreadable: SourceRef[]
   /** PROPOSED (section 3, P5): the correction_ids this result already applies, so the
