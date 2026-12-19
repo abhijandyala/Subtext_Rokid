@@ -94,11 +94,24 @@ describe('Railway settings', () => {
 
   it('builds and starts speech-service from the repo root (it imports glasses-app/src/contract)', () => {
     expect(railway.build.buildCommand).toBe('npm ci --prefix speech-service')
-    expect(railway.deploy.startCommand).toBe('npm start --prefix speech-service')
+    expect(railway.deploy.startCommand).toBe('cd speech-service && exec node --import tsx --env-file-if-exists=.env src/main.ts')
     expect(railway.deploy.healthcheckPath).toBe('/health')
     expect(railway.build.watchPatterns).toEqual(['/speech-service/**', '/glasses-app/src/contract/**'])
     const contract = readFileSync(join(root, 'src/contract.ts'), 'utf8')
     expect(contract).toContain("'../../glasses-app/src/contract/")
+  })
+
+  it('starts node itself, not through npm or a shell, so a stop exits cleanly instead of reading as a crash', () => {
+    // Dec 16 and Dec 18, 2026: each deploy emailed "Deployment crashed" for the deployment it replaced. A
+    // container stop sends SIGTERM to every process; the shell and npm around the service died on it before
+    // the service's own handler (src/main.ts) could exit 0. `exec node` leaves the service as the only
+    // process, and the same start, run as the package's start script, still works locally.
+    const start = railway.deploy.startCommand
+    expect(start).toMatch(/&& exec node /)
+    expect(start).not.toMatch(/\bnpm\b/)
+    expect(start).not.toMatch(/(^|&&)\s*(exec\s+)?tsx\b/) // tsx's own launcher is a parent process too
+    expect(start).toContain('--import tsx')
+    expect(start.split('exec ')[1]).toBe(`node --import tsx ${pkg.scripts.start.replace(/^tsx /, '')}`)
   })
 
   it('gives Railpack the same start command in railpack.json (it ignores railway.json and the root package.json has no start)', () => {

@@ -6,6 +6,6 @@
     }
   },
   "deploy": {
-    "startCommand": "npm start --prefix speech-service"
+    "startCommand": "cd speech-service && exec node --import tsx --env-file-if-exists=.env src/main.ts"
   }
 }
