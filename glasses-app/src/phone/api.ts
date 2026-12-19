@@ -105,13 +105,13 @@ export class PhoneApi {
         signal: ctl.signal,
       })
     } catch {
-      throw new ApiError(0, 'Can’t reach the laptop service. Is `npm run dev` running in notes-service, on the same Wi-Fi?')
+      throw new ApiError(0, 'Can’t reach Subtext’s server. Check your connection and try again.')
     } finally {
       clearTimeout(t)
     }
     if (res.status === 204) return null as T
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null
-    if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'This phone’s setup link is no longer valid. Open a new one.' : String(json?.error ?? `error ${res.status}`), json)
+    if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'This phone’s setup link is no longer valid. Open a new one.' : String(json?.error ?? `Something went wrong (error ${res.status}). Try again.`), json)
     return json as T
   }
 

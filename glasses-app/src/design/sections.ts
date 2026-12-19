@@ -73,6 +73,6 @@ export const SECTIONS: Section[] = [
     ids: ['glasses-live-next', 'glasses-live-no-cue', 'glasses-live-answer', 'glasses-live-check', 'glasses-live-time', 'glasses-live-cue-hidden', 'glasses-live-large-text', 'glasses-live-end-armed', 'glasses-live-holding', 'glasses-live-over-time', 'glasses-live-cues-offline', 'glasses-live-reconnecting', 'glasses-live-lost', 'glasses-live-cue-server-down', 'glasses-live-laptop-down'],
   },
   { group: 'live-review', title: 'After End', ids: ['glasses-ending', 'glasses-review-late'] },
-  { group: 'live-review', title: 'Review', ids: ['review-full', 'review-pending', 'review-at-moment', 'review-fast', 'review-slow', 'review-too-short', 'review-empty', 'review-simulated', 'review-notion-saved', 'review-delete-armed', 'review-not-on-phone'] },
+  { group: 'live-review', title: 'Review', ids: ['review-full', 'review-pending', 'review-at-moment', 'review-fast', 'review-slow', 'review-stopped-early', 'review-nothing-heard', 'review-nothing-heard-gap', 'review-old', 'review-team', 'review-simulated', 'review-notion-saved', 'review-delete-armed', 'review-not-on-phone'] },
   { group: 'live-review', title: 'Rehearsal on this device', ids: ['live-rehearsal-cue', 'live-rehearsal-no-cue', 'live-rehearsal-g2-lens', 'live-rehearsal-mic-lost', 'live-rehearsal-end-armed'] },
 ]

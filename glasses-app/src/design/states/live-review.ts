@@ -4,12 +4,12 @@
 // then the review (#/review/:sid, review.ts + metrics.ts) in each of its looks.
 import type { SubtextSettings } from '../../contract/settings'
 import { SLOTS } from '../../lens/layout'
-import type { GlassesEvent, GlassesView, ReviewItem, SessionNotes, SessionReview, SourceRefView } from '../../phone/api'
+import type { GlassesEvent, GlassesView, PacingEntry, ReviewItem, SessionNotes, SessionReview, SourceRefView } from '../../phone/api'
 import type { LensMirror } from '../../phone/g2-lens'
 import type { LiveStatus } from '../../phone/live'
-import { click, fakeSession, sleep, waitFor } from '../helpers'
+import { click, fakeSession, open, sleep, waitFor } from '../helpers'
 import type { DesignState } from '../types'
-import { CAMPUS, DECK, MAYA, RUN_SESSION, glassesReady, settingsDoc, type ApiWorld } from '../world'
+import { CAMPUS, DECK, MAYA, PAST_SESSION, RUN_SESSION, glassesReady, settingsDoc, type ApiWorld } from '../world'
 
 // ── the glasses live screen: a run, its lens messages, the clock ──────────────
 
@@ -114,11 +114,23 @@ const g2Mirror = (): LensMirror => {
 // ── reviews ──────────────────────────────────────────────────────────────────
 
 const ref = (k: number, excerpt?: string): SourceRefView => ({ ...slide(k), ...(excerpt ? { excerpt } : {}) })
-const item = (text: string, atS: number | undefined, ids: string[], sources: SourceRefView[] = []): ReviewItem => ({ text, ...(atS === undefined ? {} : { at_ms: atS * 1000 }), utterance_ids: ids, sources })
+const item = (text: string, atS: number | undefined, ids: string[], sources: SourceRefView[] = [], over: Partial<ReviewItem> = {}): ReviewItem => ({ text, ...(atS === undefined ? {} : { at_ms: atS * 1000 }), utterance_ids: ids, sources, ...over })
 const line = (id: string, s: number, e: number, text: string, speaker: 'wearer' | 'other' | 'uncertain' = 'wearer') => ({ utterance_id: id, start_ms: s * 1000, end_ms: e * 1000, speaker, text })
+/** A pacing entry as speech-service sends it now: status, window and slide. */
+const sec = (id: string, title: string, k: number | null, planned: number | undefined, status: PacingEntry['status'], from?: number, to?: number): PacingEntry => ({
+  section_id: id,
+  title,
+  ...(planned ? { planned_s: planned } : {}),
+  actual_s: from !== undefined && to !== undefined ? to - from : 0,
+  status,
+  ...(k ? { ref: `slide ${k}`, source_id: DECK } : {}),
+  ...(from !== undefined && to !== undefined ? { start_ms: from * 1000, end_ms: to * 1000 } : {}),
+})
+const skippedPoint = (sectionId: string, sectionTitle: string, label: string, summary: string, k: number, over: Partial<ReviewItem> = {}) =>
+  item(`${label}: ${summary}`, undefined, [], [ref(k, summary)], { kind: 'skipped', section_id: sectionId, section_title: sectionTitle, label, summary, ...over })
 
-/** Maya alone at a steady pace: over on Traction, Team skipped, two figures wrong, a short Q&A at the end.
- *  Sections with a plan, one without (Q&A) and one not reached (Team). */
+/** Maya alone at a steady pace: over on Traction, Team skipped, a wrong figure said twice and one she fixed,
+ *  a short Q&A at the end. Sections with a plan, one without (Q&A). */
 function fullReview(sid: string): SessionReview {
   return {
     session_id: sid,
@@ -130,7 +142,7 @@ function fullReview(sid: string): SessionReview {
       line('u5', 77, 99, 'And it’s working. Um, we launched ten weeks ago, and four thousand one hundred students have signed up. That’s about a third of the undergrads on our campus, with zero paid marketing: just flyers in the dorms, a few RAs who love us, and a lot of word of mouth in group chats.'),
       line('u6', 106, 127, 'We’re doing about a thousand orders a week now, and forty-one percent of people order again within seven days. Like, the average basket is eighteen dollars, which is basically a real grocery run, not just a bag of chips at midnight, so people are actually replacing the supermarket trip with us.'),
       line('u7', 129, 147, 'So how do we make money? On every order we keep the dollar ninety-nine fee plus a twenty-two percent margin on the goods. After we pay the courier, that leaves us three dollars ten per order, and that number goes up as baskets get bigger.'),
-      line('u8', 148, 165, 'Couriers are paid per drop, about six fifty on average, so they earn more than the campus library pays. Um, we break even at two thousand orders a week, and at the rate we’re growing that’s this spring, before we raise another dollar.'),
+      line('u8', 148, 165, 'Sorry, four dollars ten per order. Couriers are paid per drop, about six fifty on average, so they earn more than the campus library pays. Um, we break even at two thousand orders a week, and at the rate we’re growing that’s this spring, before we raise another dollar.'),
       line('u9', 167, 195, 'So here’s the ask. We’re raising five hundred thousand dollars pre-seed to open three more campuses by next fall. Um, two universities have already asked us to come, we know how to open a store in eight weeks because we just did it, and every new campus uses the same app, the same playbook and the same supplier. Thank you.'),
       line('u10', 198, 204, 'How many of those students actually come back and order again?', 'other'),
       line('u11', 205, 218, 'Forty-one percent order again within a week, and the ones who stick around order about three times a month, mostly late at night when nothing else is open.'),
@@ -140,37 +152,43 @@ function fullReview(sid: string): SessionReview {
     gaps: [{ from_ms: 100_000, to_ms: 105_000, reason: 'mic_stalled' }],
     review: {
       strengths: [
-        item('Opened with a question the room could answer before the first slide.', 1, ['u1']),
-        item('The ask was one sentence: $500K for three more campuses by next fall.', 167, ['u9'], [ref(7)]),
+        item('Covered “Errands eat time” 2 s after the glasses showed it.', 13, ['u2'], [ref(2)], { kind: 'covered', section_id: 'sec-problem', point_id: 'pt-errands' }),
+        item('Gave the exact figure for “No car”: 68% of first-years have no car.', 13, ['u2'], [ref(2)], { kind: 'figure', section_id: 'sec-problem', point_id: 'pt-nocar' }),
+        item('Covered “Dark store on campus” right after the glasses showed it.', 36, ['u3'], [ref(3)], { kind: 'covered', section_id: 'sec-solution', point_id: 'pt-darkstore' }),
+        item('Gave the exact figure: $1.99 delivery fee, no minimum.', 56, ['u4'], [ref(3)], { kind: 'figure', section_id: 'sec-solution', point_id: 'pt-fee' }),
+        item('Gave the exact figure: 4,100 students signed up in 10 weeks.', 77, ['u5'], [ref(4)], { kind: 'figure', section_id: 'sec-traction', point_id: 'pt-signups' }),
+        item('Said 2,000 orders a week (Break-even) 1 s after the glasses showed it.', 148, ['u8'], [ref(5)], { kind: 'figure', section_id: 'sec-model', point_id: 'pt-breakeven' }),
+        item('Covered “The ask” right after the glasses showed it.', 167, ['u9'], [ref(7)], { kind: 'covered', section_id: 'sec-ask', point_id: 'pt-ask' }),
       ],
       pacing: [
-        { section_id: 'sec-problem', title: 'Problem', planned_s: 40, actual_s: 34 },
-        { section_id: 'sec-solution', title: 'Solution', planned_s: 45, actual_s: 41 },
-        { section_id: 'sec-traction', title: 'Traction', planned_s: 45, actual_s: 52 },
-        { section_id: 'sec-model', title: 'Business model', planned_s: 40, actual_s: 38 },
-        { section_id: 'sec-team', title: 'Team', planned_s: 35, actual_s: 0 },
-        { section_id: 'sec-ask', title: 'Ask', planned_s: 35, actual_s: 30 },
-        { section_id: 'sec-qa', title: 'Q&A', actual_s: 40 },
+        sec('sec-problem', 'Problem', 2, 40, 'spoken', 1, 35),
+        sec('sec-solution', 'Solution', 3, 45, 'spoken', 36, 76),
+        sec('sec-traction', 'Traction', 4, 45, 'spoken', 77, 128),
+        sec('sec-model', 'Business model', 5, 40, 'spoken', 129, 166),
+        sec('sec-team', 'Team', 6, 35, 'skipped'),
+        sec('sec-ask', 'Ask', 7, 35, 'spoken', 167, 196),
+        sec('sec-qa', 'Q&A', null, undefined, 'spoken', 198, 236),
       ],
-      answered_questions: [item('How many students order again? · 41% within a week.', 198, ['u10', 'u11'], [ref(4, '41% order again within 7 days')])],
-      open_questions: [item('What does it cost to get a new customer? · Not in your deck: have a number ready.', 220, ['u12', 'u13'])],
+      answered_questions: [item('“How many of those students actually come back and order again?” Asked 3:18, answered 3:25.', 198, ['u10', 'u11'], [ref(4, '41% order again within 7 days')], { kind: 'answered', asked_ms: 198_000, answered_ms: 205_000, question_id: 'q-repeat' })],
+      open_questions: [item('“And what does it cost you to get a new customer?” Not answered.', 220, ['u12', 'u13'], [], { kind: 'open', asked_ms: 220_000, question_id: 'q-cac' })],
       missed_points: [
-        item('You said "about a thousand orders a week" at 01:46; slide 4 says 1,200 orders a week.', 106, ['u6'], [ref(4, '1,200 orders a week')]),
-        item('You said "three dollars ten per order" at 02:09; slide 5 says $4.10 contribution per order.', 129, ['u7'], [ref(5, '$4.10 contribution per order')]),
-        item('Team · 14 student couriers on payroll.', undefined, [], [ref(6, '14 student couriers on payroll')]),
-        item('Next · second dark store opening in March.', undefined, [], [ref(7, 'Opening our second dark store in March')]),
+        item('You said “about a thousand orders a week”. Slide 4 says 1,200 orders a week. You said it 2 times.', 106, ['u6'], [ref(4, '1,200 orders a week')], { kind: 'wrong', said: 'about a thousand orders a week', says: '1,200 orders a week', repeat: 2, section_id: 'sec-traction', label: 'Orders' }),
+        item('You said “three dollars ten per order”. Slide 5 says $4.10 contribution per order. You fixed it at 2:28.', 129, ['u7'], [ref(5, '$4.10 contribution per order')], { kind: 'wrong', said: 'three dollars ten per order', says: '$4.10 contribution per order', fixed_ms: 148_000, section_id: 'sec-model', label: 'Unit economics' }),
+        item('You left out $18 average basket (Orders).', undefined, [], [ref(4, '$18 average basket')], { kind: 'figure_missing', label: 'Orders', says: '$18 average basket', section_id: 'sec-traction' }),
+        skippedPoint('sec-traction', 'Traction', 'Repeat orders', '41% of students order again within 7 days.', 4, { touched: true }),
+        skippedPoint('sec-team', 'Team', 'Couriers', '14 student couriers are on payroll.', 6),
+        skippedPoint('sec-team', 'Team', 'Founders', 'Maya ran ops at a delivery startup; Abhi built the courier app.', 6),
+        skippedPoint('sec-ask', 'Ask', 'Next', 'The second dark store opens in March.', 7),
       ],
     },
   }
 }
 
-const mmss = (ms: number) => `${String(Math.floor(ms / 60_000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
-
 /** The same run, said faster (k < 1) or slower (k > 1): every time stretched by k. */
 function stretched(r: SessionReview, k: number): SessionReview {
   const t = (ms: number) => Math.round(ms * k)
-  // The wrong-number lines name their moment in their text: keep it in step.
-  const at = (i: ReviewItem): ReviewItem => (i.at_ms === undefined ? i : { ...i, at_ms: t(i.at_ms), text: i.text.replace(` at ${mmss(i.at_ms)};`, ` at ${mmss(t(i.at_ms))};`) })
+  const opt = (ms?: number) => (ms === undefined ? undefined : t(ms))
+  const at = (i: ReviewItem): ReviewItem => ({ ...i, at_ms: opt(i.at_ms), fixed_ms: opt(i.fixed_ms), asked_ms: opt(i.asked_ms), answered_ms: opt(i.answered_ms) })
   const rv = r.review
   return {
     ...r,
@@ -178,7 +196,7 @@ function stretched(r: SessionReview, k: number): SessionReview {
     gaps: r.gaps.map(g => ({ ...g, from_ms: t(g.from_ms), to_ms: t(g.to_ms) })),
     review: {
       ...rv,
-      pacing: rv.pacing.map(p => ({ ...p, actual_s: Math.round(p.actual_s * k) })),
+      pacing: rv.pacing.map(p => ({ ...p, actual_s: Math.round(p.actual_s * k), start_ms: opt(p.start_ms), end_ms: opt(p.end_ms) })),
       answered_questions: rv.answered_questions.map(at),
       open_questions: rv.open_questions.map(at),
       strengths: rv.strengths.map(at),
@@ -187,28 +205,77 @@ function stretched(r: SessionReview, k: number): SessionReview {
   }
 }
 
-/** Seven seconds of a rehearsal, then End: too short to time. */
+const NOT_REACHED = (from: number): PacingEntry[] =>
+  (
+    [
+      ['sec-problem', 'Problem', 2, 40],
+      ['sec-solution', 'Solution', 3, 45],
+      ['sec-traction', 'Traction', 4, 45],
+      ['sec-model', 'Business model', 5, 40],
+      ['sec-team', 'Team', 6, 35],
+      ['sec-ask', 'Ask', 7, 35],
+    ] as const
+  )
+    .slice(from)
+    .map(([id, title, k, planned]) => sec(id, title, k, planned, 'not_reached'))
+
+/** Seven seconds of a rehearsal, then End: stopped on the first slide, its two points not said. */
 const shortReview = (sid: string): SessionReview => ({
   session_id: sid,
   transcript: [line('u1', 1, 8, 'Hi everyone, I’m Maya, and this is Campus Crate. Um, quick question:')],
   gaps: [],
   review: {
     strengths: [],
-    pacing: [
-      { section_id: 'sec-problem', title: 'Problem', planned_s: 40, actual_s: 7 },
-      { section_id: 'sec-solution', title: 'Solution', planned_s: 45, actual_s: 0 },
-      { section_id: 'sec-traction', title: 'Traction', planned_s: 45, actual_s: 0 },
-      { section_id: 'sec-model', title: 'Business model', planned_s: 40, actual_s: 0 },
-      { section_id: 'sec-team', title: 'Team', planned_s: 35, actual_s: 0 },
-      { section_id: 'sec-ask', title: 'Ask', planned_s: 35, actual_s: 0 },
-    ],
+    pacing: [sec('sec-problem', 'Problem', 2, 40, 'spoken', 1, 8), ...NOT_REACHED(1)],
     answered_questions: [],
     open_questions: [],
-    missed_points: [item('Traction · 1,200 orders a week.', undefined, [], [ref(4, '1,200 orders a week')]), item('The ask · $500K pre-seed.', undefined, [], [ref(7, '$500K pre-seed')])],
+    missed_points: [
+      skippedPoint('sec-problem', 'Problem', 'Errands eat time', 'Students spend 3+ hours a week on grocery runs.', 2),
+      skippedPoint('sec-problem', 'Problem', 'No car', '68% of first-years have no car.', 2),
+    ],
   },
 })
 
-const emptyReview = (sid: string): SessionReview => ({ session_id: sid, transcript: [], gaps: [], review: { strengths: [], pacing: [], answered_questions: [], open_questions: [], missed_points: [] } })
+/** Nothing heard: no transcript, every section not reached (and, with `gap`, the connection dropped). */
+const emptyReview = (sid: string, gap = false): SessionReview => ({
+  session_id: sid,
+  transcript: [],
+  gaps: gap ? [{ from_ms: 2000, to_ms: 11_000, reason: 'network' }] : [],
+  review: { strengths: [], pacing: NOT_REACHED(0), answered_questions: [], open_questions: [], missed_points: [] },
+})
+
+/** A review stored before items had a kind and pacing a status: read through the same page. */
+const oldReview = (sid: string): SessionReview => {
+  const r = fullReview(sid)
+  return {
+    ...r,
+    transcript: r.transcript.slice(0, 6).map(l => ({ ...l, speaker: 'uncertain' as const })),
+    gaps: [],
+    review: {
+      strengths: [item('Picked up “Traction · sign-ups” 3 s after the cue.', 77, ['u5'], [ref(4)]), item('Said the exact figure: $1.99 delivery fee, no minimum (Pricing).', 56, ['u4'], [ref(3)])],
+      pacing: [
+        { section_id: 'sec-problem', title: 'Problem', planned_s: 40, actual_s: 34 },
+        { section_id: 'sec-solution', title: 'Solution', planned_s: 45, actual_s: 0 },
+        { section_id: 'sec-traction', title: 'Traction', planned_s: 45, actual_s: 52 },
+        { section_id: 'sec-model', title: 'Business model', planned_s: 40, actual_s: 0 },
+        { section_id: 'sec-team', title: 'Team', planned_s: 35, actual_s: 0 },
+        { section_id: 'sec-ask', title: 'Ask', planned_s: 35, actual_s: 0 },
+      ],
+      answered_questions: [],
+      open_questions: [],
+      missed_points: [
+        item('You said "about a thousand orders a week" at 01:46; slide 4 says 1,200 orders a week.', 106, ['u6'], [ref(4, '1,200 orders a week')]),
+        item('Orders · $18 average basket wasn’t said', undefined, ['u6'], [ref(4, '$18 average basket')]),
+        item('Problem · Event website', undefined, [], [ref(2, 'campuscrate.example.app')]),
+        item('Solution · Dark store on campus', undefined, [], [ref(3, '20-minute delivery to any dorm')]),
+        item('Solution · Pricing', undefined, [], [ref(3, '$1.99 delivery fee, no minimum')]),
+        item('Business model · Unit economics', undefined, [], [ref(5, '$4.10 contribution per order')]),
+        item('Team · Couriers', undefined, [], [ref(6, '14 student couriers on payroll')]),
+        item('Ask · Pre-seed', undefined, [], [ref(7, '$500K pre-seed')]),
+      ],
+    },
+  }
+}
 
 const minAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
 type Note = SessionNotes['notes'][number]
@@ -530,7 +597,10 @@ export const states: DesignState[] = [
     title: 'Review · full',
     route: REVIEW,
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
-    note: 'Over on Traction, Team skipped, two wrong figures, an open question, a mic gap, Notion set up.',
+    after: async d => {
+      for (const id of ['good', 'numbers', 'skipped', 'questions', 'sections']) await open(d, `details[data-fold="${id}"]`)
+    },
+    note: 'Over on Traction, Team skipped, a wrong figure said twice and one fixed, an open question, a mic gap. Folds opened.',
   },
   {
     id: 'review-at-moment',
@@ -538,7 +608,7 @@ export const states: DesignState[] = [
     title: 'Review · opened at a moment',
     route: `${REVIEW}?at=106000`,
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
-    note: 'From the 01:46 link: that transcript line is marked. The app also scrolls it to the middle; a frame shows the whole page, so it doesn’t here (frame.ts).',
+    note: 'From the 1:46 link: that transcript line is marked. The app also scrolls it to the middle; a frame shows the whole page, so it doesn’t here (frame.ts).',
   },
   {
     id: 'review-fast',
@@ -553,26 +623,65 @@ export const states: DesignState[] = [
     title: 'Review · pace too slow',
     route: '#/review/sess-campus-slow',
     api: withReview('sess-campus-slow', stretched(fullReview('sess-campus-slow'), 1.5), { lengthS: 354 }),
+    after: async d => {
+      await open(d, 'details[data-fold="sections"]')
+    },
+    note: 'Over the limit; Time by section shows each section’s pace.',
   },
   {
-    id: 'review-too-short',
+    id: 'review-stopped-early',
     group: 'live-review',
-    title: 'Review · too short to time',
+    title: 'Review · stopped early',
     route: '#/review/sess-campus-short',
     api: withReview('sess-campus-short', shortReview('sess-campus-short'), { lengthS: 12, notes: [] }),
+    after: async d => {
+      await open(d, 'details[data-fold="skipped"]')
+      await open(d, 'details[data-fold="sections"]')
+    },
+    note: 'Stopped on slide 2: the line says so, the Time pill says “of 4:00”, its two points are grouped, the rest is one Not reached row.',
   },
   {
-    id: 'review-empty',
+    id: 'review-nothing-heard',
     group: 'live-review',
-    title: 'Review · nothing in it',
+    title: 'Review · nothing heard',
     route: '#/review/sess-campus-empty',
-    api: withReview('sess-campus-empty', emptyReview('sess-campus-empty'), { lengthS: 40, notes: [] }),
-    note: 'Nothing was heard: each section shows its empty text, and there is no teammates’ card.',
+    api: withReview('sess-campus-empty', emptyReview('sess-campus-empty'), { lengthS: 11, notes: [] }),
+    note: 'No transcript: no tiles or folds, only what happened.',
+  },
+  {
+    id: 'review-nothing-heard-gap',
+    group: 'live-review',
+    title: 'Review · nothing heard, audio lost',
+    route: '#/review/sess-campus-gap',
+    api: withReview('sess-campus-gap', emptyReview('sess-campus-gap', true), { lengthS: 11 }),
+    note: 'The connection dropped: says when, and keeps the teammates’ notes.',
+  },
+  {
+    id: 'review-old',
+    group: 'live-review',
+    title: 'Review · stored before the new layout',
+    route: '#/review/sess-campus-old',
+    api: withReview('sess-campus-old', oldReview('sess-campus-old'), { lengthS: 128, notes: [] }),
+    after: async d => {
+      for (const id of ['good', 'numbers', 'skipped', 'sections']) await open(d, `details[data-fold="${id}"]`)
+    },
+    note: 'No kinds, no section status: points grouped by section from their text, the website left out, sections after Traction one Not reached row.',
+  },
+  {
+    id: 'review-team',
+    group: 'live-review',
+    title: 'Review · a teammate’s part',
+    route: `#/review/${PAST_SESSION}`,
+    after: async d => {
+      await open(d, 'details[data-fold="team"]')
+      await open(d, 'details[data-fold="questions"]')
+    },
+    note: 'Abhi presented the second half: his section times are marked, and what he left out is under Teammates’ parts.',
   },
   {
     id: 'review-simulated',
     group: 'live-review',
-    title: 'Review · simulated assistant',
+    title: 'Review · sample',
     route: REVIEW,
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION), { simulated: true }),
   },
@@ -584,10 +693,10 @@ export const states: DesignState[] = [
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
     after: async d => {
       await click(d, 'button[aria-label="More"]')
-      await click(d, 'button.ui-menu-item', 'Save debrief to Notion')
+      await click(d, 'button.ui-menu-item', 'Save to Notion')
       await waitFor(d, '[role=status]', 'Saved to Notion')
     },
-    note: 'After ⋯ › “Save debrief to Notion” (Notion set up on the laptop): the link to the page.',
+    note: 'After ⋯ › “Save to Notion” (Notion set up on the laptop): the link to the page.',
   },
   {
     id: 'review-delete-armed',
@@ -597,14 +706,14 @@ export const states: DesignState[] = [
     api: withReview(RUN_SESSION, fullReview(RUN_SESSION)),
     after: async d => {
       await click(d, 'button[aria-label="More"]')
-      await click(d, 'button.ui-menu-item.danger', 'Delete this talk')
+      await click(d, 'button.ui-menu-item.danger', 'Delete this pitch')
     },
   },
   {
     id: 'review-not-on-phone',
     group: 'live-review',
-    title: 'Review · talk not on this phone',
+    title: 'Review · pitch not found',
     route: '#/review/sess-deleted',
-    note: 'The laptop has no such session (deleted, or never reached it).',
+    note: 'The laptop has no such session (deleted).',
   },
 ]

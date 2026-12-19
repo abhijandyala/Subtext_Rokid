@@ -8,9 +8,12 @@ import { ApiError, type Correction, type PhoneApi, type PrepView, type SourceRef
 import { h, render } from './dom'
 import { icon } from './icons'
 import { collapse, expand, turn } from './motion'
+import { sentenceCase } from './format'
 import { notionButton } from './review'
 import { note, pill } from './ui'
 import { buttonRow, ensureDeckStyles, heroEmpty, quietLink, smallButton } from './deck-ui'
+
+export { sentenceCase }
 
 export interface PrepContext {
   api: PhoneApi
@@ -313,13 +316,6 @@ function clock(total: number) {
   return m ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`
 }
 
-/** "TWO ROUTINE CHANGES." → "Two routine changes." (titles written in capitals read as shouting). */
-export function sentenceCase(title: string) {
-  const letters = title.replace(/[^A-Za-z]/g, '')
-  if (!letters || letters !== letters.toUpperCase()) return title
-  const lower = title.toLowerCase()
-  return lower.charAt(0).toUpperCase() + lower.slice(1)
-}
 
 /** Which sections this phone has ticked as looking right, per pitch (localStorage `phone.checked.<talk>`). */
 function readChecked(talkId: string): Set<string> {

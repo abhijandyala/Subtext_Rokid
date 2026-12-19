@@ -14,7 +14,8 @@ import { CAMPUS, world, type ApiWorld } from './world'
 const TOKEN = 'design-token-0000'
 export const DEFAULT_CONNECTION: Connection = { service: SERVICE, token: TOKEN }
 
-/** Each frame its own localStorage (in memory), so frames never see each other's saved state. */
+/** Each frame its own localStorage and sessionStorage (in memory), so frames never see each other's saved
+ *  state (the review keeps its open folds in sessionStorage). */
 class MemoryStorage {
   private m = new Map<string, string>()
   get length() {
@@ -38,15 +39,17 @@ class MemoryStorage {
 }
 
 function isolateStorage() {
-  const mem = new MemoryStorage()
-  try {
-    Object.defineProperty(window, 'localStorage', { configurable: true, get: () => mem })
-  } catch {
-    // Can't replace it here: share the real one, cleared first.
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    const mem = new MemoryStorage()
     try {
-      localStorage.clear()
+      Object.defineProperty(window, name, { configurable: true, get: () => mem })
     } catch {
-      /* blocked: the app copes */
+      // Can't replace it here: share the real one, cleared first.
+      try {
+        window[name].clear()
+      } catch {
+        /* blocked: the app copes */
+      }
     }
   }
 }

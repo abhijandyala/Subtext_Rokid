@@ -1,22 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import { clock } from './live'
+import type { SessionReview } from './api'
 import { transcriptText } from './review'
 
-describe('P8 review text', () => {
-  it('puts transcript lines and gaps in time order; a gap stays “audio missing”, never filled', () => {
-    const text = transcriptText({
-      session_id: 's',
-      transcript: [
-        { utterance_id: 'u2', start_ms: 65_000, end_ms: 67_000, speaker: 'other', text: 'Does anyone pay?' },
-        { utterance_id: 'u1', start_ms: 1_000, end_ms: 3_000, speaker: 'wearer', text: 'We signed our first customer in two days.' },
-      ],
-      gaps: [{ from_ms: 41_000, to_ms: 47_000, reason: 'network' }],
-      review: { strengths: [], pacing: [], answered_questions: [], open_questions: [], missed_points: [] },
-    })
-    expect(text).toBe(['00:01 You: We signed our first customer in two days.', '00:41–00:47 [audio missing]', '01:05 Someone else: Does anyone pay?'].join('\n'))
+const review = (transcript: SessionReview['transcript'], gaps: SessionReview['gaps'] = []): SessionReview => ({
+  session_id: 's',
+  transcript,
+  gaps,
+  review: { strengths: [], pacing: [], answered_questions: [], open_questions: [], missed_points: [] },
+})
+const line = (id: string, start_ms: number, speaker: 'wearer' | 'other' | 'uncertain', text: string) => ({ utterance_id: id, start_ms, end_ms: start_ms + 2000, speaker, text })
+
+describe('transcriptText (what Copy and Share send)', () => {
+  it('puts lines and gaps in time order; a gap says why and is never filled', () => {
+    const text = transcriptText(review([line('u2', 65_000, 'other', 'Does anyone pay?'), line('u1', 1_000, 'wearer', 'We signed our first customer in two days.')], [{ from_ms: 41_000, to_ms: 47_000, reason: 'mic_stalled' }]))
+    expect(text).toBe(['0:01 You: We signed our first customer in two days.', '0:41 [no audio for 6 s · mic stopped]', '1:05 Someone else: Does anyone pay?'].join('\n'))
   })
 
-  it('formats the clock', () => {
-    expect([clock(0), clock(59_999), clock(61_000), clock(-5)]).toEqual(['00:00', '00:59', '01:01', '00:00'])
+  it('no speaker labels when every line is unclear', () => {
+    expect(transcriptText(review([line('u1', 5_740, 'uncertain', 'So now'), line('u2', 9_760, 'uncertain', 'so this is it')]))).toBe('0:05 So now\n0:09 so this is it')
+  })
+
+  it('labels every line when some are known, unclear ones as Unclear', () => {
+    expect(transcriptText(review([line('u1', 0, 'wearer', 'Hi'), line('u2', 3000, 'uncertain', 'Hm')]))).toBe('0:00 You: Hi\n0:03 Unclear: Hm')
+  })
+
+  it('starts with the header line, then a blank line', () => {
+    expect(transcriptText(review([line('u1', 0, 'uncertain', 'Hi')]), 'Domino · Dec 18 · 0:38')).toBe('Domino · Dec 18 · 0:38\n\n0:00 Hi')
+  })
+
+  it('nothing to share: empty, even with a header', () => {
+    expect(transcriptText(review([]), 'Pitch · Dec 18 · 0:11')).toBe('')
+  })
+
+  it('a gap under a second: audio stopped here', () => {
+    expect(transcriptText(review([], [{ from_ms: 39_000, to_ms: 39_000, reason: 'socket_closed' }]))).toBe('0:39 [audio stopped here · connection dropped]')
   })
 })
