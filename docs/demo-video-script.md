@@ -46,13 +46,13 @@ Three pictures, about 4 seconds each, slow push-in, cross-fade. Caption: "Illust
 
 **Image prompts** (same style, so they read as one set):
 1. *Photorealistic, natural window light, 35mm. A university student at the front of a classroom,
-   mid-sentence, slides behind them, classmates watching. Focused, a little nervous. Warm, muted colours.
+   mid-sentence, slides behind them, classmates watching. Focused, a little nervous. Warm, muted colors.
    No text anywhere.*
 2. *Photorealistic, natural light, 35mm. A young professional presenting to five executives around a long
    table in a glass-walled meeting room high above a city. Charts on a wall screen, blurred. Calm, serious.
-   Muted colours. No text anywhere.*
+   Muted colors. No text anywhere.*
 3. *Photorealistic, stage lighting, 35mm. A young founder on a small stage pitching to three investors at
-   a table, a big slide behind them, a timer glowing at the side. Tense but hopeful. Muted colours. No text
+   a table, a big slide behind them, a timer glowing at the side. Tense but hopeful. Muted colors. No text
    anywhere.*
 
 ## 1. Why Subtext (0:09–0:28) · Abhi
