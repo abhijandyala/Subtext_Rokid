@@ -1453,42 +1453,18 @@ function wordTexture(T: Three, anisotropy: number, text: string, dot: boolean) {
   return tex
 }
 
-/** The display's status line in the right lens: a link mark, a battery and "100%", lit green. */
+/** The display in the right lens: Subtext's real corner clock (time left in the talk), lit green. */
 function hudTexture(T: Three, anisotropy: number) {
   const c = document.createElement('canvas')
   c.width = 1024
   c.height = 256
   const ctx = c.getContext('2d')!
-  const green = 'rgba(110,255,160,0.98)'
   ctx.shadowColor = 'rgba(77,255,136,0.9)'
   ctx.shadowBlur = 22
-  ctx.strokeStyle = green
-  ctx.fillStyle = green
-  ctx.lineWidth = 13
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  // The link mark: a small crossed zigzag.
-  ctx.beginPath()
-  ctx.moveTo(150, 92)
-  ctx.lineTo(214, 164)
-  ctx.lineTo(182, 196)
-  ctx.lineTo(182, 60)
-  ctx.lineTo(214, 92)
-  ctx.lineTo(150, 164)
-  ctx.stroke()
-  // The battery, full.
-  ctx.beginPath()
-  if (ctx.roundRect) ctx.roundRect(300, 78, 170, 100, 20)
-  else ctx.rect(300, 78, 170, 100)
-  ctx.stroke()
-  ctx.beginPath()
-  if (ctx.roundRect) ctx.roundRect(324, 102, 122, 52, 8)
-  else ctx.rect(324, 102, 122, 52)
-  ctx.fill()
-  ctx.fillRect(482, 108, 12, 40)
-  ctx.font = '600 124px "Inter Variable", -apple-system, system-ui, sans-serif'
+  ctx.fillStyle = 'rgba(110,255,160,0.98)'
+  ctx.font = '500 132px "JetBrains Mono", ui-monospace, Menlo, monospace'
   ctx.textBaseline = 'middle'
-  ctx.fillText('100%', 540, 134)
+  ctx.fillText('03:12', 150, 134)
   const tex = new T.CanvasTexture(c)
   tex.colorSpace = T.SRGBColorSpace
   tex.anisotropy = anisotropy
@@ -1522,136 +1498,23 @@ function hologram(T: Three, anisotropy: number) {
 }
 
 function holoTexture(T: Three, anisotropy: number) {
+  // What Subtext's lens actually shows mid-talk: the slide label, the one next line, and the clock.
   const c = document.createElement('canvas')
   c.width = 1800
   c.height = 1000
   const ctx = c.getContext('2d')!
   const G = (a: number) => `rgba(96,255,146,${a})`
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
+  const mono = (w: number, px: number) => `${w} ${px}px "JetBrains Mono", ui-monospace, Menlo, monospace`
   ctx.shadowColor = 'rgba(60,255,120,0.85)'
   ctx.shadowBlur = 26
-  const stroke = (w: number, a: number, draw: () => void) => {
-    ctx.lineWidth = w
-    ctx.strokeStyle = G(a)
-    ctx.beginPath()
-    draw()
-    ctx.stroke()
-  }
-  const line = (...p: number[]) => {
-    ctx.moveTo(p[0], p[1])
-    for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1])
-  }
-  const box = (x: number, y: number, w: number, h: number, r: number) => {
-    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
-    else ctx.rect(x, y, w, h)
-  }
-
-  // The icons, climbing to the right. s is each one's half-size.
-  // 1. A microphone: it listens.
-  {
-    const [x, y, s] = [250, 400, 62]
-    stroke(8, 0.7, () => {
-      box(x - 0.3 * s, y - 0.9 * s, 0.6 * s, 1.15 * s, 0.3 * s)
-      ctx.moveTo(x - 0.62 * s, y - 0.05 * s)
-      ctx.arc(x, y - 0.05 * s, 0.62 * s, Math.PI, 0, true)
-      line(x, y + 0.57 * s, x, y + 0.95 * s)
-      line(x - 0.34 * s, y + 0.95 * s, x + 0.34 * s, y + 0.95 * s)
-    })
-  }
-  // 2. A stopwatch: it keeps your time.
-  {
-    const [x, y, s] = [500, 320, 78]
-    stroke(8, 0.75, () => {
-      ctx.moveTo(x + 0.72 * s, y + 0.12 * s)
-      ctx.arc(x, y + 0.12 * s, 0.72 * s, 0, Math.PI * 2)
-      line(x - 0.2 * s, y - 0.9 * s, x + 0.2 * s, y - 0.9 * s)
-      line(x, y - 0.9 * s, x, y - 0.6 * s)
-      line(x, y + 0.12 * s, x + 0.3 * s, y - 0.22 * s)
-      line(x + 0.62 * s, y - 0.62 * s, x + 0.76 * s, y - 0.76 * s)
-    })
-  }
-  // 3. A slide on its stand, the one in use: larger, brighter, with a filled badge on its corner.
-  {
-    const [x, y, s] = [830, 260, 128]
-    stroke(11, 1, () => {
-      box(x - 0.95 * s, y - 0.62 * s, 1.9 * s, 1.2 * s, 0.1 * s)
-      line(x, y + 0.58 * s, x, y + 0.88 * s)
-      line(x - 0.42 * s, y + 0.88 * s, x + 0.42 * s, y + 0.88 * s)
-      line(x - 0.62 * s, y - 0.25 * s, x + 0.1 * s, y - 0.25 * s)
-      line(x - 0.62 * s, y + 0.05 * s, x + 0.45 * s, y + 0.05 * s)
-      line(x - 0.62 * s, y + 0.33 * s, x - 0.1 * s, y + 0.33 * s)
-    })
-    ctx.fillStyle = G(1)
-    ctx.beginPath()
-    box(x + 0.5 * s, y - 1.12 * s, 0.72 * s, 0.72 * s, 0.14 * s)
-    ctx.fill()
-    // The badge's mark, cut out of it: a "next" arrowhead.
-    ctx.save()
-    ctx.shadowBlur = 0
-    ctx.globalCompositeOperation = 'destination-out'
-    ctx.lineWidth = 13
-    ctx.beginPath()
-    line(x + 0.74 * s, y - 0.95 * s, x + 0.98 * s, y - 0.76 * s, x + 0.74 * s, y - 0.57 * s)
-    ctx.stroke()
-    ctx.restore()
-  }
-  // 4. A speech bubble with a question mark: a judge asks.
-  {
-    const [x, y, s] = [1170, 270, 92]
-    stroke(8, 0.75, () => {
-      box(x - 0.85 * s, y - 0.75 * s, 1.7 * s, 1.25 * s, 0.26 * s)
-      line(x - 0.3 * s, y + 0.5 * s, x - 0.5 * s, y + 0.95 * s, x + 0.12 * s, y + 0.5 * s)
-    })
-    ctx.fillStyle = G(0.8)
-    ctx.font = `600 ${Math.round(0.95 * s)}px "Inter Variable", -apple-system, system-ui, sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('?', x, y - 0.1 * s)
-  }
-  // 5. A ticked circle: a number checked.
-  {
-    const [x, y, s] = [1470, 215, 86]
-    stroke(8, 0.7, () => {
-      ctx.moveTo(x + 0.78 * s, y)
-      ctx.arc(x, y, 0.78 * s, 0, Math.PI * 2)
-      line(x - 0.36 * s, y + 0.02 * s, x - 0.08 * s, y + 0.3 * s, x + 0.4 * s, y - 0.28 * s)
-    })
-  }
-
-  // The title, the small print, the page dots and a clock.
-  ctx.textAlign = 'left'
+  ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = G(0.6)
+  ctx.font = mono(500, 54)
+  ctx.fillText('NEXT · SLIDE 2', 900, 330)
   ctx.fillStyle = G(1)
-  ctx.font = '600 104px "Inter Variable", -apple-system, system-ui, sans-serif'
-  ctx.fillText('Next point', 470, 600)
-  ctx.shadowBlur = 14
-  ctx.fillStyle = G(0.5)
-  ctx.font = '500 46px "Inter Variable", -apple-system, system-ui, sans-serif'
-  ctx.fillText('Pause, and your next line appears on the lens', 250, 700)
-  ctx.fillStyle = G(0.45)
-  for (const x of [610, 680]) {
-    ctx.beginPath()
-    ctx.arc(x, 800, 9, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  ctx.shadowBlur = 22
-  ctx.fillStyle = G(1)
-  ctx.beginPath()
-  box(735, 765, 70, 70, 20)
-  ctx.fill()
-  ctx.save()
-  ctx.shadowBlur = 0
-  ctx.globalCompositeOperation = 'destination-out'
-  for (const [dx, dy] of [[-13, -13], [13, -13], [-13, 13], [13, 13]]) {
-    ctx.beginPath()
-    ctx.arc(770 + dx, 800 + dy, 8.5, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  ctx.restore()
-  ctx.fillStyle = G(0.75)
-  ctx.font = '600 56px "Inter Variable", -apple-system, system-ui, sans-serif'
-  ctx.fillText('2:41', 110, 930)
+  ctx.font = mono(500, 112)
+  for (const [i, t] of ['Domino tests every change', 'before it ships.'].entries()) ctx.fillText(t, 900, 500 + i * 150)
 
   // Fade the sheet out toward its edges, so the plane has no visible border.
   ctx.save()

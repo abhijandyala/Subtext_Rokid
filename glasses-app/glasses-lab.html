@@ -3,6 +3,8 @@
 <style>html,body{margin:0;background:#000}#g{display:grid;grid-template-columns:1fr 1fr;gap:0}#g>div{height:300px}#g .ui-hero{height:300px!important}</style></head>
 <body><div id="g"></div>
 <script type="module">
+import '@fontsource/jetbrains-mono/latin-500.css'
+await document.fonts.load('500 64px "JetBrains Mono"')
 import { glassesHero, heroSnapshots, heroLabAngle } from '/src/phone/hero.ts'
 const q = new URLSearchParams(location.search)
 // ?a=<radians> freezes the glasses at that angle (&h=0 with the hologram off); ?live=1 runs the real motion.
