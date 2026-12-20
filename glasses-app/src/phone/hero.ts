@@ -1074,6 +1074,8 @@ function glassesModel(T: Three, anisotropy: number) {
   hud.position.set(hudX, 1.42, wrapZ(hudX) + 0.04)
   hud.rotation.y = wrapAngle(hudX)
   hud.renderOrder = 2
+  // Nothing is drawn on the real lenses where anyone else can see it, so the display stays dark.
+  hud.visible = false
   g.add(named(hud, 'waveguide'))
   // The same line facing the wearer (sharing the material, so it dims with it): from behind it reads the
   // right way round instead of mirrored.
@@ -1081,6 +1083,7 @@ function glassesModel(T: Three, anisotropy: number) {
   hudBack.position.set(hudX, 1.42, wrapZ(hudX) - 0.04)
   hudBack.rotation.y = wrapAngle(hudX) + Math.PI
   hudBack.renderOrder = 2
+  hudBack.visible = false
   g.add(hudBack)
 
   // The waveguides: a faint rectangular window in the middle of each lens, where the display's light comes
@@ -1093,6 +1096,7 @@ function glassesModel(T: Three, anisotropy: number) {
     grating.position.set(x, -0.08, wrapZ(x) + 0.02)
     grating.rotation.y = wrapAngle(x)
     grating.renderOrder = 2
+    grating.visible = false
     g.add(grating)
   }
 
